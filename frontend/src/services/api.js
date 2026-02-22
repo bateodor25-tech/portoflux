@@ -1,6 +1,6 @@
 import axios from 'axios';
 
-const API_URL = 'http://localhost:8000';
+const API_URL = 'https://portoflux-backend-307133156759.europe-west1.run.app';
 
 const api = axios.create({
   baseURL: API_URL,
