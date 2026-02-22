@@ -5,11 +5,14 @@ import numpy as np
 import auth
 import models
 import os
+from datetime import datetime, timedelta
 
 router = APIRouter(prefix="/stocks", tags=["Stocks"])
 
+ALPHAVANTAGE_KEY = os.getenv("ALPHAVANTAGE_API_KEY", "")
 FINNHUB_KEY = os.getenv("FINNHUB_API_KEY", "")
 FINNHUB_BASE = "https://finnhub.io/api/v1"
+AV_BASE = "https://www.alphavantage.co/query"
 
 
 def clean_value(val):
@@ -24,6 +27,14 @@ def finnhub_get(path: str, params: dict = {}):
     params["token"] = FINNHUB_KEY
     with httpx.Client(timeout=15) as client:
         res = client.get(f"{FINNHUB_BASE}{path}", params=params)
+        res.raise_for_status()
+        return res.json()
+
+
+def av_get(params: dict):
+    params["apikey"] = ALPHAVANTAGE_KEY
+    with httpx.Client(timeout=30) as client:
+        res = client.get(AV_BASE, params=params)
         res.raise_for_status()
         return res.json()
 
@@ -67,9 +78,6 @@ def get_stock_info(
         if not profile.get("name"):
             raise HTTPException(status_code=404, detail=f"Ticker {t} negasit")
 
-        current_price = clean_value(quote.get("c"))
-        previous_close = clean_value(quote.get("pc"))
-
         return {
             "ticker": t,
             "name": profile.get("name"),
@@ -79,8 +87,8 @@ def get_stock_info(
             "website": profile.get("weburl"),
             "country": profile.get("country"),
             "currency": profile.get("currency", "USD"),
-            "current_price": current_price,
-            "previous_close": previous_close,
+            "current_price": clean_value(quote.get("c")),
+            "previous_close": clean_value(quote.get("pc")),
             "open": clean_value(quote.get("o")),
             "day_high": clean_value(quote.get("h")),
             "day_low": clean_value(quote.get("l")),
@@ -95,7 +103,6 @@ def get_stock_info(
             "eps_forward": None,
             "revenue": clean_value(metrics.get("revenuePerShareTTM")),
             "revenue_growth": clean_value(metrics.get("revenueGrowthTTMYoy")),
-            "earnings_growth": None,
             "profit_margin": clean_value(metrics.get("netProfitMarginTTM")),
             "operating_margin": clean_value(metrics.get("operatingMarginTTM")),
             "roe": clean_value(metrics.get("roeTTM")),
@@ -121,42 +128,54 @@ def get_stock_history(
     current_user: models.User = Depends(auth.get_current_user)
 ):
     try:
-        import time
         t = ticker.upper()
 
-        period_days = {"1mo": 30, "3mo": 90, "6mo": 180, "1y": 365, "2y": 730, "5y": 1825}
-        days = period_days.get(period, 365)
-        now = int(time.time())
-        start = now - days * 86400
-
-        data = finnhub_get("/stock/candle", {
+        # Alpha Vantage - date zilnice compacte (ultimii 2 ani) sau full (5 ani)
+        output_size = "compact" if period in ["1mo", "3mo", "6mo", "1y"] else "full"
+        data = av_get({
+            "function": "TIME_SERIES_DAILY",
             "symbol": t,
-            "resolution": "D",
-            "from": start,
-            "to": now
+            "outputsize": output_size,
         })
 
-        if data.get("s") != "ok" or not data.get("c"):
+        if "Error Message" in data or "Note" in data:
+            raise HTTPException(status_code=404, detail=f"Ticker {t} negasit sau limita API depasita")
+
+        time_series = data.get("Time Series (Daily)", {})
+        if not time_series:
             raise HTTPException(status_code=404, detail=f"Nu exista date pentru {t}")
 
-        closes = pd.Series(data["c"])
-        timestamps = data["t"]
+        # Filtram dupa perioada
+        period_days = {"1mo": 30, "3mo": 90, "6mo": 180, "1y": 365, "2y": 730, "5y": 1825}
+        days = period_days.get(period, 365)
+        cutoff = datetime.now() - timedelta(days=days)
 
+        rows = []
+        for date_str, values in sorted(time_series.items()):
+            date = datetime.strptime(date_str, "%Y-%m-%d")
+            if date >= cutoff:
+                rows.append({
+                    "date": date_str,
+                    "open": float(values["1. open"]),
+                    "high": float(values["2. high"]),
+                    "low": float(values["3. low"]),
+                    "close": float(values["4. close"]),
+                    "volume": int(values["5. volume"]),
+                })
+
+        if not rows:
+            raise HTTPException(status_code=404, detail=f"Nu exista date pentru {t}")
+
+        closes = pd.Series([r["close"] for r in rows])
         rsi_series = calculate_rsi(closes)
         macd_line, signal_line = calculate_macd(closes)
         bb_upper, bb_middle, bb_lower = calculate_bollinger_bands(closes)
         sma200 = closes.rolling(window=200).mean()
 
         result = []
-        for i in range(len(closes)):
-            import datetime
+        for i, row in enumerate(rows):
             result.append({
-                "date": datetime.datetime.utcfromtimestamp(timestamps[i]).strftime("%Y-%m-%d"),
-                "open": clean_value(round(data["o"][i], 2)),
-                "high": clean_value(round(data["h"][i], 2)),
-                "low": clean_value(round(data["l"][i], 2)),
-                "close": clean_value(round(data["c"][i], 2)),
-                "volume": clean_value(data["v"][i]),
+                **row,
                 "rsi": clean_value(round(rsi_series.iloc[i], 2)) if not pd.isna(rsi_series.iloc[i]) else None,
                 "macd": clean_value(round(macd_line.iloc[i], 4)) if not pd.isna(macd_line.iloc[i]) else None,
                 "bb_upper": clean_value(round(bb_upper.iloc[i], 2)) if not pd.isna(bb_upper.iloc[i]) else None,
@@ -166,35 +185,21 @@ def get_stock_history(
         last_rsi = rsi_series.dropna().iloc[-1] if not rsi_series.dropna().empty else None
         rsi_signal = None
         if last_rsi:
-            if last_rsi < 35:
-                rsi_signal = "oversold"
-            elif last_rsi > 65:
-                rsi_signal = "overbought"
-            else:
-                rsi_signal = "neutral"
+            rsi_signal = "oversold" if last_rsi < 35 else "overbought" if last_rsi > 65 else "neutral"
 
         last_macd = macd_line.dropna().iloc[-1] if not macd_line.dropna().empty else None
         last_signal_val = signal_line.dropna().iloc[-1] if not signal_line.dropna().empty else None
-        macd_signal = None
-        if last_macd and last_signal_val:
-            macd_signal = "bullish" if last_macd > last_signal_val else "bearish"
+        macd_signal = "bullish" if (last_macd and last_signal_val and last_macd > last_signal_val) else "bearish"
 
         last_close = closes.iloc[-1]
         last_bb_upper = bb_upper.dropna().iloc[-1] if not bb_upper.dropna().empty else None
         last_bb_lower = bb_lower.dropna().iloc[-1] if not bb_lower.dropna().empty else None
         bb_signal = None
         if last_bb_upper and last_bb_lower:
-            if last_close > last_bb_upper:
-                bb_signal = "overbought"
-            elif last_close < last_bb_lower:
-                bb_signal = "oversold"
-            else:
-                bb_signal = "neutral"
+            bb_signal = "overbought" if last_close > last_bb_upper else "oversold" if last_close < last_bb_lower else "neutral"
 
         sma200_val = sma200.dropna().iloc[-1] if not sma200.dropna().empty else None
-        sma200_signal = None
-        if sma200_val:
-            sma200_signal = "bullish" if last_close > sma200_val else "bearish"
+        sma200_signal = "bullish" if (sma200_val and last_close > sma200_val) else "bearish"
 
         return {
             "ticker": t,
