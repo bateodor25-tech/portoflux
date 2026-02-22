@@ -1,0 +1,67 @@
+import axios from 'axios';
+
+const API_URL = 'http://localhost:8000';
+
+const api = axios.create({
+  baseURL: API_URL,
+  headers: { 'Content-Type': 'application/json' },
+});
+
+api.interceptors.request.use(
+  (config) => {
+    const token = localStorage.getItem('token');
+    if (token) config.headers.Authorization = `Bearer ${token}`;
+    return config;
+  },
+  (error) => Promise.reject(error)
+);
+
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    if (error.response?.status === 401) {
+      localStorage.removeItem('token');
+      localStorage.removeItem('user');
+      window.location.href = '/login';
+    }
+    return Promise.reject(error);
+  }
+);
+
+export const authService = {
+  register: (data) => api.post('/auth/register', data),
+  login: (data) => api.post('/auth/login', data),
+  getMe: () => api.get('/auth/me'),
+};
+
+export const portfolioService = {
+  getAll: () => api.get('/portfolio/'),
+  create: (data) => api.post('/portfolio/', data),
+  delete: (id) => api.delete(`/portfolio/${id}`),
+  getHoldings: (id) => api.get(`/portfolio/${id}/holdings`),
+  getTransactions: (id) => api.get(`/portfolio/${id}/transactions`),
+  addTransaction: (id, data) => api.post(`/portfolio/${id}/transactions`, data),
+  updateTransaction: (portfolioId, transactionId, data) =>
+    api.put(`/portfolio/${portfolioId}/transactions/${transactionId}`, data),
+  deleteTransaction: (portfolioId, transactionId) =>
+    api.delete(`/portfolio/${portfolioId}/transactions/${transactionId}`),
+};
+
+export const analysisService = {
+  getStatistics: (portfolioId) => api.get(`/analysis/${portfolioId}/statistics`),
+};
+
+export const stockService = {
+  getInfo: (ticker) => api.get(`/stocks/${ticker}/info`),
+  getHistory: (ticker, period = '1y') => api.get(`/stocks/${ticker}/history?period=${period}`),
+  search: (query) => api.get(`/stocks/search/${query}`),
+};
+
+export const watchlistService = {
+  getAll: () => api.get('/watchlist/'),
+  add: (data) => api.post('/watchlist/', data),
+  update: (id, data) => api.patch(`/watchlist/${id}`, data),
+  remove: (id) => api.delete(`/watchlist/${id}`),
+};
+
+export default api;
