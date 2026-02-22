@@ -1,5 +1,6 @@
 from fastapi import APIRouter, HTTPException, Depends, Query
 from typing import Optional
+from curl_cffi import requests as curl_requests
 import yfinance as yf
 import pandas as pd
 import numpy as np
@@ -8,7 +9,7 @@ import auth
 import models
 
 # Sesiune custom pentru yfinance pe Cloud Run
-session = requests.Session()
+session = curl_requests.Session(impersonate="chrome120")
 session.headers.update({
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 })
