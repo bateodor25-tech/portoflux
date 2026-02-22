@@ -1,20 +1,31 @@
 from fastapi import APIRouter, HTTPException, Depends, Query
-from typing import Optional
-from curl_cffi import requests as curl_requests
-import yfinance as yf
+import httpx
 import pandas as pd
 import numpy as np
-import requests
 import auth
 import models
-
-# Sesiune custom pentru yfinance pe Cloud Run
-session = curl_requests.Session(impersonate="chrome120")
-session.headers.update({
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-})
+import os
 
 router = APIRouter(prefix="/stocks", tags=["Stocks"])
+
+FINNHUB_KEY = os.getenv("FINNHUB_API_KEY", "")
+FINNHUB_BASE = "https://finnhub.io/api/v1"
+
+
+def clean_value(val):
+    if val is None:
+        return None
+    if isinstance(val, float) and (np.isnan(val) or np.isinf(val)):
+        return None
+    return val
+
+
+def finnhub_get(path: str, params: dict = {}):
+    params["token"] = FINNHUB_KEY
+    with httpx.Client(timeout=15) as client:
+        res = client.get(f"{FINNHUB_BASE}{path}", params=params)
+        res.raise_for_status()
+        return res.json()
 
 
 def calculate_rsi(prices: pd.Series, period: int = 14) -> pd.Series:
@@ -30,29 +41,16 @@ def calculate_macd(prices: pd.Series):
     ema26 = prices.ewm(span=26, adjust=False).mean()
     macd_line = ema12 - ema26
     signal_line = macd_line.ewm(span=9, adjust=False).mean()
-    histogram = macd_line - signal_line
-    return macd_line, signal_line, histogram
+    return macd_line, signal_line
 
 
 def calculate_bollinger_bands(prices: pd.Series, period: int = 20):
     sma = prices.rolling(window=period).mean()
     std = prices.rolling(window=period).std()
-    upper = sma + (std * 2)
-    lower = sma - (std * 2)
-    return upper, sma, lower
+    return sma + (std * 2), sma, sma - (std * 2)
 
 
-def clean_value(val):
-    if val is None:
-        return None
-    if isinstance(val, float) and (np.isnan(val) or np.isinf(val)):
-        return None
-    return val
-
-
-def get_ticker(symbol: str):
-    return yf.Ticker(symbol.upper(), session=session)
-
+# ─── INFO COMPANIE ───────────────────────────────────────────
 
 @router.get("/{ticker}/info")
 def get_stock_info(
@@ -60,51 +58,61 @@ def get_stock_info(
     current_user: models.User = Depends(auth.get_current_user)
 ):
     try:
-        stock = get_ticker(ticker)
-        info = stock.info
-        fast_info = stock.fast_info
+        t = ticker.upper()
+        profile = finnhub_get("/stock/profile2", {"symbol": t})
+        quote = finnhub_get("/quote", {"symbol": t})
+        metrics_data = finnhub_get("/stock/metric", {"symbol": t, "metric": "all"})
+        metrics = metrics_data.get("metric", {})
+
+        if not profile.get("name"):
+            raise HTTPException(status_code=404, detail=f"Ticker {t} negasit")
+
+        current_price = clean_value(quote.get("c"))
+        previous_close = clean_value(quote.get("pc"))
 
         return {
-            "ticker": ticker.upper(),
-            "name": info.get("longName"),
-            "sector": info.get("sector"),
-            "industry": info.get("industry"),
-            "description": info.get("longBusinessSummary"),
-            "website": info.get("website"),
-            "employees": info.get("fullTimeEmployees"),
-            "country": info.get("country"),
-            "currency": info.get("currency", "USD"),
-            "current_price": clean_value(fast_info.last_price),
-            "previous_close": clean_value(fast_info.previous_close),
-            "open": clean_value(fast_info.open),
-            "day_high": clean_value(info.get("dayHigh")),
-            "day_low": clean_value(info.get("dayLow")),
-            "week_52_high": clean_value(info.get("fiftyTwoWeekHigh")),
-            "week_52_low": clean_value(info.get("fiftyTwoWeekLow")),
-            "volume": clean_value(info.get("averageVolume")),
-            "market_cap": clean_value(info.get("marketCap")),
-            "pe_ratio": clean_value(info.get("trailingPE")),
-            "forward_pe": clean_value(info.get("forwardPE")),
-            "pb_ratio": clean_value(info.get("priceToBook")),
-            "ps_ratio": clean_value(info.get("priceToSalesTrailing12Months")),
-            "eps": clean_value(info.get("trailingEps")),
-            "eps_forward": clean_value(info.get("forwardEps")),
-            "revenue": clean_value(info.get("totalRevenue")),
-            "revenue_growth": clean_value(info.get("revenueGrowth")),
-            "earnings_growth": clean_value(info.get("earningsGrowth")),
-            "profit_margin": clean_value(info.get("profitMargins")),
-            "operating_margin": clean_value(info.get("operatingMargins")),
-            "roe": clean_value(info.get("returnOnEquity")),
-            "roa": clean_value(info.get("returnOnAssets")),
-            "debt_to_equity": clean_value(info.get("debtToEquity")),
-            "free_cash_flow": clean_value(info.get("freeCashflow")),
-            "dividend_yield": clean_value(info.get("dividendYield")),
-            "payout_ratio": clean_value(info.get("payoutRatio")),
-            "beta": clean_value(info.get("beta")),
+            "ticker": t,
+            "name": profile.get("name"),
+            "sector": profile.get("finnhubIndustry"),
+            "industry": profile.get("finnhubIndustry"),
+            "description": None,
+            "website": profile.get("weburl"),
+            "country": profile.get("country"),
+            "currency": profile.get("currency", "USD"),
+            "current_price": current_price,
+            "previous_close": previous_close,
+            "open": clean_value(quote.get("o")),
+            "day_high": clean_value(quote.get("h")),
+            "day_low": clean_value(quote.get("l")),
+            "week_52_high": clean_value(metrics.get("52WeekHigh")),
+            "week_52_low": clean_value(metrics.get("52WeekLow")),
+            "market_cap": clean_value(profile.get("marketCapitalization", 0) * 1e6) if profile.get("marketCapitalization") else None,
+            "pe_ratio": clean_value(metrics.get("peBasicExclExtraTTM")),
+            "forward_pe": clean_value(metrics.get("peTTM")),
+            "pb_ratio": clean_value(metrics.get("pbQuarterly")),
+            "ps_ratio": clean_value(metrics.get("psTTM")),
+            "eps": clean_value(metrics.get("epsBasicExclExtraItemsTTM")),
+            "eps_forward": None,
+            "revenue": clean_value(metrics.get("revenuePerShareTTM")),
+            "revenue_growth": clean_value(metrics.get("revenueGrowthTTMYoy")),
+            "earnings_growth": None,
+            "profit_margin": clean_value(metrics.get("netProfitMarginTTM")),
+            "operating_margin": clean_value(metrics.get("operatingMarginTTM")),
+            "roe": clean_value(metrics.get("roeTTM")),
+            "roa": clean_value(metrics.get("roaTTM")),
+            "debt_to_equity": clean_value(metrics.get("totalDebt/totalEquityQuarterly")),
+            "free_cash_flow": None,
+            "dividend_yield": clean_value(metrics.get("dividendYieldIndicatedAnnual")),
+            "payout_ratio": None,
+            "beta": clean_value(metrics.get("beta")),
         }
+    except HTTPException:
+        raise
     except Exception as e:
-        raise HTTPException(status_code=404, detail=f"Ticker {ticker} negasit sau eroare: {str(e)}")
+        raise HTTPException(status_code=404, detail=f"Eroare: {str(e)}")
 
+
+# ─── PRETURI ISTORICE ────────────────────────────────────────
 
 @router.get("/{ticker}/history")
 def get_stock_history(
@@ -113,49 +121,49 @@ def get_stock_history(
     current_user: models.User = Depends(auth.get_current_user)
 ):
     try:
-        stock = get_ticker(ticker)
-        df = stock.history(period=period)
+        import time
+        t = ticker.upper()
 
-        if df.empty:
-            raise HTTPException(status_code=404, detail=f"Nu exista date pentru {ticker}")
+        period_days = {"1mo": 30, "3mo": 90, "6mo": 180, "1y": 365, "2y": 730, "5y": 1825}
+        days = period_days.get(period, 365)
+        now = int(time.time())
+        start = now - days * 86400
 
-        df["SMA20"] = df["Close"].rolling(window=20).mean()
-        df["SMA50"] = df["Close"].rolling(window=50).mean()
-        df["SMA200"] = df["Close"].rolling(window=200).mean()
-        df["EMA12"] = df["Close"].ewm(span=12, adjust=False).mean()
-        df["EMA26"] = df["Close"].ewm(span=26, adjust=False).mean()
-        df["RSI"] = calculate_rsi(df["Close"])
+        data = finnhub_get("/stock/candle", {
+            "symbol": t,
+            "resolution": "D",
+            "from": start,
+            "to": now
+        })
 
-        macd, signal, histogram = calculate_macd(df["Close"])
-        df["MACD"] = macd
-        df["MACD_Signal"] = signal
-        df["MACD_Histogram"] = histogram
+        if data.get("s") != "ok" or not data.get("c"):
+            raise HTTPException(status_code=404, detail=f"Nu exista date pentru {t}")
 
-        bb_upper, bb_middle, bb_lower = calculate_bollinger_bands(df["Close"])
-        df["BB_Upper"] = bb_upper
-        df["BB_Middle"] = bb_middle
-        df["BB_Lower"] = bb_lower
+        closes = pd.Series(data["c"])
+        timestamps = data["t"]
+
+        rsi_series = calculate_rsi(closes)
+        macd_line, signal_line = calculate_macd(closes)
+        bb_upper, bb_middle, bb_lower = calculate_bollinger_bands(closes)
+        sma200 = closes.rolling(window=200).mean()
 
         result = []
-        for date, row in df.iterrows():
+        for i in range(len(closes)):
+            import datetime
             result.append({
-                "date": date.strftime("%Y-%m-%d"),
-                "open": clean_value(round(row["Open"], 2)),
-                "high": clean_value(round(row["High"], 2)),
-                "low": clean_value(round(row["Low"], 2)),
-                "close": clean_value(round(row["Close"], 2)),
-                "volume": clean_value(int(row["Volume"])),
-                "sma20": clean_value(round(row["SMA20"], 2)) if not pd.isna(row["SMA20"]) else None,
-                "sma50": clean_value(round(row["SMA50"], 2)) if not pd.isna(row["SMA50"]) else None,
-                "sma200": clean_value(round(row["SMA200"], 2)) if not pd.isna(row["SMA200"]) else None,
-                "rsi": clean_value(round(row["RSI"], 2)) if not pd.isna(row["RSI"]) else None,
-                "macd": clean_value(round(row["MACD"], 4)) if not pd.isna(row["MACD"]) else None,
-                "macd_signal": clean_value(round(row["MACD_Signal"], 4)) if not pd.isna(row["MACD_Signal"]) else None,
-                "bb_upper": clean_value(round(row["BB_Upper"], 2)) if not pd.isna(row["BB_Upper"]) else None,
-                "bb_lower": clean_value(round(row["BB_Lower"], 2)) if not pd.isna(row["BB_Lower"]) else None,
+                "date": datetime.datetime.utcfromtimestamp(timestamps[i]).strftime("%Y-%m-%d"),
+                "open": clean_value(round(data["o"][i], 2)),
+                "high": clean_value(round(data["h"][i], 2)),
+                "low": clean_value(round(data["l"][i], 2)),
+                "close": clean_value(round(data["c"][i], 2)),
+                "volume": clean_value(data["v"][i]),
+                "rsi": clean_value(round(rsi_series.iloc[i], 2)) if not pd.isna(rsi_series.iloc[i]) else None,
+                "macd": clean_value(round(macd_line.iloc[i], 4)) if not pd.isna(macd_line.iloc[i]) else None,
+                "bb_upper": clean_value(round(bb_upper.iloc[i], 2)) if not pd.isna(bb_upper.iloc[i]) else None,
+                "bb_lower": clean_value(round(bb_lower.iloc[i], 2)) if not pd.isna(bb_lower.iloc[i]) else None,
             })
 
-        last_rsi = df["RSI"].dropna().iloc[-1] if not df["RSI"].dropna().empty else None
+        last_rsi = rsi_series.dropna().iloc[-1] if not rsi_series.dropna().empty else None
         rsi_signal = None
         if last_rsi:
             if last_rsi < 35:
@@ -165,15 +173,15 @@ def get_stock_history(
             else:
                 rsi_signal = "neutral"
 
-        last_macd = df["MACD"].dropna().iloc[-1] if not df["MACD"].dropna().empty else None
-        last_signal_val = df["MACD_Signal"].dropna().iloc[-1] if not df["MACD_Signal"].dropna().empty else None
+        last_macd = macd_line.dropna().iloc[-1] if not macd_line.dropna().empty else None
+        last_signal_val = signal_line.dropna().iloc[-1] if not signal_line.dropna().empty else None
         macd_signal = None
         if last_macd and last_signal_val:
             macd_signal = "bullish" if last_macd > last_signal_val else "bearish"
 
-        last_close = df["Close"].iloc[-1]
-        last_bb_upper = df["BB_Upper"].dropna().iloc[-1] if not df["BB_Upper"].dropna().empty else None
-        last_bb_lower = df["BB_Lower"].dropna().iloc[-1] if not df["BB_Lower"].dropna().empty else None
+        last_close = closes.iloc[-1]
+        last_bb_upper = bb_upper.dropna().iloc[-1] if not bb_upper.dropna().empty else None
+        last_bb_lower = bb_lower.dropna().iloc[-1] if not bb_lower.dropna().empty else None
         bb_signal = None
         if last_bb_upper and last_bb_lower:
             if last_close > last_bb_upper:
@@ -183,13 +191,13 @@ def get_stock_history(
             else:
                 bb_signal = "neutral"
 
-        sma200_series = df["SMA200"].dropna()
+        sma200_val = sma200.dropna().iloc[-1] if not sma200.dropna().empty else None
         sma200_signal = None
-        if not sma200_series.empty:
-            sma200_signal = "bullish" if last_close > sma200_series.iloc[-1] else "bearish"
+        if sma200_val:
+            sma200_signal = "bullish" if last_close > sma200_val else "bearish"
 
         return {
-            "ticker": ticker.upper(),
+            "ticker": t,
             "period": period,
             "data": result,
             "signals": {
@@ -206,22 +214,27 @@ def get_stock_history(
         raise HTTPException(status_code=500, detail=str(e))
 
 
+# ─── SEARCH ──────────────────────────────────────────────────
+
 @router.get("/search/{query}")
 def search_ticker(
     query: str,
     current_user: models.User = Depends(auth.get_current_user)
 ):
     try:
-        ticker = get_ticker(query)
-        info = ticker.info
-        if not info.get("longName"):
+        t = query.upper()
+        profile = finnhub_get("/stock/profile2", {"symbol": t})
+        quote = finnhub_get("/quote", {"symbol": t})
+
+        if not profile.get("name"):
             raise HTTPException(status_code=404, detail="Ticker negasit")
+
         return {
-            "ticker": query.upper(),
-            "name": info.get("longName"),
-            "sector": info.get("sector"),
-            "current_price": clean_value(ticker.fast_info.last_price),
-            "market_cap": clean_value(info.get("marketCap")),
+            "ticker": t,
+            "name": profile.get("name"),
+            "sector": profile.get("finnhubIndustry"),
+            "current_price": clean_value(quote.get("c")),
+            "market_cap": clean_value(profile.get("marketCapitalization", 0) * 1e6) if profile.get("marketCapitalization") else None,
         }
     except HTTPException:
         raise
