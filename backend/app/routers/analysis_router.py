@@ -13,13 +13,11 @@ from database import get_db
 
 router = APIRouter(prefix="/analysis", tags=["Analysis"])
 
+SIMFIN_KEY = os.getenv("SIMFIN_API_KEY", "")
 FINNHUB_KEY = os.getenv("FINNHUB_API_KEY", "")
-ALPHAVANTAGE_KEY = os.getenv("ALPHAVANTAGE_API_KEY", "")
 FINNHUB_BASE = "https://finnhub.io/api/v1"
-AV_BASE = "https://www.alphavantage.co/query"
+SIMFIN_BASE = "https://backend.simfin.com/api/v3"
 
-
-# ─── HELPERS ────────────────────────────────────────────────
 
 def clean_value(val):
     if val is None:
@@ -29,65 +27,72 @@ def clean_value(val):
     return round(val, 4) if isinstance(val, float) else val
 
 
-def finnhub_get(path: str, params: dict = {}):
-    params["token"] = FINNHUB_KEY
-    with httpx.Client(timeout=10) as client:
-        res = client.get(f"{FINNHUB_BASE}{path}", params=params)
-        res.raise_for_status()
-        return res.json()
-
-
-def get_daily_prices(ticker: str, days: int = 365) -> pd.Series:
-    """Fetch daily closing prices from Alpha Vantage."""
-    output_size = "compact" if days <= 100 else "full"
-    with httpx.Client(timeout=30) as client:
-        res = client.get(AV_BASE, params={
-            "function": "TIME_SERIES_DAILY",
-            "symbol": ticker,
-            "outputsize": output_size,
-            "apikey": ALPHAVANTAGE_KEY,
-        })
-        data = res.json()
-
-    time_series = data.get("Time Series (Daily)", {})
-    if not time_series:
-        return pd.Series(dtype=float)
-
-    cutoff = datetime.now() - timedelta(days=days)
-    rows = {}
-    for date_str, values in time_series.items():
-        date = datetime.strptime(date_str, "%Y-%m-%d")
-        if date >= cutoff:
-            rows[date] = float(values["4. close"])
-
-    series = pd.Series(rows).sort_index()
-    return series
-
-
-def get_current_price(ticker: str) -> float | None:
-    """Get current price from Finnhub."""
+def finnhub_quote(ticker: str):
     try:
-        data = finnhub_get("/quote", {"symbol": ticker})
-        price = data.get("c")
-        return float(price) if price and price > 0 else None
+        with httpx.Client(timeout=10) as client:
+            res = client.get(f"{FINNHUB_BASE}/quote", params={"symbol": ticker, "token": FINNHUB_KEY})
+            data = res.json()
+            price = data.get("c")
+            return float(price) if price and price > 0 else None
     except Exception:
         return None
 
 
-def get_sector(ticker: str) -> str:
-    """Get sector from Finnhub profile."""
+def finnhub_sector(ticker: str) -> str:
     try:
-        profile = finnhub_get("/stock/profile2", {"symbol": ticker})
-        return profile.get("finnhubIndustry") or "Unknown"
+        with httpx.Client(timeout=10) as client:
+            res = client.get(f"{FINNHUB_BASE}/stock/profile2", params={"symbol": ticker, "token": FINNHUB_KEY})
+            data = res.json()
+            return data.get("finnhubIndustry") or "Unknown"
     except Exception:
         return "Unknown"
+
+
+def simfin_prices(ticker: str, days: int = 365) -> pd.Series:
+    cutoff = datetime.now() - timedelta(days=days)
+    start_date = cutoff.strftime("%Y-%m-%d")
+    end_date = datetime.now().strftime("%Y-%m-%d")
+    headers = {"Authorization": f"api-key {SIMFIN_KEY}"}
+    with httpx.Client(timeout=30) as client:
+        res = client.get(
+            f"{SIMFIN_BASE}/companies/prices/compact",
+            params={"ticker": ticker, "start": start_date, "end": end_date},
+            headers=headers,
+        )
+        data = res.json()
+    if not data or len(data) == 0:
+        return pd.Series(dtype=float)
+    company_data = data[0]
+    cols = company_data.get("columns", [])
+    rows = company_data.get("data", [])
+    if not cols or not rows:
+        return pd.Series(dtype=float)
+    col_map = {c.lower(): i for i, c in enumerate(cols)}
+    date_idx = col_map.get("date", 0)
+    close_idx = None
+    for name in ["adj. close", "close", "last closing price"]:
+        if name in col_map:
+            close_idx = col_map[name]
+            break
+    if close_idx is None:
+        return pd.Series(dtype=float)
+    series = {}
+    for row in rows:
+        try:
+            date_str = str(row[date_idx])
+            close_val = row[close_idx]
+            if close_val is not None:
+                date = datetime.strptime(date_str, "%Y-%m-%d")
+                series[date] = float(close_val)
+        except (ValueError, IndexError, TypeError):
+            continue
+    return pd.Series(series).sort_index()
 
 
 def get_portfolio_holdings(portfolio_id: int, db: Session):
     transactions = db.query(models.Transaction).filter(
         models.Transaction.portfolio_id == portfolio_id
     ).all()
-
     holdings = defaultdict(lambda: {"shares": 0, "total_cost": 0})
     for t in transactions:
         if t.transaction_type.value == "buy":
@@ -96,11 +101,8 @@ def get_portfolio_holdings(portfolio_id: int, db: Session):
         elif t.transaction_type.value == "sell":
             holdings[t.ticker]["shares"] -= t.shares
             holdings[t.ticker]["total_cost"] -= t.shares * t.price_per_share
-
     return {k: v for k, v in holdings.items() if v["shares"] > 0}
 
-
-# ─── PORTFOLIO STATISTICS ────────────────────────────────────
 
 @router.get("/{portfolio_id}/statistics")
 def get_portfolio_statistics(
@@ -121,32 +123,24 @@ def get_portfolio_statistics(
 
     tickers = list(holdings.keys())
 
-    # ─── Fetch prices pentru fiecare ticker + SPY ───────────
-    all_tickers = tickers + ["SPY"]
     price_series = {}
-
-    for ticker in all_tickers:
+    for ticker in tickers + ["SPY"]:
         try:
-            series = get_daily_prices(ticker, days=365)
+            series = simfin_prices(ticker, days=365)
             if not series.empty:
                 price_series[ticker] = series
         except Exception:
             pass
 
-    if not price_series:
-        raise HTTPException(status_code=500, detail="Nu s-au putut obtine date de pret")
+    if not price_series or not any(t in price_series for t in tickers):
+        raise HTTPException(status_code=500, detail="Nu s-au putut obtine date de pret de la SimFin. Verifica ca tickerele sunt listate pe SimFin (US stocks).")
 
-    # Aliniem toate seriile pe acelasi index
     prices_df = pd.DataFrame(price_series).dropna(how="all")
     returns = prices_df.pct_change().dropna()
-
     spy_returns = returns["SPY"] if "SPY" in returns.columns else None
     stock_returns = returns.drop(columns=["SPY"], errors="ignore")
 
-    # ─── Preturi curente si ponderi ─────────────────────────
-    current_prices = {}
-    for ticker in tickers:
-        current_prices[ticker] = get_current_price(ticker)
+    current_prices = {ticker: finnhub_quote(ticker) for ticker in tickers}
 
     portfolio_values = {}
     total_value = 0
@@ -162,26 +156,21 @@ def get_portfolio_statistics(
     else:
         weights = {t: portfolio_values.get(t, 0) / total_value for t in tickers}
 
-    # ─── Returns ponderate ──────────────────────────────────
+    available = [t for t in tickers if t in stock_returns.columns]
     portfolio_returns = pd.Series(0.0, index=stock_returns.index)
-    for ticker in tickers:
-        if ticker in stock_returns.columns and ticker in weights:
-            portfolio_returns += stock_returns[ticker] * weights[ticker]
+    for ticker in available:
+        portfolio_returns += stock_returns[ticker] * weights.get(ticker, 0)
 
-    # ─── METRICI ────────────────────────────────────────────
+    if portfolio_returns.empty or portfolio_returns.std() == 0:
+        raise HTTPException(status_code=400, detail="Date insuficiente pentru calcul")
+
     trading_days = 252
     risk_free_rate = 0.05 / trading_days
 
-    excess_returns = portfolio_returns - risk_free_rate
-    sharpe = clean_value(
-        float((excess_returns.mean() / portfolio_returns.std()) * np.sqrt(trading_days))
-    ) if portfolio_returns.std() > 0 else None
-
-    downside_returns = portfolio_returns[portfolio_returns < 0]
-    downside_std = downside_returns.std() * np.sqrt(trading_days)
-    sortino = clean_value(
-        float(((portfolio_returns.mean() - risk_free_rate) * trading_days) / downside_std)
-    ) if downside_std > 0 else None
+    sharpe = clean_value(float(((portfolio_returns.mean() - risk_free_rate) / portfolio_returns.std()) * np.sqrt(trading_days)))
+    downside = portfolio_returns[portfolio_returns < 0]
+    downside_std = float(downside.std()) * np.sqrt(trading_days) if len(downside) > 0 else 0
+    sortino = clean_value(float(((portfolio_returns.mean() - risk_free_rate) * trading_days) / downside_std)) if downside_std > 0 else None
 
     cumulative = (1 + portfolio_returns).cumprod()
     rolling_max = cumulative.cummax()
@@ -190,6 +179,9 @@ def get_portfolio_statistics(
 
     var_95 = float(np.percentile(portfolio_returns, 5))
     var_99 = float(np.percentile(portfolio_returns, 1))
+    volatility = float(portfolio_returns.std() * np.sqrt(trading_days))
+    annual_return = float(portfolio_returns.mean() * trading_days)
+    calmar = clean_value(float(annual_return / abs(max_drawdown))) if max_drawdown != 0 else None
 
     beta = None
     alpha = None
@@ -202,40 +194,24 @@ def get_portfolio_statistics(
             alpha_val = (portfolio_returns.mean() - risk_free_rate - (beta or 0) * (spy_returns.mean() - risk_free_rate)) * trading_days
             alpha = clean_value(float(alpha_val))
 
-    volatility = float(portfolio_returns.std() * np.sqrt(trading_days))
-    annual_return = float(portfolio_returns.mean() * trading_days)
-    calmar = clean_value(float(annual_return / abs(max_drawdown))) if max_drawdown != 0 else None
-
-    # ─── CORELATIE MATRIX ───────────────────────────────────
     correlation_matrix = []
-    available_tickers = [t for t in tickers if t in stock_returns.columns]
-    if len(available_tickers) > 1:
-        corr = stock_returns[available_tickers].corr()
-        for t1 in available_tickers:
-            for t2 in available_tickers:
-                correlation_matrix.append({
-                    "ticker1": t1,
-                    "ticker2": t2,
-                    "correlation": clean_value(float(corr.loc[t2, t1]))
-                })
+    if len(available) > 1:
+        corr = stock_returns[available].corr()
+        for t1 in available:
+            for t2 in available:
+                correlation_matrix.append({"ticker1": t1, "ticker2": t2, "correlation": clean_value(float(corr.loc[t2, t1]))})
 
-    # ─── SECTOR ALLOCATION ──────────────────────────────────
     sector_allocation = {}
     for ticker in tickers:
-        sector = get_sector(ticker)
+        sector = finnhub_sector(ticker)
         val = portfolio_values.get(ticker, 0)
         sector_allocation[sector] = sector_allocation.get(sector, 0) + val
 
     sector_pct = [
-        {
-            "sector": s,
-            "value": round(v, 2),
-            "percentage": round(v / total_value * 100, 2) if total_value > 0 else 0
-        }
+        {"sector": s, "value": round(v, 2), "percentage": round(v / total_value * 100, 2) if total_value > 0 else 0}
         for s, v in sector_allocation.items()
     ]
 
-    # ─── PORTFOLIO EVOLUTION ────────────────────────────────
     evolution = [
         {"date": date.strftime("%Y-%m-%d"), "value": clean_value(float(val))}
         for date, val in cumulative.items()
@@ -243,7 +219,7 @@ def get_portfolio_statistics(
 
     return {
         "portfolio_id": portfolio_id,
-        "tickers": available_tickers,
+        "tickers": available,
         "weights": {k: round(v * 100, 2) for k, v in weights.items()},
         "total_value": round(total_value, 2),
         "metrics": {
@@ -263,7 +239,7 @@ def get_portfolio_statistics(
         "evolution": evolution,
         "interpretations": {
             "sharpe": "Excelent" if sharpe and sharpe > 2 else "Bun" if sharpe and sharpe > 1 else "Acceptabil" if sharpe and sharpe > 0 else "Slab",
-            "beta": "Agresiv (mai volatil decat piata)" if beta and beta > 1.2 else "Moderat" if beta and beta > 0.8 else "Defensiv (mai putin volatil decat piata)" if beta else "N/A",
+            "beta": "Agresiv (mai volatil decat piata)" if beta and beta > 1.2 else "Moderat" if beta and beta > 0.8 else "Defensiv" if beta else "N/A",
             "max_drawdown": "Risc redus" if abs(max_drawdown) < 0.1 else "Risc moderat" if abs(max_drawdown) < 0.2 else "Risc ridicat",
             "var_95": f"Probabilitate de 95% ca pierderea zilnica sa nu depaseasca {abs(round(var_95 * 100, 2))}%"
         }

@@ -9,10 +9,10 @@ from datetime import datetime, timedelta
 
 router = APIRouter(prefix="/stocks", tags=["Stocks"])
 
-ALPHAVANTAGE_KEY = os.getenv("ALPHAVANTAGE_API_KEY", "")
+SIMFIN_KEY = os.getenv("SIMFIN_API_KEY", "")
 FINNHUB_KEY = os.getenv("FINNHUB_API_KEY", "")
 FINNHUB_BASE = "https://finnhub.io/api/v1"
-AV_BASE = "https://www.alphavantage.co/query"
+SIMFIN_BASE = "https://backend.simfin.com/api/v3"
 
 
 def clean_value(val):
@@ -31,10 +31,10 @@ def finnhub_get(path: str, params: dict = {}):
         return res.json()
 
 
-def av_get(params: dict):
-    params["apikey"] = ALPHAVANTAGE_KEY
+def simfin_get(path: str, params: dict = {}):
+    headers = {"Authorization": f"api-key {SIMFIN_KEY}"}
     with httpx.Client(timeout=30) as client:
-        res = client.get(AV_BASE, params=params)
+        res = client.get(f"{SIMFIN_BASE}{path}", params=params, headers=headers)
         res.raise_for_status()
         return res.json()
 
@@ -70,13 +70,73 @@ def get_stock_info(
 ):
     try:
         t = ticker.upper()
+
+        # Finnhub - pret curent + profil de baza
         profile = finnhub_get("/stock/profile2", {"symbol": t})
         quote = finnhub_get("/quote", {"symbol": t})
-        metrics_data = finnhub_get("/stock/metric", {"symbol": t, "metric": "all"})
-        metrics = metrics_data.get("metric", {})
 
         if not profile.get("name"):
             raise HTTPException(status_code=404, detail=f"Ticker {t} negasit")
+
+        # SimFin - ratios/metrici fundamentale
+        ratio_data = {}
+        try:
+            sf_ratios = simfin_get("/companies/ratios/compact", {"ticker": t})
+            if sf_ratios and len(sf_ratios) > 0:
+                ratio = sf_ratios[0]
+                cols = ratio.get("columns", [])
+                rows = ratio.get("data", [])
+                if cols and rows:
+                    ratio_data = dict(zip(cols, rows[-1]))
+        except Exception:
+            pass
+
+        # SimFin - income statement TTM
+        fin_data = {}
+        try:
+            sf_fin = simfin_get("/companies/statements/compact", {
+                "ticker": t,
+                "statements": "pl",
+                "period": "ttm",
+            })
+            if sf_fin and len(sf_fin) > 0:
+                stmt = sf_fin[0]
+                cols = stmt.get("columns", [])
+                rows = stmt.get("data", [])
+                if cols and rows:
+                    fin_data = dict(zip(cols, rows[-1]))
+        except Exception:
+            pass
+
+        # Finnhub metrics - fallback
+        metrics = {}
+        try:
+            metrics_data = finnhub_get("/stock/metric", {"symbol": t, "metric": "all"})
+            metrics = metrics_data.get("metric", {})
+        except Exception:
+            pass
+
+        def get_val(*keys):
+            for key in keys:
+                for source in [ratio_data, fin_data, metrics]:
+                    if key in source and source[key] is not None:
+                        try:
+                            return float(source[key])
+                        except (TypeError, ValueError):
+                            continue
+            return None
+
+        # Profit margin: SimFin da ca procent (ex: 53.2), Finnhub ca zecimala (0.532)
+        # Normalizam totul la procente pentru afisare consistenta
+        pm_raw = get_val("Net Profit Margin", "netProfitMarginTTM")
+        pm = pm_raw if pm_raw is not None and abs(pm_raw) > 1 else (pm_raw * 100 if pm_raw is not None else None)
+
+        roe_raw = get_val("Return on Equity", "roeTTM")
+        roe = roe_raw if roe_raw is not None and abs(roe_raw) > 1 else (roe_raw * 100 if roe_raw is not None else None)
+
+        revenue_raw = get_val("Revenue", "Total Revenue", "revenuePerShareTTM")
+        rev_growth_raw = get_val("Revenue Growth (YoY)", "revenueGrowthTTMYoy")
+        rev_growth = rev_growth_raw if rev_growth_raw is not None and abs(rev_growth_raw) > 1 else (rev_growth_raw * 100 if rev_growth_raw is not None else None)
 
         return {
             "ticker": t,
@@ -95,22 +155,22 @@ def get_stock_info(
             "week_52_high": clean_value(metrics.get("52WeekHigh")),
             "week_52_low": clean_value(metrics.get("52WeekLow")),
             "market_cap": clean_value(profile.get("marketCapitalization", 0) * 1e6) if profile.get("marketCapitalization") else None,
-            "pe_ratio": clean_value(metrics.get("peBasicExclExtraTTM")),
-            "forward_pe": clean_value(metrics.get("peTTM")),
-            "pb_ratio": clean_value(metrics.get("pbQuarterly")),
-            "ps_ratio": clean_value(metrics.get("psTTM")),
-            "eps": clean_value(metrics.get("epsBasicExclExtraItemsTTM")),
+            "pe_ratio": clean_value(get_val("P/E (Diluted)", "P/E", "peBasicExclExtraTTM")),
+            "forward_pe": clean_value(get_val("peTTM")),
+            "pb_ratio": clean_value(get_val("P/B", "Price to Book Value", "pbQuarterly")),
+            "ps_ratio": clean_value(get_val("P/S", "psTTM")),
+            "eps": clean_value(get_val("EPS Diluted", "EPS", "epsBasicExclExtraItemsTTM")),
             "eps_forward": None,
-            "revenue": clean_value(metrics.get("revenuePerShareTTM")),
-            "revenue_growth": clean_value(metrics.get("revenueGrowthTTMYoy")),
-            "profit_margin": clean_value(metrics.get("netProfitMarginTTM")),
-            "operating_margin": clean_value(metrics.get("operatingMarginTTM")),
-            "roe": clean_value(metrics.get("roeTTM")),
-            "roa": clean_value(metrics.get("roaTTM")),
-            "debt_to_equity": clean_value(metrics.get("totalDebt/totalEquityQuarterly")),
-            "free_cash_flow": None,
-            "dividend_yield": clean_value(metrics.get("dividendYieldIndicatedAnnual")),
-            "payout_ratio": None,
+            "revenue": clean_value(revenue_raw),
+            "revenue_growth": clean_value(rev_growth),
+            "profit_margin": clean_value(pm),
+            "operating_margin": clean_value(get_val("Operating Margin", "operatingMarginTTM")),
+            "roe": clean_value(roe),
+            "roa": clean_value(get_val("Return on Assets", "ROA", "roaTTM")),
+            "debt_to_equity": clean_value(get_val("Debt to Equity", "D/E (Book)", "totalDebt/totalEquityQuarterly")),
+            "free_cash_flow": clean_value(get_val("Free Cash Flow", "FCF Per Share Basic")),
+            "dividend_yield": clean_value(get_val("Dividend Yield", "dividendYieldIndicatedAnnual")),
+            "payout_ratio": clean_value(get_val("Dividend Payout Ratio")),
             "beta": clean_value(metrics.get("beta")),
         }
     except HTTPException:
@@ -130,69 +190,81 @@ def get_stock_history(
     try:
         t = ticker.upper()
 
-        # Alpha Vantage - date zilnice compacte (ultimii 2 ani) sau full (5 ani)
-        output_size = "compact" if period in ["1mo", "3mo", "6mo", "1y"] else "full"
-        data = av_get({
-            "function": "TIME_SERIES_DAILY",
-            "symbol": t,
-            "outputsize": output_size,
-        })
-
-        if "Error Message" in data:
-            raise HTTPException(status_code=404, detail=f"Ticker {t} negasit")
-        
-        if "Note" in data or "Information" in data:
-            note = data.get("Note") or data.get("Information", "")
-            raise HTTPException(
-                status_code=429, 
-                detail="Limita API Alpha Vantage depasita. Incearca din nou in 1 minut sau schimba perioada la 1y sau mai putin."
-            )
-
-        time_series = data.get("Time Series (Daily)", {})
-        if not time_series:
-            raise HTTPException(status_code=404, detail=f"Nu exista date pentru {t}")
-
-        # Filtram dupa perioada
         period_days = {"1mo": 30, "3mo": 90, "6mo": 180, "1y": 365, "2y": 730, "5y": 1825}
         days = period_days.get(period, 365)
         cutoff = datetime.now() - timedelta(days=days)
+        start_date = cutoff.strftime("%Y-%m-%d")
+        end_date = datetime.now().strftime("%Y-%m-%d")
 
-        rows = []
-        for date_str, values in sorted(time_series.items()):
-            date = datetime.strptime(date_str, "%Y-%m-%d")
-            if date >= cutoff:
-                rows.append({
-                    "date": date_str,
-                    "open": float(values["1. open"]),
-                    "high": float(values["2. high"]),
-                    "low": float(values["3. low"]),
-                    "close": float(values["4. close"]),
-                    "volume": int(values["5. volume"]),
-                })
+        # SimFin - preturi zilnice
+        data = simfin_get("/companies/prices/compact", {
+            "ticker": t,
+            "start": start_date,
+            "end": end_date,
+        })
 
-        if not rows:
+        if not data or len(data) == 0:
             raise HTTPException(status_code=404, detail=f"Nu exista date pentru {t}")
 
-        closes = pd.Series([r["close"] for r in rows])
+        company_data = data[0]
+        cols = company_data.get("columns", [])
+        rows = company_data.get("data", [])
+
+        if not cols or not rows:
+            raise HTTPException(status_code=404, detail=f"Nu exista date pentru {t}")
+
+        col_map = {c.lower(): i for i, c in enumerate(cols)}
+
+        def get_col(row, *names):
+            for name in names:
+                idx = col_map.get(name.lower())
+                if idx is not None and idx < len(row) and row[idx] is not None:
+                    try:
+                        return float(row[idx])
+                    except (TypeError, ValueError):
+                        continue
+            return None
+
+        rows_out = []
+        for row in rows:
+            date_idx = col_map.get("date", 0)
+            date_str = str(row[date_idx]) if date_idx < len(row) else None
+            if not date_str:
+                continue
+            close_val = get_col(row, "adj. close", "close", "last closing price")
+            rows_out.append({
+                "date": date_str,
+                "open": get_col(row, "open"),
+                "high": get_col(row, "high"),
+                "low": get_col(row, "low"),
+                "close": close_val,
+                "volume": int(get_col(row, "volume") or 0),
+            })
+
+        rows_out = [r for r in rows_out if r["close"] is not None]
+        if not rows_out:
+            raise HTTPException(status_code=404, detail=f"Nu exista date de pret pentru {t}")
+
+        rows_out.sort(key=lambda x: x["date"])
+
+        closes = pd.Series([r["close"] for r in rows_out])
         rsi_series = calculate_rsi(closes)
         macd_line, signal_line = calculate_macd(closes)
         bb_upper, bb_middle, bb_lower = calculate_bollinger_bands(closes)
         sma200 = closes.rolling(window=200).mean()
 
         result = []
-        for i, row in enumerate(rows):
+        for i, row in enumerate(rows_out):
             result.append({
                 **row,
-                "rsi": clean_value(round(rsi_series.iloc[i], 2)) if not pd.isna(rsi_series.iloc[i]) else None,
-                "macd": clean_value(round(macd_line.iloc[i], 4)) if not pd.isna(macd_line.iloc[i]) else None,
-                "bb_upper": clean_value(round(bb_upper.iloc[i], 2)) if not pd.isna(bb_upper.iloc[i]) else None,
-                "bb_lower": clean_value(round(bb_lower.iloc[i], 2)) if not pd.isna(bb_lower.iloc[i]) else None,
+                "rsi": clean_value(round(float(rsi_series.iloc[i]), 2)) if not pd.isna(rsi_series.iloc[i]) else None,
+                "macd": clean_value(round(float(macd_line.iloc[i]), 4)) if not pd.isna(macd_line.iloc[i]) else None,
+                "bb_upper": clean_value(round(float(bb_upper.iloc[i]), 2)) if not pd.isna(bb_upper.iloc[i]) else None,
+                "bb_lower": clean_value(round(float(bb_lower.iloc[i]), 2)) if not pd.isna(bb_lower.iloc[i]) else None,
             })
 
         last_rsi = rsi_series.dropna().iloc[-1] if not rsi_series.dropna().empty else None
-        rsi_signal = None
-        if last_rsi:
-            rsi_signal = "oversold" if last_rsi < 35 else "overbought" if last_rsi > 65 else "neutral"
+        rsi_signal = "oversold" if last_rsi and last_rsi < 35 else "overbought" if last_rsi and last_rsi > 65 else "neutral"
 
         last_macd = macd_line.dropna().iloc[-1] if not macd_line.dropna().empty else None
         last_signal_val = signal_line.dropna().iloc[-1] if not signal_line.dropna().empty else None
@@ -213,8 +285,8 @@ def get_stock_history(
             "period": period,
             "data": result,
             "signals": {
-                "rsi": {"value": clean_value(round(last_rsi, 2)) if last_rsi else None, "signal": rsi_signal},
-                "macd": {"value": clean_value(round(last_macd, 4)) if last_macd else None, "signal": macd_signal},
+                "rsi": {"value": clean_value(round(float(last_rsi), 2)) if last_rsi else None, "signal": rsi_signal},
+                "macd": {"value": clean_value(round(float(last_macd), 4)) if last_macd else None, "signal": macd_signal},
                 "bollinger": {"signal": bb_signal},
                 "sma200": {"signal": sma200_signal}
             }
