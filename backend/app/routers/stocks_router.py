@@ -143,7 +143,7 @@ def get_stock_info(
             "name": profile.get("name"),
             "sector": profile.get("finnhubIndustry"),
             "industry": profile.get("finnhubIndustry"),
-            "description": None,
+            "description": profile.get("description"),
             "website": profile.get("weburl"),
             "country": profile.get("country"),
             "currency": profile.get("currency", "USD"),

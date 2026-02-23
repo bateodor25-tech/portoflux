@@ -5,7 +5,7 @@ import {
   Tooltip, CartesianGrid
 } from 'recharts';
 import Navbar from '../components/Navbar.jsx';
-import { stockService } from '../services/api.js';
+import { stockService, watchlistService } from '../services/api.js';
 
 const PERIODS = ['1mo', '3mo', '6mo', '1y', '2y', '5y'];
 
@@ -70,8 +70,14 @@ export default function Stock() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
+  // Watchlist
+  const [inWatchlist, setInWatchlist] = useState(false);
+  const [watchlistLoading, setWatchlistLoading] = useState(false);
+  const [watchlistMsg, setWatchlistMsg] = useState('');
+
   useEffect(() => { fetchData(); }, [ticker]);
   useEffect(() => { if (info) fetchHistory(period); }, [period]);
+  useEffect(() => { checkWatchlist(); }, [ticker]);
 
   const fetchData = async () => {
     setLoading(true);
@@ -85,11 +91,7 @@ export default function Stock() {
       setHistory(histRes.data);
     } catch (err) {
       const detail = err?.response?.data?.detail;
-      if (err?.response?.status === 429) {
-        setError(detail || 'Limita API depasita. Asteapta 1 minut si incearca din nou.');
-      } else {
-        setError(detail || 'Ticker negasit sau eroare la incarcare.');
-      }
+      setError(detail || 'Ticker negasit sau eroare la incarcare.');
     } finally {
       setLoading(false);
     }
@@ -102,11 +104,39 @@ export default function Stock() {
       setHistory(histRes.data);
     } catch (err) {
       const detail = err?.response?.data?.detail;
-      if (err?.response?.status === 429) {
-        setError(detail || 'Limita API depasita pentru aceasta perioada. Incearca 1y sau mai putin.');
+      setError(detail || 'Eroare la incarcarea istoricului.');
+    }
+  };
+
+  const checkWatchlist = async () => {
+    try {
+      const res = await watchlistService.getAll();
+      setInWatchlist(res.data.some(item => item.ticker === ticker.toUpperCase()));
+    } catch (e) {}
+  };
+
+  const handleWatchlist = async () => {
+    setWatchlistLoading(true);
+    setWatchlistMsg('');
+    try {
+      if (inWatchlist) {
+        const res = await watchlistService.getAll();
+        const item = res.data.find(i => i.ticker === ticker.toUpperCase());
+        if (item) {
+          await watchlistService.remove(item.id);
+          setInWatchlist(false);
+          setWatchlistMsg('Eliminat din watchlist');
+        }
       } else {
-        setError(detail || 'Eroare la incarcarea istoricului.');
+        await watchlistService.add({ ticker: ticker.toUpperCase() });
+        setInWatchlist(true);
+        setWatchlistMsg('Adaugat in watchlist!');
       }
+    } catch (err) {
+      setWatchlistMsg(err?.response?.data?.detail || 'Eroare watchlist');
+    } finally {
+      setWatchlistLoading(false);
+      setTimeout(() => setWatchlistMsg(''), 3000);
     }
   };
 
@@ -114,14 +144,30 @@ export default function Stock() {
     ? ((info.current_price - info.previous_close) / info.previous_close * 100)
     : null;
 
-  const fmt = (val, decimals = 2) => val != null ? val.toFixed(decimals) : 'N/A';
+  const fmt = (val, decimals = 2) => val != null ? Number(val).toFixed(decimals) : 'N/A';
 
   const fmtLarge = (val) => {
     if (val == null) return 'N/A';
     if (val >= 1e12) return `$${(val / 1e12).toFixed(2)}T`;
     if (val >= 1e9) return `$${(val / 1e9).toFixed(2)}B`;
     if (val >= 1e6) return `$${(val / 1e6).toFixed(2)}M`;
-    return `$${val.toFixed(2)}`;
+    return `$${Number(val).toFixed(2)}`;
+  };
+
+  // Revenue: SimFin returneaza Revenue Per Share (valoare mica, ex: 20.88)
+  // Total Revenue vine in milioane/miliarde
+  const fmtRevenue = (val) => {
+    if (val == null) return 'N/A';
+    if (val < 10000) return `$${Number(val).toFixed(2)}/share`;
+    return fmtLarge(val);
+  };
+
+  const fmtGrowth = (val) => {
+    if (val == null) return null;
+    const num = Number(val);
+    // Daca e mai mare de 10 e deja procent, altfel e zecimala
+    const pct = Math.abs(num) > 10 ? num : num * 100;
+    return `Crestere: ${pct.toFixed(2)}%`;
   };
 
   return (
@@ -143,13 +189,44 @@ export default function Stock() {
               <div>
                 <h1 className="text-3xl font-bold text-white">{ticker}</h1>
                 <p className="text-gray-400 mt-1">{info.name}</p>
-                <p className="text-gray-500 text-sm">{info.sector} · {info.industry}</p>
+                <p className="text-gray-500 text-sm">{info.sector}</p>
+                {info.website && (
+                  <a href={info.website} target="_blank" rel="noopener noreferrer"
+                    className="text-blue-400 hover:text-blue-300 text-xs mt-1 inline-block transition">
+                    {info.website} ↗
+                  </a>
+                )}
               </div>
-              <div className="text-right">
-                <p className="text-3xl font-bold text-white">${fmt(info.current_price)}</p>
-                <p className={`text-sm mt-1 ${priceChange >= 0 ? 'text-green-400' : 'text-red-400'}`}>
-                  {priceChange >= 0 ? '+' : ''}{fmt(priceChange)}% azi
-                </p>
+              <div className="flex flex-col items-end gap-3">
+                <div className="text-right">
+                  <p className="text-3xl font-bold text-white">${fmt(info.current_price)}</p>
+                  <p className={`text-sm mt-1 ${priceChange >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                    {priceChange >= 0 ? '+' : ''}{fmt(priceChange)}% azi
+                  </p>
+                  <p className="text-gray-500 text-xs mt-0.5">
+                    H: ${fmt(info.day_high)} · L: ${fmt(info.day_low)}
+                  </p>
+                </div>
+                {/* Buton Watchlist */}
+                <div className="flex flex-col items-end gap-1">
+                  <button
+                    onClick={handleWatchlist}
+                    disabled={watchlistLoading}
+                    className={`flex items-center gap-2 text-sm px-4 py-2 rounded-lg border transition font-medium disabled:opacity-50 ${
+                      inWatchlist
+                        ? 'bg-yellow-500/20 text-yellow-400 border-yellow-500/40 hover:bg-red-500/10 hover:text-red-400 hover:border-red-500/40'
+                        : 'bg-gray-800 text-gray-300 border-gray-700 hover:bg-yellow-500/10 hover:text-yellow-400 hover:border-yellow-500/40'
+                    }`}
+                  >
+                    <span className="text-base">{inWatchlist ? '★' : '☆'}</span>
+                    <span>{watchlistLoading ? 'Se incarca...' : inWatchlist ? 'In Watchlist' : 'Adauga Watchlist'}</span>
+                  </button>
+                  {watchlistMsg && (
+                    <p className={`text-xs ${inWatchlist ? 'text-green-400' : 'text-gray-400'}`}>
+                      {watchlistMsg}
+                    </p>
+                  )}
+                </div>
               </div>
             </div>
 
@@ -223,7 +300,11 @@ export default function Stock() {
                 <StatCard label="Forward P/E" value={fmt(info.forward_pe)} />
                 <StatCard label="P/B Ratio" value={fmt(info.pb_ratio)} />
                 <StatCard label="EPS" value={`$${fmt(info.eps)}`} />
-                <StatCard label="Revenue" value={fmtLarge(info.revenue)} sub={info.revenue_growth != null ? `Crestere: ${fmt(info.revenue_growth * 100)}%` : null} />
+                <StatCard
+                  label="Revenue"
+                  value={fmtRevenue(info.revenue)}
+                  sub={fmtGrowth(info.revenue_growth)}
+                />
                 <StatCard label="Profit Margin" value={info.profit_margin != null ? `${fmt(info.profit_margin)}%` : 'N/A'} />
                 <StatCard label="ROE" value={info.roe != null ? `${fmt(info.roe)}%` : 'N/A'} />
                 <StatCard label="Beta" value={fmt(info.beta)} />
@@ -233,7 +314,7 @@ export default function Stock() {
               </div>
             </div>
 
-            {/* Descriere */}
+            {/* Descriere companie */}
             {info.description && (
               <div className="bg-gray-900 rounded-2xl p-6 border border-gray-800">
                 <h2 className="text-lg font-semibold text-white mb-3">Despre companie</h2>
