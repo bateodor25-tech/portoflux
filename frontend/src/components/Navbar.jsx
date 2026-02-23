@@ -56,8 +56,15 @@ export default function Navbar() {
   return (
     <nav className="bg-gray-900 border-b border-gray-800 px-6 py-4">
       <div className="max-w-7xl mx-auto flex items-center justify-between gap-6">
-        <Link to="/dashboard" className="text-xl font-bold text-white shrink-0">
-          📈 FinancePortfolio
+
+        {/* Logo + Nume */}
+        <Link to="/dashboard" className="flex items-center gap-2 shrink-0">
+          <img
+            src="/LOGO.png"
+            alt="PortoFlux Logo"
+            className="h-8 w-auto object-contain"
+          />
+          <span className="text-xl font-bold text-white">PortoFlux</span>
         </Link>
 
         <div className="flex items-center gap-6">
