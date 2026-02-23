@@ -70,7 +70,8 @@ export default function Stock() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  useEffect(() => { fetchData(); }, [ticker, period]);
+  useEffect(() => { fetchData(); }, [ticker]);
+  useEffect(() => { if (info) fetchHistory(period); }, [period]);
 
   const fetchData = async () => {
     setLoading(true);
@@ -83,9 +84,29 @@ export default function Stock() {
       setInfo(infoRes.data);
       setHistory(histRes.data);
     } catch (err) {
-      setError('Ticker negasit sau eroare la incarcare.');
+      const detail = err?.response?.data?.detail;
+      if (err?.response?.status === 429) {
+        setError(detail || 'Limita API depasita. Asteapta 1 minut si incearca din nou.');
+      } else {
+        setError(detail || 'Ticker negasit sau eroare la incarcare.');
+      }
     } finally {
       setLoading(false);
+    }
+  };
+
+  const fetchHistory = async (p) => {
+    setError('');
+    try {
+      const histRes = await stockService.getHistory(ticker, p);
+      setHistory(histRes.data);
+    } catch (err) {
+      const detail = err?.response?.data?.detail;
+      if (err?.response?.status === 429) {
+        setError(detail || 'Limita API depasita pentru aceasta perioada. Incearca 1y sau mai putin.');
+      } else {
+        setError(detail || 'Eroare la incarcarea istoricului.');
+      }
     }
   };
 
@@ -203,8 +224,8 @@ export default function Stock() {
                 <StatCard label="P/B Ratio" value={fmt(info.pb_ratio)} />
                 <StatCard label="EPS" value={`$${fmt(info.eps)}`} />
                 <StatCard label="Revenue" value={fmtLarge(info.revenue)} sub={info.revenue_growth != null ? `Crestere: ${fmt(info.revenue_growth * 100)}%` : null} />
-                <StatCard label="Profit Margin" value={`${fmt(info.profit_margin * 100)}%`} />
-                <StatCard label="ROE" value={`${fmt(info.roe * 100)}%`} />
+                <StatCard label="Profit Margin" value={info.profit_margin != null ? `${fmt(info.profit_margin)}%` : 'N/A'} />
+                <StatCard label="ROE" value={info.roe != null ? `${fmt(info.roe)}%` : 'N/A'} />
                 <StatCard label="Beta" value={fmt(info.beta)} />
                 <StatCard label="Dividend Yield" value={info.dividend_yield ? `${fmt(info.dividend_yield)}%` : 'N/A'} />
                 <StatCard label="52W High" value={`$${fmt(info.week_52_high)}`} />

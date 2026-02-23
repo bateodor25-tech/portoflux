@@ -4,10 +4,28 @@ from typing import Optional
 from collections import defaultdict
 from pydantic import BaseModel
 from datetime import date, date as DateType
-import yfinance as yf
+import httpx
+import os
 import models
 import auth
 from database import get_db
+
+FINNHUB_KEY = os.getenv("FINNHUB_API_KEY", "")
+FINNHUB_BASE = "https://finnhub.io/api/v1"
+
+
+def get_current_price_finnhub(ticker: str) -> Optional[float]:
+    try:
+        with httpx.Client(timeout=10) as client:
+            res = client.get(
+                f"{FINNHUB_BASE}/quote",
+                params={"symbol": ticker, "token": FINNHUB_KEY}
+            )
+            data = res.json()
+            price = data.get("c")
+            return float(price) if price and price > 0 else None
+    except Exception:
+        return None
 
 router = APIRouter(prefix="/portfolio", tags=["Portfolio"])
 
@@ -237,9 +255,8 @@ def get_holdings(
 
     for ticker, data in active_holdings.items():
         try:
-            stock = yf.Ticker(ticker)
-            current_price = stock.fast_info.last_price
-        except:
+            current_price = get_current_price_finnhub(ticker)
+        except Exception:
             current_price = None
 
         shares = data["shares"]

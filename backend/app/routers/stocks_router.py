@@ -138,8 +138,15 @@ def get_stock_history(
             "outputsize": output_size,
         })
 
-        if "Error Message" in data or "Note" in data:
-            raise HTTPException(status_code=404, detail=f"Ticker {t} negasit sau limita API depasita")
+        if "Error Message" in data:
+            raise HTTPException(status_code=404, detail=f"Ticker {t} negasit")
+        
+        if "Note" in data or "Information" in data:
+            note = data.get("Note") or data.get("Information", "")
+            raise HTTPException(
+                status_code=429, 
+                detail="Limita API Alpha Vantage depasita. Incearca din nou in 1 minut sau schimba perioada la 1y sau mai putin."
+            )
 
         time_series = data.get("Time Series (Daily)", {})
         if not time_series:
