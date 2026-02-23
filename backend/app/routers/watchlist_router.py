@@ -1,7 +1,8 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from typing import Optional
-import yfinance as yf
+import httpx
+import os
 import models
 import auth
 from database import get_db
@@ -9,11 +10,29 @@ from pydantic import BaseModel
 
 router = APIRouter(prefix="/watchlist", tags=["Watchlist"])
 
+FINNHUB_KEY = os.getenv("FINNHUB_API_KEY", "")
+FINNHUB_BASE = "https://finnhub.io/api/v1"
+
+
+def finnhub_quote(ticker: str):
+    try:
+        with httpx.Client(timeout=10) as client:
+            res = client.get(f"{FINNHUB_BASE}/quote", params={"symbol": ticker, "token": FINNHUB_KEY})
+            data = res.json()
+            current = data.get("c")
+            prev = data.get("pc")
+            if not current or current == 0:
+                return None, None
+            change_pct = ((current - prev) / prev * 100) if prev and prev != 0 else None
+            return float(current), round(change_pct, 2) if change_pct is not None else None
+    except Exception:
+        return None, None
+
 
 class WatchlistCreate(BaseModel):
     ticker: str
     target_price: Optional[float] = None
-    alert_type: Optional[str] = "below"  # "above" sau "below"
+    alert_type: Optional[str] = "below"
     notes: Optional[str] = None
 
 
@@ -29,7 +48,6 @@ def add_to_watchlist(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(auth.get_current_user)
 ):
-    # Verificam daca tickerul exista deja in watchlist
     existing = db.query(models.Watchlist).filter(
         models.Watchlist.user_id == current_user.id,
         models.Watchlist.ticker == data.ticker.upper()
@@ -61,25 +79,15 @@ def get_watchlist(
 
     result = []
     for item in items:
-        try:
-            stock = yf.Ticker(item.ticker)
-            fast_info = stock.fast_info
-            current_price = fast_info.last_price
-            previous_close = fast_info.previous_close
-            change_percent = ((current_price - previous_close) / previous_close * 100) if previous_close else None
+        current_price, change_percent = finnhub_quote(item.ticker)
 
-            # Logica alert
-            target_hit = False
-            if item.target_price and current_price:
-                alert_type = item.alert_type or "below"
-                if alert_type == "below":
-                    target_hit = current_price <= item.target_price
-                else:
-                    target_hit = current_price >= item.target_price
-        except:
-            current_price = None
-            change_percent = None
-            target_hit = False
+        target_hit = False
+        if item.target_price and current_price:
+            alert_type = item.alert_type or "below"
+            if alert_type == "below":
+                target_hit = current_price <= item.target_price
+            else:
+                target_hit = current_price >= item.target_price
 
         result.append({
             "id": item.id,
@@ -89,7 +97,7 @@ def get_watchlist(
             "notes": item.notes,
             "added_at": item.added_at,
             "current_price": round(current_price, 2) if current_price else None,
-            "change_percent": round(change_percent, 2) if change_percent else None,
+            "change_percent": change_percent,
             "target_hit": target_hit,
         })
 
