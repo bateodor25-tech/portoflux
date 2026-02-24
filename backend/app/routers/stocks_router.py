@@ -71,12 +71,14 @@ def get_stock_info(
     try:
         t = ticker.upper()
 
+        # Finnhub - pret curent + profil de baza
         profile = finnhub_get("/stock/profile2", {"symbol": t})
         quote = finnhub_get("/quote", {"symbol": t})
 
         if not profile.get("name"):
             raise HTTPException(status_code=404, detail=f"Ticker {t} negasit")
 
+        # SimFin - ratios/metrici fundamentale
         ratio_data = {}
         try:
             sf_ratios = simfin_get("/companies/ratios/compact", {"ticker": t})
@@ -89,6 +91,7 @@ def get_stock_info(
         except Exception:
             pass
 
+        # SimFin - income statement TTM
         fin_data = {}
         try:
             sf_fin = simfin_get("/companies/statements/compact", {
@@ -105,6 +108,7 @@ def get_stock_info(
         except Exception:
             pass
 
+        # Finnhub metrics - fallback
         metrics = {}
         try:
             metrics_data = finnhub_get("/stock/metric", {"symbol": t, "metric": "all"})
@@ -122,6 +126,8 @@ def get_stock_info(
                             continue
             return None
 
+        # Profit margin: SimFin da ca procent (ex: 53.2), Finnhub ca zecimala (0.532)
+        # Normalizam totul la procente pentru afisare consistenta
         pm_raw = get_val("Net Profit Margin", "netProfitMarginTTM")
         pm = pm_raw if pm_raw is not None and abs(pm_raw) > 1 else (pm_raw * 100 if pm_raw is not None else None)
 
@@ -190,6 +196,7 @@ def get_stock_history(
         start_date = cutoff.strftime("%Y-%m-%d")
         end_date = datetime.now().strftime("%Y-%m-%d")
 
+        # SimFin - preturi zilnice
         data = simfin_get("/companies/prices/compact", {
             "ticker": t,
             "start": start_date,
@@ -321,15 +328,16 @@ def search_ticker(
 
 # ─── FLUX SCORE ──────────────────────────────────────────────
 #
-# Formula (din lucrarea de licenta):
+# Formula:
 #   VALUE    = (rank_Graham_Upside + rank_PB_inv + rank_PS_inv) / 3
 #   GROWTH   = (rank_Revenue_CAGR + rank_FCF_CAGR + rank_ROIC + rank_Momentum) / 4
 #   FINAL    = (VALUE + GROWTH) / 2
 #
-# rank_X   = percentila companiei fata de peers din acelasi sector (0-100)
-# _inv     = inversat: valori mai mici = rank mai mare (mai bun)
-# Graham Upside = (EPS * (8.5 + 2g) - Price) / Price, unde g = Revenue CAGR
-# Momentum = media Return_6M si Return_12M
+# Surse date:
+#   - Finnhub /stock/metric  -> P/B, P/S, EPS, revenue growth, ROE (rapid, fara rate limit sever)
+#   - Finnhub /quote         -> pret curent
+#   - SimFin prices          -> momentum 6M/12M
+#   - SimFin ratios/pl/cf    -> ROIC, Revenue CAGR, FCF CAGR (cu fallback la Finnhub)
 
 @router.get("/{ticker}/flux-score")
 def get_flux_score(
@@ -339,19 +347,67 @@ def get_flux_score(
     try:
         t = ticker.upper()
 
-        # ── 1. Obtine peers din Finnhub ──────────────────────
+        # ── 1. Peers ─────────────────────────────────────────
         try:
             peers_raw = finnhub_get("/stock/peers", {"symbol": t})
             all_tickers = list(dict.fromkeys([t] + [p for p in peers_raw if p != t]))[:16]
         except Exception:
             all_tickers = [t]
 
-        # ── 2. Helper: fetch fundamentale pentru un ticker ───
+        # ── 2. fetch_fundamentals folosind Finnhub ca sursa primara ──
         def fetch_fundamentals(tick: str) -> dict:
             result = {"ticker": tick}
             try:
-                # Ratios SimFin
-                ratio_data = {}
+                # Finnhub quote (pret)
+                try:
+                    q = finnhub_get("/quote", {"symbol": tick})
+                    result["price"] = clean_value(q.get("c"))
+                except Exception:
+                    result["price"] = None
+
+                # Finnhub metrics - sursa PRIMARA pentru ratios
+                fh_metrics = {}
+                try:
+                    m = finnhub_get("/stock/metric", {"symbol": tick, "metric": "all"})
+                    fh_metrics = m.get("metric", {})
+                except Exception:
+                    pass
+
+                def fh(key, *keys):
+                    for k in [key] + list(keys):
+                        v = fh_metrics.get(k)
+                        if v is not None:
+                            try:
+                                f = float(v)
+                                if not (np.isnan(f) or np.isinf(f)):
+                                    return f
+                            except (TypeError, ValueError):
+                                continue
+                    return None
+
+                # P/B si P/S din Finnhub (inversat in formula)
+                result["pb"] = fh("pbQuarterly", "pb")
+                result["ps"] = fh("psTTM", "ps")
+
+                # EPS din Finnhub
+                result["eps"] = fh("epsBasicExclExtraItemsTTM", "epsTTM", "epsInclExtraItemsTTM")
+
+                # Revenue Growth YoY din Finnhub (procent)
+                rev_growth_raw = fh("revenueGrowthTTMYoy", "revenueGrowth5Y")
+                if rev_growth_raw is not None:
+                    # Finnhub returneaza ca zecimala (ex: 0.08 = 8%) sau procent
+                    result["revenue_cagr"] = rev_growth_raw if abs(rev_growth_raw) > 1 else rev_growth_raw * 100
+                else:
+                    result["revenue_cagr"] = None
+
+                # ROE ca proxy pentru ROIC din Finnhub
+                roe_raw = fh("roeTTM", "roe5Y")
+                if roe_raw is not None:
+                    result["roic"] = roe_raw if abs(roe_raw) > 1 else roe_raw * 100
+                else:
+                    result["roic"] = None
+
+                # SimFin - doar pentru FCF CAGR si ROIC mai precis (optional, cu timeout scurt)
                 try:
                     sf_ratios = simfin_get("/companies/ratios/compact", {"ticker": tick})
                     if sf_ratios and len(sf_ratios) > 0:
@@ -359,29 +415,48 @@ def get_flux_score(
                         cols = r.get("columns", [])
                         rows = r.get("data", [])
                         if cols and rows:
-                            ratio_data = dict(zip(cols, rows[-1]))
+                            rd = dict(zip(cols, rows[-1]))
+
+                            # Override ROIC cu SimFin daca disponibil (mai precis)
+                            for key in ["Return on Invested Capital", "ROIC", "Return on Equity"]:
+                                v = rd.get(key)
+                                if v is not None:
+                                    try:
+                                        fv = float(v)
+                                        if not (np.isnan(fv) or np.isinf(fv)):
+                                            result["roic"] = fv if abs(fv) > 1 else fv * 100
+                                            break
+                                    except (TypeError, ValueError):
+                                        continue
+
+                            # Override Revenue CAGR cu SimFin daca disponibil
+                            for key in ["Revenue Growth (YoY)", "Revenue Growth"]:
+                                v = rd.get(key)
+                                if v is not None:
+                                    try:
+                                        fv = float(v)
+                                        if not (np.isnan(fv) or np.isinf(fv)):
+                                            result["revenue_cagr"] = fv if abs(fv) > 1 else fv * 100
+                                            break
+                                    except (TypeError, ValueError):
+                                        continue
+
+                            # P/B si P/S override cu SimFin
+                            for sf_key, res_key in [("P/B", "pb"), ("Price to Book Value", "pb"),
+                                                     ("P/S", "ps"), ("Price to Sales", "ps")]:
+                                if result.get(res_key) is None:
+                                    v = rd.get(sf_key)
+                                    if v is not None:
+                                        try:
+                                            fv = float(v)
+                                            if not (np.isnan(fv) or np.isinf(fv)):
+                                                result[res_key] = fv
+                                        except (TypeError, ValueError):
+                                            pass
                 except Exception:
                     pass
 
-                # Income statement TTM (curent + anterior pentru CAGR)
-                pl_data, pl_prev = {}, {}
-                try:
-                    sf_pl = simfin_get("/companies/statements/compact", {
-                        "ticker": tick, "statements": "pl", "period": "ttm"
-                    })
-                    if sf_pl and len(sf_pl) > 0:
-                        stmt = sf_pl[0]
-                        cols = stmt.get("columns", [])
-                        rows = stmt.get("data", [])
-                        if cols and rows:
-                            pl_data = dict(zip(cols, rows[-1]))
-                            if len(rows) >= 2:
-                                pl_prev = dict(zip(cols, rows[-2]))
-                except Exception:
-                    pass
-
-                # Cash flow TTM
-                cf_data, cf_prev = {}, {}
+                # SimFin cash flow pentru FCF CAGR
                 try:
                     sf_cf = simfin_get("/companies/statements/compact", {
                         "ticker": tick, "statements": "cf", "period": "ttm"
@@ -390,83 +465,40 @@ def get_flux_score(
                         stmt = sf_cf[0]
                         cols = stmt.get("columns", [])
                         rows = stmt.get("data", [])
-                        if cols and rows:
-                            cf_data = dict(zip(cols, rows[-1]))
-                            if len(rows) >= 2:
-                                cf_prev = dict(zip(cols, rows[-2]))
+                        if cols and rows and len(rows) >= 2:
+                            cf_curr = dict(zip(cols, rows[-1]))
+                            cf_prev = dict(zip(cols, rows[-2]))
+
+                            fcf_keys = ["Free Cash Flow", "Net Cash from Operating Activities",
+                                        "Cash from Operations"]
+                            fcf_c, fcf_p = None, None
+                            for key in fcf_keys:
+                                if fcf_c is None and key in cf_curr and cf_curr[key] is not None:
+                                    try:
+                                        fv = float(cf_curr[key])
+                                        if not (np.isnan(fv) or np.isinf(fv)):
+                                            fcf_c = fv
+                                    except (TypeError, ValueError):
+                                        pass
+                                if fcf_p is None and key in cf_prev and cf_prev[key] is not None:
+                                    try:
+                                        fv = float(cf_prev[key])
+                                        if not (np.isnan(fv) or np.isinf(fv)):
+                                            fcf_p = fv
+                                    except (TypeError, ValueError):
+                                        pass
+
+                            if fcf_c and fcf_p and fcf_p != 0 and fcf_c > 0 and fcf_p > 0:
+                                result["fcf_cagr"] = (fcf_c / fcf_p - 1) * 100
+                            else:
+                                result["fcf_cagr"] = None
                 except Exception:
-                    pass
-
-                def safe_float(src, *keys):
-                    """Extrage prima valoare numerica valida din sursa data."""
-                    for key in keys:
-                        val = src.get(key)
-                        if val is not None:
-                            try:
-                                v = float(val)
-                                if not (np.isnan(v) or np.isinf(v)):
-                                    return v
-                            except (TypeError, ValueError):
-                                continue
-                    return None
-
-                def get_num(*keys):
-                    """Cauta in toate sursele."""
-                    for src in [ratio_data, pl_data, cf_data]:
-                        v = safe_float(src, *keys)
-                        if v is not None:
-                            return v
-                    return None
-
-                # Pret curent
-                try:
-                    q = finnhub_get("/quote", {"symbol": tick})
-                    result["price"] = clean_value(q.get("c"))
-                except Exception:
-                    result["price"] = None
-
-                # P/B si P/S (inversat in formula - mai mic = mai bun)
-                result["pb"] = get_num("P/B", "Price to Book Value")
-                result["ps"] = get_num("P/S", "Price to Sales")
-
-                # EPS pentru Graham
-                result["eps"] = get_num("EPS Diluted", "EPS")
-
-                # Revenue CAGR (YoY aproximare)
-                rev_curr = safe_float(pl_data, "Revenue", "Total Revenue")
-                rev_prev = safe_float(pl_prev, "Revenue", "Total Revenue")
-                if rev_curr and rev_prev and rev_prev != 0:
-                    result["revenue_cagr"] = (rev_curr / rev_prev - 1) * 100
-                else:
-                    raw = get_num("Revenue Growth (YoY)")
-                    if raw is not None:
-                        result["revenue_cagr"] = raw if abs(raw) > 1 else raw * 100
-                    else:
-                        result["revenue_cagr"] = None
-
-                # FCF CAGR
-                fcf_curr = safe_float(cf_data, "Free Cash Flow", "Net Cash from Operating Activities")
-                fcf_prev = safe_float(cf_prev, "Free Cash Flow", "Net Cash from Operating Activities")
-                if fcf_curr and fcf_prev and fcf_prev != 0 and fcf_curr > 0 and fcf_prev > 0:
-                    result["fcf_cagr"] = (fcf_curr / fcf_prev - 1) * 100
-                else:
                     result["fcf_cagr"] = None
 
-                # ROIC (fallback la ROE ca proxy)
-                roic_raw = get_num("Return on Invested Capital", "ROIC")
-                if roic_raw is not None:
-                    result["roic"] = roic_raw if abs(roic_raw) > 1 else roic_raw * 100
-                else:
-                    roe_raw = get_num("Return on Equity", "ROE")
-                    if roe_raw is not None:
-                        result["roic"] = roe_raw if abs(roe_raw) > 1 else roe_raw * 100
-                    else:
-                        result["roic"] = None
-
                 # Graham Upside = (EPS * (8.5 + 2g) - Price) / Price
-                eps = result.get("eps")
+                eps   = result.get("eps")
                 price = result.get("price")
-                g = result.get("revenue_cagr")
+                g     = result.get("revenue_cagr")
                 if eps and price and price > 0 and g is not None:
                     g_pct = g if abs(g) <= 100 else g / 100
                     graham_val = eps * (8.5 + 2 * g_pct)
@@ -479,10 +511,10 @@ def get_flux_score(
 
             return result
 
-        # ── 3. Helper: fetch momentum pentru un ticker ───────
+        # ── 3. Momentum din SimFin prices ────────────────────
         def fetch_momentum(tick: str) -> dict:
             try:
-                end_date = datetime.now().strftime("%Y-%m-%d")
+                end_date   = datetime.now().strftime("%Y-%m-%d")
                 start_date = (datetime.now() - timedelta(days=400)).strftime("%Y-%m-%d")
                 headers = {"Authorization": f"api-key {SIMFIN_KEY}"}
                 with httpx.Client(timeout=20) as client:
@@ -502,8 +534,8 @@ def get_flux_score(
                 if not cols or not rows:
                     return {}
 
-                col_map = {c.lower(): i for i, c in enumerate(cols)}
-                date_idx = col_map.get("date", 0)
+                col_map   = {c.lower(): i for i, c in enumerate(cols)}
+                date_idx  = col_map.get("date", 0)
                 close_idx = next(
                     (col_map[n] for n in ["adj. close", "close", "last closing price"] if n in col_map),
                     None
@@ -525,55 +557,67 @@ def get_flux_score(
                     return {}
 
                 sorted_dates = sorted(prices.keys())
-                current_p = prices[sorted_dates[-1]]
+                current_p   = prices[sorted_dates[-1]]
 
-                def closest_price(target_date_str):
-                    target = datetime.strptime(target_date_str, "%Y-%m-%d")
+                def closest_price(target_dt):
                     closest = min(sorted_dates, key=lambda d: abs(
-                        (datetime.strptime(d, "%Y-%m-%d") - target).days
+                        (datetime.strptime(d, "%Y-%m-%d") - target_dt).days
                     ))
                     return prices.get(closest)
 
-                p6m = closest_price((datetime.now() - timedelta(days=180)).strftime("%Y-%m-%d"))
-                p12m = closest_price((datetime.now() - timedelta(days=365)).strftime("%Y-%m-%d"))
+                p6m  = closest_price(datetime.now() - timedelta(days=180))
+                p12m = closest_price(datetime.now() - timedelta(days=365))
 
-                mom_6m = (current_p / p6m - 1) * 100 if p6m else None
+                mom_6m  = (current_p / p6m  - 1) * 100 if p6m  else None
                 mom_12m = (current_p / p12m - 1) * 100 if p12m else None
-                valid = [x for x in [mom_6m, mom_12m] if x is not None]
+                valid   = [x for x in [mom_6m, mom_12m] if x is not None]
                 mom_avg = sum(valid) / len(valid) if valid else None
 
                 return {"momentum_6m": mom_6m, "momentum_12m": mom_12m, "momentum": mom_avg}
-
             except Exception:
                 return {}
 
-        # ── 4. Fetch date pentru toti peers ──────────────────
+        # ── 4. Fetch toti peers ───────────────────────────────
         peers_data = []
         for tick in all_tickers:
             try:
                 fund = fetch_fundamentals(tick)
-                mom = fetch_momentum(tick)
+                mom  = fetch_momentum(tick)
                 peers_data.append({**fund, **mom})
             except Exception:
                 peers_data.append({"ticker": tick})
 
-        # ── 5. Calcul percentile rank ─────────────────────────
+        # ── 5. Percentile rank ────────────────────────────────
         def percentile_rank(all_vals: list, target_val, inverted=False) -> float:
-            valid = [v for v in all_vals if v is not None and not np.isnan(float(v)) and not np.isinf(float(v))]
+            valid = []
+            for v in all_vals:
+                if v is None:
+                    continue
+                try:
+                    f = float(v)
+                    if not (np.isnan(f) or np.isinf(f)):
+                        valid.append(f)
+                except (TypeError, ValueError):
+                    continue
+
             if not valid or target_val is None:
-                return 50.0
+                return None   # None = date lipsa, nu default 50
+
+            try:
+                tv = float(target_val)
+            except (TypeError, ValueError):
+                return None
+
             if inverted:
-                # Mai mic e mai bun -> rank invers
-                rank = sum(1 for v in valid if v >= target_val) / len(valid) * 100
+                rank = sum(1 for v in valid if v >= tv) / len(valid) * 100
             else:
-                rank = sum(1 for v in valid if v <= target_val) / len(valid) * 100
+                rank = sum(1 for v in valid if v <= tv) / len(valid) * 100
             return round(rank, 2)
 
         target = next((d for d in peers_data if d["ticker"] == t), None)
         if not target:
-            raise HTTPException(status_code=404, detail="Nu s-au putut obtine date pentru ticker")
+            raise HTTPException(status_code=404, detail="Nu s-au putut obtine date")
 
-        # Colecteaza valorile tuturor peers pentru fiecare metrica
         def all_vals(key):
             return [d.get(key) for d in peers_data]
 
@@ -585,9 +629,13 @@ def get_flux_score(
         rank_roic     = percentile_rank(all_vals("roic"),          target.get("roic"),          inverted=False)
         rank_momentum = percentile_rank(all_vals("momentum"),      target.get("momentum"),      inverted=False)
 
-        # ── 6. Scoruri compuse ────────────────────────────────
-        value_score  = (rank_graham + rank_pb_inv + rank_ps_inv) / 3
-        growth_score = (rank_rev_cagr + rank_fcf_cagr + rank_roic + rank_momentum) / 4
+        # ── 6. Scoruri compuse (ignora metricele lipsa) ───────
+        def avg_ranks(*ranks):
+            valid = [r for r in ranks if r is not None]
+            return sum(valid) / len(valid) if valid else 50.0
+
+        value_score  = avg_ranks(rank_graham, rank_pb_inv, rank_ps_inv)
+        growth_score = avg_ranks(rank_rev_cagr, rank_fcf_cagr, rank_roic, rank_momentum)
         final_score  = (value_score + growth_score) / 2
 
         # ── 7. Badge ──────────────────────────────────────────
@@ -602,13 +650,23 @@ def get_flux_score(
         else:
             badge = {"label": "Avoid",      "color": "red"}
 
+        ranks_out = {
+            "graham_upside": rank_graham,
+            "pb_inv":        rank_pb_inv,
+            "ps_inv":        rank_ps_inv,
+            "revenue_cagr":  rank_rev_cagr,
+            "fcf_cagr":      rank_fcf_cagr,
+            "roic":          rank_roic,
+            "momentum":      rank_momentum,
+        }
+
         return {
-            "ticker": t,
+            "ticker":       t,
             "flux_score":   round(final_score,  1),
             "value_score":  round(value_score,  1),
             "growth_score": round(growth_score, 1),
-            "badge": badge,
-            "peers_count": len([d for d in peers_data if d["ticker"] != t]),
+            "badge":        badge,
+            "peers_count":  len([d for d in peers_data if d["ticker"] != t]),
             "breakdown": {
                 "graham_upside": clean_value(target.get("graham_upside")),
                 "pb":            clean_value(target.get("pb")),
@@ -618,16 +676,10 @@ def get_flux_score(
                 "roic":          clean_value(target.get("roic")),
                 "momentum_6m":   clean_value(target.get("momentum_6m")),
                 "momentum_12m":  clean_value(target.get("momentum_12m")),
+                "eps":           clean_value(target.get("eps")),
+                "price":         clean_value(target.get("price")),
             },
-            "ranks": {
-                "graham_upside": rank_graham,
-                "pb_inv":        rank_pb_inv,
-                "ps_inv":        rank_ps_inv,
-                "revenue_cagr":  rank_rev_cagr,
-                "fcf_cagr":      rank_fcf_cagr,
-                "roic":          rank_roic,
-                "momentum":      rank_momentum,
-            }
+            "ranks": ranks_out,
         }
 
     except HTTPException:
