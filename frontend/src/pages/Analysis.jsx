@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   ResponsiveContainer, AreaChart, Area, XAxis, YAxis,
   Tooltip, CartesianGrid, PieChart, Pie, Cell, Legend
@@ -33,6 +34,7 @@ function EvoTooltip({ active, payload, label }) {
 }
 
 function CorrelationMatrix({ data, tickers }) {
+  const { t } = useTranslation();
   if (!data || tickers.length < 2) return null;
   const getColor = (val) => {
     if (val >= 0.7) return 'bg-red-500/60';
@@ -67,16 +69,17 @@ function CorrelationMatrix({ data, tickers }) {
         </tbody>
       </table>
       <div className="flex gap-4 mt-3 text-xs text-gray-500">
-        <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-red-500/60 inline-block"></span> Alta corelatie</span>
-        <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-orange-500/40 inline-block"></span> Medie</span>
-        <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-blue-500/30 inline-block"></span> Scazuta</span>
-        <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-green-500/30 inline-block"></span> Negativa</span>
+        <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-red-500/60 inline-block"></span> {t('analysis.highCorr')}</span>
+        <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-orange-500/40 inline-block"></span> {t('analysis.medCorr')}</span>
+        <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-blue-500/30 inline-block"></span> {t('analysis.lowCorr')}</span>
+        <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-green-500/30 inline-block"></span> {t('analysis.negCorr')}</span>
       </div>
     </div>
   );
 }
 
 export default function Analysis() {
+  const { t } = useTranslation();
   const [portfolios, setPortfolios] = useState([]);
   const [selectedId, setSelectedId] = useState(null);
   const [stats, setStats] = useState(null);
@@ -96,7 +99,7 @@ export default function Analysis() {
     setError('');
     analysisService.getStatistics(selectedId)
       .then(res => setStats(res.data))
-      .catch(() => setError('Eroare la incarcare. Asigura-te ca portofoliul are tranzactii.'))
+      .catch(() => setError(t('analysis.error')))
       .finally(() => setLoading(false));
   }, [selectedId]);
 
@@ -111,11 +114,7 @@ export default function Analysis() {
     const radius = innerRadius + (outerRadius - innerRadius) * 0.5;
     const x = cx + radius * Math.cos(-midAngle * RADIAN);
     const y = cy + radius * Math.sin(-midAngle * RADIAN);
-    return (
-      <text x={x} y={y} fill="white" textAnchor="middle" dominantBaseline="central" fontSize={11}>
-        {`${(percent * 100).toFixed(1)}%`}
-      </text>
-    );
+    return <text x={x} y={y} fill="white" textAnchor="middle" dominantBaseline="central" fontSize={11}>{`${(percent * 100).toFixed(1)}%`}</text>;
   };
 
   return (
@@ -123,39 +122,36 @@ export default function Analysis() {
       <Navbar />
       <div className="max-w-7xl mx-auto px-6 py-8">
         <div className="flex items-center justify-between mb-6">
-          <h1 className="text-2xl font-bold text-white">Analiza portofoliu</h1>
-          <select
-            value={selectedId ?? ''}
-            onChange={(e) => setSelectedId(Number(e.target.value))}
-            className="bg-gray-800 border border-gray-700 rounded-lg px-4 py-2 text-white text-sm focus:outline-none focus:border-blue-500"
-          >
+          <h1 className="text-2xl font-bold text-white">{t('analysis.title')}</h1>
+          <select value={selectedId ?? ''} onChange={(e) => setSelectedId(Number(e.target.value))}
+            className="bg-gray-800 border border-gray-700 rounded-lg px-4 py-2 text-white text-sm focus:outline-none focus:border-blue-500">
             {portfolios.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
         </div>
 
-        {loading && <p className="text-gray-500">Se calculeaza metricile...</p>}
+        {loading && <p className="text-gray-500">{t('analysis.loading')}</p>}
         {error && <p className="text-red-400">{error}</p>}
 
         {!loading && !error && stats && (
           <>
             <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-6">
-              <MetricCard label="Return anual" value={`${fmt(stats.metrics.annual_return)}%`} interpretation={stats.metrics.annual_return > 0 ? 'Pozitiv' : 'Negativ'} positive={stats.metrics.annual_return > 0} />
-              <MetricCard label="Volatilitate" value={`${fmt(stats.metrics.volatility)}%`} interpretation={stats.metrics.volatility < 20 ? 'Scazuta' : stats.metrics.volatility < 35 ? 'Medie' : 'Ridicata'} positive={stats.metrics.volatility < 20} />
-              <MetricCard label="Sharpe Ratio" value={fmt(stats.metrics.sharpe_ratio)} interpretation={stats.interpretations.sharpe} positive={stats.metrics.sharpe_ratio > 1} />
-              <MetricCard label="Beta" value={fmt(stats.metrics.beta)} interpretation={stats.interpretations.beta} positive={null} />
-              <MetricCard label="Alpha anual" value={stats.metrics.alpha != null ? `${fmt(stats.metrics.alpha)}%` : 'N/A'} interpretation={stats.metrics.alpha > 0 ? 'Bate piata' : 'Sub piata'} positive={stats.metrics.alpha > 0} />
+              <MetricCard label={t('analysis.annualReturn')} value={`${fmt(stats.metrics.annual_return)}%`} interpretation={stats.metrics.annual_return > 0 ? t('analysis.positive') : t('analysis.negative')} positive={stats.metrics.annual_return > 0} />
+              <MetricCard label={t('analysis.volatility')} value={`${fmt(stats.metrics.volatility)}%`} interpretation={stats.metrics.volatility < 20 ? t('analysis.low') : stats.metrics.volatility < 35 ? t('analysis.medium') : t('analysis.high')} positive={stats.metrics.volatility < 20} />
+              <MetricCard label={t('analysis.sharpe')} value={fmt(stats.metrics.sharpe_ratio)} interpretation={stats.interpretations.sharpe} positive={stats.metrics.sharpe_ratio > 1} />
+              <MetricCard label={t('analysis.beta')} value={fmt(stats.metrics.beta)} interpretation={stats.interpretations.beta} positive={null} />
+              <MetricCard label={t('analysis.alpha')} value={stats.metrics.alpha != null ? `${fmt(stats.metrics.alpha)}%` : 'N/A'} interpretation={stats.metrics.alpha > 0 ? t('analysis.beatsMarket') : t('analysis.belowMarket')} positive={stats.metrics.alpha > 0} />
             </div>
 
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-              <MetricCard label="Sortino Ratio" value={fmt(stats.metrics.sortino_ratio)} interpretation={stats.metrics.sortino_ratio > 1 ? 'Bun' : 'Acceptabil'} positive={stats.metrics.sortino_ratio > 1} />
-              <MetricCard label="Max Drawdown" value={`${fmt(stats.metrics.max_drawdown)}%`} interpretation={stats.interpretations.max_drawdown} positive={Math.abs(stats.metrics.max_drawdown) < 10} />
-              <MetricCard label="VaR 95%" value={`${fmt(stats.metrics.var_95)}%`} interpretation={stats.interpretations.var_95} positive={null} />
-              <MetricCard label="Calmar Ratio" value={fmt(stats.metrics.calmar_ratio)} interpretation={stats.metrics.calmar_ratio > 1 ? 'Bun' : 'Acceptabil'} positive={stats.metrics.calmar_ratio > 1} />
+              <MetricCard label={t('analysis.sortino')} value={fmt(stats.metrics.sortino_ratio)} interpretation={stats.metrics.sortino_ratio > 1 ? t('analysis.good') : t('analysis.acceptable')} positive={stats.metrics.sortino_ratio > 1} />
+              <MetricCard label={t('analysis.drawdown')} value={`${fmt(stats.metrics.max_drawdown)}%`} interpretation={stats.interpretations.max_drawdown} positive={Math.abs(stats.metrics.max_drawdown) < 10} />
+              <MetricCard label={t('analysis.var')} value={`${fmt(stats.metrics.var_95)}%`} interpretation={stats.interpretations.var_95} positive={null} />
+              <MetricCard label={t('analysis.calmar')} value={fmt(stats.metrics.calmar_ratio)} interpretation={stats.metrics.calmar_ratio > 1 ? t('analysis.good') : t('analysis.acceptable')} positive={stats.metrics.calmar_ratio > 1} />
             </div>
 
             {stats.evolution?.length > 0 && (
               <div className="bg-gray-900 rounded-2xl p-6 border border-gray-800 mb-6">
-                <h2 className="text-lg font-semibold text-white mb-4">Evolutie portofoliu (1 an)</h2>
+                <h2 className="text-lg font-semibold text-white mb-4">{t('analysis.evolution')}</h2>
                 <ResponsiveContainer width="100%" height={250}>
                   <AreaChart data={stats.evolution}>
                     <defs>
@@ -176,7 +172,7 @@ export default function Analysis() {
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
               <div className="bg-gray-900 rounded-2xl p-6 border border-gray-800">
-                <h2 className="text-lg font-semibold text-white mb-4">Ponderi portofoliu</h2>
+                <h2 className="text-lg font-semibold text-white mb-4">{t('analysis.weights')}</h2>
                 {weightsData.length > 0 ? (
                   <ResponsiveContainer width="100%" height={250}>
                     <PieChart>
@@ -187,11 +183,11 @@ export default function Analysis() {
                       <Legend formatter={(v) => <span className="text-gray-300 text-xs">{v}</span>} />
                     </PieChart>
                   </ResponsiveContainer>
-                ) : <p className="text-gray-500 text-sm">Nu sunt date.</p>}
+                ) : <p className="text-gray-500 text-sm">{t('analysis.noData')}</p>}
               </div>
 
               <div className="bg-gray-900 rounded-2xl p-6 border border-gray-800">
-                <h2 className="text-lg font-semibold text-white mb-4">Alocare sectoare</h2>
+                <h2 className="text-lg font-semibold text-white mb-4">{t('analysis.sectors')}</h2>
                 {sectorData.length > 0 ? (
                   <ResponsiveContainer width="100%" height={250}>
                     <PieChart>
@@ -202,13 +198,13 @@ export default function Analysis() {
                       <Legend formatter={(v) => <span className="text-gray-300 text-xs">{v}</span>} />
                     </PieChart>
                   </ResponsiveContainer>
-                ) : <p className="text-gray-500 text-sm">Nu sunt date.</p>}
+                ) : <p className="text-gray-500 text-sm">{t('analysis.noData')}</p>}
               </div>
             </div>
 
             {stats.correlation_matrix?.length > 0 && (
               <div className="bg-gray-900 rounded-2xl p-6 border border-gray-800">
-                <h2 className="text-lg font-semibold text-white mb-4">Matrice corelatie</h2>
+                <h2 className="text-lg font-semibold text-white mb-4">{t('analysis.correlation')}</h2>
                 <CorrelationMatrix data={stats.correlation_matrix} tickers={stats.tickers} />
               </div>
             )}

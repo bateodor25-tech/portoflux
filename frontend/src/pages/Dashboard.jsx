@@ -1,10 +1,12 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import Navbar from '../components/Navbar.jsx';
 import { portfolioService } from '../services/api.js';
+import { useCurrency } from '../hooks/useCurrency.js';
 
-// ─── MODAL: CREARE PORTOFOLIU ────────────────────────────────
 function CreatePortfolioModal({ onClose, onCreated }) {
+  const { t } = useTranslation();
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [loading, setLoading] = useState(false);
@@ -19,7 +21,7 @@ function CreatePortfolioModal({ onClose, onCreated }) {
       onCreated();
       onClose();
     } catch (err) {
-      setError(err.response?.data?.detail || 'Eroare la creare');
+      setError(err.response?.data?.detail || t('dashboard.errorCreate'));
     } finally {
       setLoading(false);
     }
@@ -28,25 +30,25 @@ function CreatePortfolioModal({ onClose, onCreated }) {
   return (
     <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 px-4">
       <div className="bg-gray-900 rounded-2xl p-6 border border-gray-800 w-full max-w-md">
-        <h3 className="text-lg font-semibold text-white mb-4">Portofoliu nou</h3>
+        <h3 className="text-lg font-semibold text-white mb-4">{t('dashboard.newPortfolioTitle')}</h3>
         {error && <div className="bg-red-500/10 border border-red-500/30 text-red-400 px-3 py-2 rounded-lg mb-4 text-sm">{error}</div>}
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-sm text-gray-400 mb-1">Nume</label>
+            <label className="block text-sm text-gray-400 mb-1">{t('dashboard.portfolioName')}</label>
             <input type="text" value={name} onChange={(e) => setName(e.target.value)}
               className="w-full bg-gray-800 border border-gray-700 rounded-lg px-4 py-2.5 text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 transition"
-              placeholder="ex: Portofoliu principal" required />
+              placeholder={t('dashboard.namePlaceholder')} required />
           </div>
           <div>
-            <label className="block text-sm text-gray-400 mb-1">Descriere (optional)</label>
+            <label className="block text-sm text-gray-400 mb-1">{t('dashboard.description')}</label>
             <input type="text" value={description} onChange={(e) => setDescription(e.target.value)}
               className="w-full bg-gray-800 border border-gray-700 rounded-lg px-4 py-2.5 text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 transition"
-              placeholder="ex: Actiuni tech pe termen lung" />
+              placeholder={t('dashboard.descPlaceholder')} />
           </div>
           <div className="flex gap-3 pt-2">
-            <button type="button" onClick={onClose} className="flex-1 bg-gray-800 hover:bg-gray-700 text-gray-300 py-2.5 rounded-lg transition text-sm">Anuleaza</button>
+            <button type="button" onClick={onClose} className="flex-1 bg-gray-800 hover:bg-gray-700 text-gray-300 py-2.5 rounded-lg transition text-sm">{t('dashboard.cancel')}</button>
             <button type="submit" disabled={loading} className="flex-1 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-800 text-white py-2.5 rounded-lg transition text-sm font-medium">
-              {loading ? 'Se creeaza...' : 'Creeaza'}
+              {loading ? t('dashboard.creating') : t('dashboard.create')}
             </button>
           </div>
         </form>
@@ -55,8 +57,8 @@ function CreatePortfolioModal({ onClose, onCreated }) {
   );
 }
 
-// ─── MODAL: ADAUGA TRANZACTIE ────────────────────────────────
 function AddTransactionModal({ portfolioId, onClose, onAdded }) {
+  const { t } = useTranslation();
   const [ticker, setTicker] = useState('');
   const [type, setType] = useState('buy');
   const [shares, setShares] = useState('');
@@ -82,7 +84,7 @@ function AddTransactionModal({ portfolioId, onClose, onAdded }) {
       onAdded();
       onClose();
     } catch (err) {
-      setError(err.response?.data?.detail || 'Eroare la adaugare');
+      setError(err.response?.data?.detail || t('dashboard.errorAdd'));
     } finally {
       setLoading(false);
     }
@@ -91,34 +93,34 @@ function AddTransactionModal({ portfolioId, onClose, onAdded }) {
   return (
     <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 px-4">
       <div className="bg-gray-900 rounded-2xl p-6 border border-gray-800 w-full max-w-md">
-        <h3 className="text-lg font-semibold text-white mb-4">Adauga tranzactie</h3>
+        <h3 className="text-lg font-semibold text-white mb-4">{t('dashboard.addTransactionTitle')}</h3>
         {error && <div className="bg-red-500/10 border border-red-500/30 text-red-400 px-3 py-2 rounded-lg mb-4 text-sm">{error}</div>}
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm text-gray-400 mb-1">Ticker</label>
+              <label className="block text-sm text-gray-400 mb-1">{t('dashboard.ticker')}</label>
               <input type="text" value={ticker} onChange={(e) => setTicker(e.target.value.toUpperCase())}
                 className="w-full bg-gray-800 border border-gray-700 rounded-lg px-4 py-2.5 text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 transition uppercase"
                 placeholder="AAPL" required />
             </div>
             <div>
-              <label className="block text-sm text-gray-400 mb-1">Tip</label>
+              <label className="block text-sm text-gray-400 mb-1">{t('dashboard.type')}</label>
               <select value={type} onChange={(e) => setType(e.target.value)}
                 className="w-full bg-gray-800 border border-gray-700 rounded-lg px-4 py-2.5 text-white focus:outline-none focus:border-blue-500 transition">
-                <option value="buy">Cumparare</option>
-                <option value="sell">Vanzare</option>
+                <option value="buy">{t('dashboard.buy')}</option>
+                <option value="sell">{t('dashboard.sell')}</option>
               </select>
             </div>
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm text-gray-400 mb-1">Actiuni</label>
+              <label className="block text-sm text-gray-400 mb-1">{t('dashboard.shares')}</label>
               <input type="number" value={shares} onChange={(e) => setShares(e.target.value)}
                 className="w-full bg-gray-800 border border-gray-700 rounded-lg px-4 py-2.5 text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 transition"
                 placeholder="10" min="0" step="0.001" required />
             </div>
             <div>
-              <label className="block text-sm text-gray-400 mb-1">Pret/actiune ($)</label>
+              <label className="block text-sm text-gray-400 mb-1">{t('dashboard.pricePerShare')}</label>
               <input type="number" value={price} onChange={(e) => setPrice(e.target.value)}
                 className="w-full bg-gray-800 border border-gray-700 rounded-lg px-4 py-2.5 text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 transition"
                 placeholder="150.00" min="0" step="0.01" required />
@@ -126,22 +128,22 @@ function AddTransactionModal({ portfolioId, onClose, onAdded }) {
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm text-gray-400 mb-1">Data</label>
+              <label className="block text-sm text-gray-400 mb-1">{t('dashboard.date')}</label>
               <input type="date" value={date} onChange={(e) => setDate(e.target.value)}
                 className="w-full bg-gray-800 border border-gray-700 rounded-lg px-4 py-2.5 text-white focus:outline-none focus:border-blue-500 transition" required />
             </div>
             <div>
-              <label className="block text-sm text-gray-400 mb-1">Comision ($)</label>
+              <label className="block text-sm text-gray-400 mb-1">{t('dashboard.fee')}</label>
               <input type="number" value={fees} onChange={(e) => setFees(e.target.value)}
                 className="w-full bg-gray-800 border border-gray-700 rounded-lg px-4 py-2.5 text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 transition"
                 placeholder="0" min="0" step="0.01" />
             </div>
           </div>
           <div className="flex gap-3 pt-2">
-            <button type="button" onClick={onClose} className="flex-1 bg-gray-800 hover:bg-gray-700 text-gray-300 py-2.5 rounded-lg transition text-sm">Anuleaza</button>
+            <button type="button" onClick={onClose} className="flex-1 bg-gray-800 hover:bg-gray-700 text-gray-300 py-2.5 rounded-lg transition text-sm">{t('dashboard.cancel')}</button>
             <button type="submit" disabled={loading}
               className={`flex-1 ${type === 'buy' ? 'bg-green-600 hover:bg-green-700' : 'bg-red-600 hover:bg-red-700'} disabled:opacity-50 text-white py-2.5 rounded-lg transition text-sm font-medium`}>
-              {loading ? 'Se adauga...' : type === 'buy' ? 'Cumpara' : 'Vinde'}
+              {loading ? '...' : type === 'buy' ? t('dashboard.buy') : t('dashboard.sell')}
             </button>
           </div>
         </form>
@@ -150,8 +152,9 @@ function AddTransactionModal({ portfolioId, onClose, onAdded }) {
   );
 }
 
-// ─── HOLDINGS TABLE ──────────────────────────────────────────
 function HoldingsTable({ portfolioId }) {
+  const { t } = useTranslation();
+  const { format } = useCurrency();
   const [holdings, setHoldings] = useState(null);
   const [loading, setLoading] = useState(true);
   const [showAddModal, setShowAddModal] = useState(false);
@@ -170,76 +173,49 @@ function HoldingsTable({ portfolioId }) {
 
   useEffect(() => { fetchHoldings(); }, [portfolioId]);
 
-  if (loading) return <p className="text-gray-500 text-sm py-4">Se incarca holdings...</p>;
+  if (loading) return <p className="text-gray-500 text-sm">{t('dashboard.loading')}</p>;
 
   return (
     <div>
-      {/* Totaluri */}
-      {holdings && (
-        <div className="grid grid-cols-3 gap-4 mb-4">
-          <div className="bg-gray-800 rounded-xl p-4">
-            <p className="text-gray-400 text-xs mb-1">Valoare totala</p>
-            <p className="text-white font-semibold">${holdings.total_value?.toLocaleString('en-US', { minimumFractionDigits: 2 })}</p>
-          </div>
-          <div className="bg-gray-800 rounded-xl p-4">
-            <p className="text-gray-400 text-xs mb-1">Cost total</p>
-            <p className="text-white font-semibold">${holdings.total_cost?.toLocaleString('en-US', { minimumFractionDigits: 2 })}</p>
-          </div>
-          <div className="bg-gray-800 rounded-xl p-4">
-            <p className="text-gray-400 text-xs mb-1">P&L Total</p>
-            <p className={`font-semibold ${holdings.total_pnl >= 0 ? 'text-green-400' : 'text-red-400'}`}>
-              {holdings.total_pnl >= 0 ? '+' : ''}${holdings.total_pnl?.toFixed(2)}
-              <span className="text-sm ml-1">({holdings.total_pnl_percent >= 0 ? '+' : ''}{holdings.total_pnl_percent?.toFixed(2)}%)</span>
-            </p>
-          </div>
-        </div>
-      )}
-
-      {/* Tabel holdings */}
       {holdings?.holdings?.length > 0 ? (
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="text-gray-500 border-b border-gray-800">
-                <th className="text-left pb-3 font-medium">Ticker</th>
-                <th className="text-right pb-3 font-medium">% Portof.</th>
-                <th className="text-right pb-3 font-medium">Actiuni</th>
-                <th className="text-right pb-3 font-medium">Pret mediu</th>
-                <th className="text-right pb-3 font-medium">Pret curent</th>
-                <th className="text-right pb-3 font-medium">Valoare</th>
-                <th className="text-right pb-3 font-medium">P&L</th>
-                <th className="text-right pb-3 font-medium">P&L %</th>
+              <tr className="text-gray-500 border-b border-gray-800 text-right">
+                <th className="text-left pb-3 font-medium">{t('dashboard.ticker')}</th>
+                <th className="text-right pb-3 font-medium">{t('dashboard.portfolioPct')}</th>
+                <th className="text-right pb-3 font-medium">{t('dashboard.shares')}</th>
+                <th className="text-right pb-3 font-medium">{t('dashboard.pricePerShare')}</th>
+                <th className="text-right pb-3 font-medium">{t('dashboard.currentPrice')}</th>
+                <th className="text-right pb-3 font-medium">{t('dashboard.value')}</th>
+                <th className="text-right pb-3 font-medium">{t('dashboard.pnl')}</th>
+                <th className="text-right pb-3 font-medium">{t('dashboard.pnlPercent')}</th>
               </tr>
             </thead>
             <tbody>
-            {[...holdings.holdings].sort((a, b) => b.current_value - a.current_value).map((h) => {
+              {[...holdings.holdings].sort((a, b) => b.current_value - a.current_value).map((h) => {
                 const portfolioPct = holdings.total_value > 0
                   ? (h.current_value / holdings.total_value * 100).toFixed(1)
                   : '0.0';
                 return (
                   <tr key={h.ticker} className="border-b border-gray-800/50 hover:bg-gray-800/30 transition">
                     <td className="py-3 font-semibold">
-                      <Link to={`/stock/${h.ticker}`} className="text-blue-400 hover:text-blue-300 transition">
-                        {h.ticker}
-                      </Link>
+                      <Link to={`/stock/${h.ticker}`} className="text-blue-400 hover:text-blue-300 transition">{h.ticker}</Link>
                     </td>
                     <td className="py-3 text-right">
                       <div className="flex items-center justify-end gap-2">
                         <div className="w-16 bg-gray-700 rounded-full h-1.5">
-                          <div
-                            className="bg-blue-500 h-1.5 rounded-full"
-                            style={{ width: `${Math.min(parseFloat(portfolioPct), 100)}%` }}
-                          />
+                          <div className="bg-blue-500 h-1.5 rounded-full" style={{ width: `${Math.min(parseFloat(portfolioPct), 100)}%` }} />
                         </div>
                         <span className="text-gray-400 text-xs w-10 text-right">{portfolioPct}%</span>
                       </div>
                     </td>
                     <td className="py-3 text-right text-gray-300">{h.shares}</td>
-                    <td className="py-3 text-right text-gray-300">${h.avg_buy_price?.toFixed(2)}</td>
-                    <td className="py-3 text-right text-gray-300">${h.current_price?.toFixed(2)}</td>
-                    <td className="py-3 text-right text-white">${h.current_value?.toLocaleString('en-US', { minimumFractionDigits: 2 })}</td>
+                    <td className="py-3 text-right text-gray-300">{format(h.avg_buy_price)}</td>
+                    <td className="py-3 text-right text-gray-300">{format(h.current_price)}</td>
+                    <td className="py-3 text-right text-white">{format(h.current_value)}</td>
                     <td className={`py-3 text-right ${h.pnl >= 0 ? 'text-green-400' : 'text-red-400'}`}>
-                      {h.pnl >= 0 ? '+' : ''}${h.pnl?.toFixed(2)}
+                      {h.pnl >= 0 ? '+' : ''}{format(h.pnl)}
                     </td>
                     <td className={`py-3 text-right ${h.pnl_percent >= 0 ? 'text-green-400' : 'text-red-400'}`}>
                       {h.pnl_percent != null ? `${h.pnl_percent >= 0 ? '+' : ''}${h.pnl_percent.toFixed(2)}%` : 'N/A'}
@@ -251,12 +227,12 @@ function HoldingsTable({ portfolioId }) {
           </table>
         </div>
       ) : (
-        <p className="text-gray-500 text-sm py-4">Nu ai holdings. Adauga prima tranzactie!</p>
+        <p className="text-gray-500 text-sm py-4">{t('dashboard.noHoldings')}</p>
       )}
 
       <button onClick={() => setShowAddModal(true)}
         className="mt-4 bg-blue-600 hover:bg-blue-700 text-white text-sm px-4 py-2 rounded-lg transition">
-        + Adauga tranzactie
+        {t('dashboard.addTransaction')}
       </button>
 
       {showAddModal && (
@@ -266,8 +242,8 @@ function HoldingsTable({ portfolioId }) {
   );
 }
 
-// ─── DASHBOARD PRINCIPAL ─────────────────────────────────────
 export default function Dashboard() {
+  const { t } = useTranslation();
   const [portfolios, setPortfolios] = useState([]);
   const [selectedPortfolio, setSelectedPortfolio] = useState(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -278,9 +254,7 @@ export default function Dashboard() {
     try {
       const res = await portfolioService.getAll();
       setPortfolios(res.data);
-      if (res.data.length > 0 && !selectedPortfolio) {
-        setSelectedPortfolio(res.data[0]);
-      }
+      if (res.data.length > 0 && !selectedPortfolio) setSelectedPortfolio(res.data[0]);
     } catch (err) {
       console.error(err);
     } finally {
@@ -291,7 +265,7 @@ export default function Dashboard() {
   useEffect(() => { fetchPortfolios(); }, []);
 
   const handleDeletePortfolio = async (id) => {
-    if (!confirm('Stergi acest portofoliu?')) return;
+    if (!confirm(t('dashboard.deletePortfolio'))) return;
     try {
       await portfolioService.delete(id);
       setSelectedPortfolio(null);
@@ -306,26 +280,25 @@ export default function Dashboard() {
       <Navbar />
       <div className="max-w-7xl mx-auto px-6 py-8">
         <div className="flex items-center justify-between mb-6">
-          <h1 className="text-2xl font-bold text-white">Portofoliile mele</h1>
+          <h1 className="text-2xl font-bold text-white">{t('dashboard.title')}</h1>
           <button onClick={() => setShowCreateModal(true)}
             className="bg-blue-600 hover:bg-blue-700 text-white text-sm px-4 py-2 rounded-lg transition font-medium">
-            + Portofoliu nou
+            {t('dashboard.newPortfolio')}
           </button>
         </div>
 
         {loading ? (
-          <p className="text-gray-500">Se incarca...</p>
+          <p className="text-gray-500">{t('dashboard.loading')}</p>
         ) : portfolios.length === 0 ? (
           <div className="bg-gray-900 rounded-2xl p-12 border border-gray-800 text-center">
-            <p className="text-gray-400 text-lg mb-4">Nu ai niciun portofoliu inca.</p>
+            <p className="text-gray-400 text-lg mb-4">{t('dashboard.noPortfolios')}</p>
             <button onClick={() => setShowCreateModal(true)}
               className="bg-blue-600 hover:bg-blue-700 text-white px-6 py-3 rounded-lg transition font-medium">
-              Creeaza primul portofoliu
+              {t('dashboard.createFirst')}
             </button>
           </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
-            {/* Sidebar */}
             <div className="lg:col-span-1 space-y-2">
               {portfolios.map((p) => (
                 <div key={p.id} onClick={() => setSelectedPortfolio(p)}
@@ -346,7 +319,6 @@ export default function Dashboard() {
               ))}
             </div>
 
-            {/* Holdings panel */}
             <div className="lg:col-span-3 bg-gray-900 rounded-2xl p-6 border border-gray-800">
               {selectedPortfolio ? (
                 <>
@@ -354,7 +326,7 @@ export default function Dashboard() {
                   <HoldingsTable portfolioId={selectedPortfolio.id} />
                 </>
               ) : (
-                <p className="text-gray-500">Selecteaza un portofoliu din stanga.</p>
+                <p className="text-gray-500">{t('dashboard.selectPortfolio')}</p>
               )}
             </div>
           </div>
