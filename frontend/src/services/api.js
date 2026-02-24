@@ -60,6 +60,7 @@ export const stockService = {
   getInfo: (ticker) => api.get(`/stocks/${ticker}/info`),
   getHistory: (ticker, period = '1y') => api.get(`/stocks/${ticker}/history?period=${period}`),
   search: (query) => api.get(`/stocks/search/${query}`),
+  getFluxScore: (ticker) => api.get(`/stocks/${ticker}/flux-score`),
 };
 
 export const watchlistService = {

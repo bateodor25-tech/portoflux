@@ -6,6 +6,7 @@ import {
   Tooltip, CartesianGrid
 } from 'recharts';
 import Navbar from '../components/Navbar.jsx';
+import FluxScore from '../components/FluxScore.jsx';
 import { stockService, watchlistService } from '../services/api.js';
 import { useCurrency } from '../hooks/useCurrency.js';
 
@@ -257,6 +258,9 @@ export default function Stock() {
                 </div>
               </div>
             )}
+
+            {/* Flux Score */}
+            <FluxScore ticker={ticker} />
 
             <div className="bg-gray-900 rounded-2xl p-6 border border-gray-800 mb-6">
               <h2 className="text-lg font-semibold text-white mb-4">{t('stock.fundamentals')}</h2>
