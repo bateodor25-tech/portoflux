@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { useTranslation } from 'react-i18next';
+import { useTranslation } from '../context/LanguageContext.jsx';
 import {
   ResponsiveContainer, AreaChart, Area, XAxis, YAxis,
   Tooltip, CartesianGrid
@@ -37,12 +37,11 @@ function SignalBadge({ signal }) {
 }
 
 function CustomTooltip({ active, payload, label }) {
-  const { format } = useCurrency();
   if (!active || !payload?.length) return null;
   return (
     <div className="bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-xs">
       <p className="text-gray-400 mb-1">{label}</p>
-      <p className="text-white font-semibold">{format(payload[0]?.value)}</p>
+      <p className="text-white font-semibold">${payload[0]?.value?.toFixed(2) ?? "N/A"}</p>
     </div>
   );
 }
