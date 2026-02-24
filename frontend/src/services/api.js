@@ -34,6 +34,11 @@ export const authService = {
   getMe: () => api.get('/auth/me'),
 };
 
+export const userService = {
+  updateProfile: (data) => api.put('/auth/me', data),
+  changePassword: (data) => api.put('/auth/me/password', data),
+};
+
 export const portfolioService = {
   getAll: () => api.get('/portfolio/'),
   create: (data) => api.post('/portfolio/', data),

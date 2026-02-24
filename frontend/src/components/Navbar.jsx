@@ -11,7 +11,9 @@ export default function Navbar() {
   const [result, setResult] = useState(null);
   const [searching, setSearching] = useState(false);
   const [showDropdown, setShowDropdown] = useState(false);
+  const [showUserMenu, setShowUserMenu] = useState(false);
   const searchRef = useRef(null);
+  const userMenuRef = useRef(null);
 
   const navLinks = [
     { path: '/dashboard', label: 'Dashboard' },
@@ -24,6 +26,9 @@ export default function Navbar() {
     const handleClick = (e) => {
       if (searchRef.current && !searchRef.current.contains(e.target)) {
         setShowDropdown(false);
+      }
+      if (userMenuRef.current && !userMenuRef.current.contains(e.target)) {
+        setShowUserMenu(false);
       }
     };
     document.addEventListener('mousedown', handleClick);
@@ -53,6 +58,14 @@ export default function Navbar() {
     navigate(`/stock/${ticker}`);
   };
 
+  const handleLogout = () => {
+    logout();
+    navigate('/login');
+  };
+
+  // Initiala pentru avatar
+  const avatarLetter = (user?.full_name || user?.username || '?')[0].toUpperCase();
+
   return (
     <nav className="bg-gray-900 border-b border-gray-800 px-6 py-4">
       <div className="max-w-7xl mx-auto flex items-center justify-between gap-6">
@@ -67,6 +80,7 @@ export default function Navbar() {
           <span className="text-xl font-bold text-white">PortoFlux</span>
         </Link>
 
+        {/* Nav links */}
         <div className="flex items-center gap-6">
           {navLinks.map((link) => (
             <Link
@@ -83,6 +97,7 @@ export default function Navbar() {
           ))}
         </div>
 
+        {/* Search */}
         <div className="relative flex-1 max-w-xs" ref={searchRef}>
           <form onSubmit={handleSearch} className="flex gap-2">
             <input
@@ -123,15 +138,51 @@ export default function Navbar() {
           )}
         </div>
 
-        <div className="flex items-center gap-4 shrink-0">
-          <span className="text-gray-400 text-sm hidden md:block">{user?.email}</span>
+        {/* User avatar + dropdown */}
+        <div className="relative shrink-0" ref={userMenuRef}>
           <button
-            onClick={logout}
-            className="bg-gray-800 hover:bg-gray-700 text-gray-300 text-sm px-4 py-2 rounded-lg transition"
+            onClick={() => setShowUserMenu((prev) => !prev)}
+            className={`w-9 h-9 rounded-full bg-blue-600 flex items-center justify-center text-white font-bold text-sm transition ring-2 ${
+              showUserMenu ? 'ring-blue-400' : 'ring-transparent hover:ring-blue-500'
+            }`}
           >
-            Logout
+            {avatarLetter}
           </button>
+
+          {showUserMenu && (
+            <div className="absolute right-0 top-full mt-2 w-52 bg-gray-900 border border-gray-700 rounded-xl shadow-xl z-50 overflow-hidden">
+              {/* Info user */}
+              <div className="px-4 py-3 border-b border-gray-800">
+                <p className="text-white text-sm font-medium truncate">{user?.full_name || user?.username}</p>
+                <p className="text-gray-500 text-xs truncate">{user?.email}</p>
+              </div>
+
+              {/* Optiuni */}
+              <div className="py-1">
+                <Link
+                  to="/profile"
+                  onClick={() => setShowUserMenu(false)}
+                  className={`flex items-center gap-2 px-4 py-2.5 text-sm transition ${
+                    location.pathname === '/profile'
+                      ? 'text-blue-400 bg-blue-600/10'
+                      : 'text-gray-300 hover:bg-gray-800 hover:text-white'
+                  }`}
+                >
+                  <span>⚙️</span>
+                  Setari cont
+                </Link>
+                <button
+                  onClick={handleLogout}
+                  className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-red-400 hover:bg-red-500/10 transition"
+                >
+                  <span>🚪</span>
+                  Logout
+                </button>
+              </div>
+            </div>
+          )}
         </div>
+
       </div>
     </nav>
   );

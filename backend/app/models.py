@@ -16,7 +16,10 @@ class User(Base):
     id = Column(Integer, primary_key=True, index=True)
     email = Column(String, unique=True, index=True, nullable=False)
     username = Column(String, unique=True, index=True, nullable=False)
+    full_name = Column(String, nullable=True)
     password_hash = Column(String, nullable=False)
+    language = Column(String, default="en")        # "en" sau "ro"
+    currency = Column(String, default="USD")       # "USD", "EUR", "RON"
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     portfolios = relationship("Portfolio", back_populates="user")

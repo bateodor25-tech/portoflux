@@ -8,6 +8,7 @@ import Watchlist from './pages/Watchlist.jsx';
 import Stock from './pages/Stock.jsx';
 import Analysis from './pages/Analysis.jsx';
 import Transactions from './pages/Transactions.jsx';
+import Profile from './pages/Profile.jsx';
 
 const ProtectedRoute = ({ children }) => {
   const { user, loading } = useAuth();
@@ -32,6 +33,7 @@ function AppRoutes() {
       <Route path="/stock/:ticker" element={<ProtectedRoute><Stock /></ProtectedRoute>} />
       <Route path="/analysis" element={<ProtectedRoute><Analysis /></ProtectedRoute>} />
       <Route path="/transactions" element={<ProtectedRoute><Transactions /></ProtectedRoute>} />
+      <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
     </Routes>
   );
 }

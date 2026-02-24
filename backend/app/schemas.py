@@ -20,10 +20,23 @@ class UserLogin(BaseModel):
     email: EmailStr
     password: str
 
+class UserUpdate(BaseModel):
+    full_name: Optional[str] = None
+    username: Optional[str] = None
+    language: Optional[str] = None    # "en" sau "ro"
+    currency: Optional[str] = None    # "USD", "EUR", "RON"
+
+class ChangePassword(BaseModel):
+    current_password: str
+    new_password: str
+
 class UserResponse(BaseModel):
     id: int
     email: str
     username: str
+    full_name: Optional[str] = None
+    language: str = "en"
+    currency: str = "USD"
     created_at: datetime
 
     class Config:
