@@ -457,43 +457,58 @@ def get_flux_score(
                     pass
 
                 # SimFin cash flow pentru FCF CAGR
+                # Folosim period=annual ca sa avem mai multe randuri istorice
+                result["fcf_cagr"] = None
                 try:
-                    sf_cf = simfin_get("/companies/statements/compact", {
-                        "ticker": tick, "statements": "cf", "period": "ttm"
-                    })
-                    if sf_cf and len(sf_cf) > 0:
-                        stmt = sf_cf[0]
-                        cols = stmt.get("columns", [])
-                        rows = stmt.get("data", [])
-                        if cols and rows and len(rows) >= 2:
-                            cf_curr = dict(zip(cols, rows[-1]))
-                            cf_prev = dict(zip(cols, rows[-2]))
-
-                            fcf_keys = ["Free Cash Flow", "Net Cash from Operating Activities",
-                                        "Cash from Operations"]
-                            fcf_c, fcf_p = None, None
-                            for key in fcf_keys:
-                                if fcf_c is None and key in cf_curr and cf_curr[key] is not None:
-                                    try:
-                                        fv = float(cf_curr[key])
-                                        if not (np.isnan(fv) or np.isinf(fv)):
-                                            fcf_c = fv
-                                    except (TypeError, ValueError):
-                                        pass
-                                if fcf_p is None and key in cf_prev and cf_prev[key] is not None:
-                                    try:
-                                        fv = float(cf_prev[key])
-                                        if not (np.isnan(fv) or np.isinf(fv)):
-                                            fcf_p = fv
-                                    except (TypeError, ValueError):
-                                        pass
-
-                            if fcf_c and fcf_p and fcf_p != 0 and fcf_c > 0 and fcf_p > 0:
-                                result["fcf_cagr"] = (fcf_c / fcf_p - 1) * 100
-                            else:
-                                result["fcf_cagr"] = None
+                    # Incearca intai Finnhub - are freeCashFlowPerShareTTM
+                    fcf_ttm  = fh("freeCashFlowPerShareTTM", "freeCashFlowTTM")
+                    fcf_5y   = fh("freeCashFlowPerShare5Y",  "freeCashFlowPerShareAnnual")
+                    if fcf_ttm is not None and fcf_5y is not None and fcf_5y != 0:
+                        # CAGR aproximat din TTM vs media 5 ani
+                        if fcf_ttm > 0 and fcf_5y > 0:
+                            result["fcf_cagr"] = (fcf_ttm / fcf_5y - 1) * 100
                 except Exception:
-                    result["fcf_cagr"] = None
+                    pass
+
+                if result["fcf_cagr"] is None:
+                    # Fallback: SimFin annual (mai multe randuri decat TTM)
+                    try:
+                        sf_cf = simfin_get("/companies/statements/compact", {
+                            "ticker": tick, "statements": "cf", "period": "annual"
+                        })
+                        if sf_cf and len(sf_cf) > 0:
+                            stmt = sf_cf[0]
+                            cols = stmt.get("columns", [])
+                            rows = stmt.get("data", [])
+                            if cols and rows and len(rows) >= 2:
+                                cf_curr = dict(zip(cols, rows[-1]))
+                                cf_prev = dict(zip(cols, rows[-2]))
+                                fcf_keys = ["Free Cash Flow", "Net Cash from Operating Activities",
+                                            "Cash from Operations", "Net Cash from Operating Activities"]
+                                fcf_c, fcf_p = None, None
+                                for key in fcf_keys:
+                                    if fcf_c is None:
+                                        v = cf_curr.get(key)
+                                        if v is not None:
+                                            try:
+                                                fv = float(v)
+                                                if not (np.isnan(fv) or np.isinf(fv)):
+                                                    fcf_c = fv
+                                            except (TypeError, ValueError):
+                                                pass
+                                    if fcf_p is None:
+                                        v = cf_prev.get(key)
+                                        if v is not None:
+                                            try:
+                                                fv = float(v)
+                                                if not (np.isnan(fv) or np.isinf(fv)):
+                                                    fcf_p = fv
+                                            except (TypeError, ValueError):
+                                                pass
+                                if fcf_c and fcf_p and fcf_p != 0 and fcf_c > 0 and fcf_p > 0:
+                                    result["fcf_cagr"] = (fcf_c / fcf_p - 1) * 100
+                    except Exception:
+                        pass
 
                 # Graham Upside = (EPS * (8.5 + 2g) - Price) / Price
                 eps   = result.get("eps")
