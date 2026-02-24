@@ -4,7 +4,6 @@ import { useTranslation } from 'react-i18next';
 import Navbar from '../components/Navbar.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { userService } from '../services/api.js';
-import i18n from '../i18n.js';
 
 function ProfileSection({ user, onUpdate }) {
   const { t } = useTranslation();
@@ -74,7 +73,7 @@ function ProfileSection({ user, onUpdate }) {
 }
 
 function PreferencesSection({ user, onUpdate }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [language, setLanguage] = useState(user.language || 'en');
   const [currency, setCurrency] = useState(user.currency || 'USD');
   const [loading, setLoading] = useState(false);
@@ -86,7 +85,6 @@ function PreferencesSection({ user, onUpdate }) {
     setLoading(true); setSuccess(''); setError('');
     try {
       await onUpdate({ language, currency });
-      // Schimba limba imediat fara refresh
       i18n.changeLanguage(language);
       setSuccess(t('profile.successPrefs'));
     } catch (err) {

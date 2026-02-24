@@ -3,11 +3,10 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../context/AuthContext.jsx';
 import { stockService } from '../services/api.js';
-import i18n from '../i18n.js';
 
 export default function Navbar() {
   const { user, logout } = useAuth();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const location = useLocation();
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
@@ -18,7 +17,6 @@ export default function Navbar() {
   const searchRef = useRef(null);
   const userMenuRef = useRef(null);
 
-  // Sincronizeaza limba cu preferinta userului
   useEffect(() => {
     if (user?.language && user.language !== i18n.language) {
       i18n.changeLanguage(user.language);
