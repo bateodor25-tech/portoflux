@@ -330,7 +330,7 @@ def search_ticker(
 #
 # Formula:
 #   VALUE    = (rank_Graham_Upside + rank_PB_inv + rank_PS_inv) / 3
-#   GROWTH   = (rank_Revenue_CAGR + rank_FCF_CAGR + rank_ROIC + rank_Momentum) / 4
+#   GROWTH   = (rank_Revenue_CAGR + rank_EPS_Growth + rank_ROIC + rank_Momentum) / 4
 #   FINAL    = (VALUE + GROWTH) / 2
 #
 # Surse date:
@@ -456,59 +456,14 @@ def get_flux_score(
                 except Exception:
                     pass
 
-                # SimFin cash flow pentru FCF CAGR
-                # Folosim period=annual ca sa avem mai multe randuri istorice
-                result["fcf_cagr"] = None
-                try:
-                    # Incearca intai Finnhub - are freeCashFlowPerShareTTM
-                    fcf_ttm  = fh("freeCashFlowPerShareTTM", "freeCashFlowTTM")
-                    fcf_5y   = fh("freeCashFlowPerShare5Y",  "freeCashFlowPerShareAnnual")
-                    if fcf_ttm is not None and fcf_5y is not None and fcf_5y != 0:
-                        # CAGR aproximat din TTM vs media 5 ani
-                        if fcf_ttm > 0 and fcf_5y > 0:
-                            result["fcf_cagr"] = (fcf_ttm / fcf_5y - 1) * 100
-                except Exception:
-                    pass
-
-                if result["fcf_cagr"] is None:
-                    # Fallback: SimFin annual (mai multe randuri decat TTM)
-                    try:
-                        sf_cf = simfin_get("/companies/statements/compact", {
-                            "ticker": tick, "statements": "cf", "period": "annual"
-                        })
-                        if sf_cf and len(sf_cf) > 0:
-                            stmt = sf_cf[0]
-                            cols = stmt.get("columns", [])
-                            rows = stmt.get("data", [])
-                            if cols and rows and len(rows) >= 2:
-                                cf_curr = dict(zip(cols, rows[-1]))
-                                cf_prev = dict(zip(cols, rows[-2]))
-                                fcf_keys = ["Free Cash Flow", "Net Cash from Operating Activities",
-                                            "Cash from Operations", "Net Cash from Operating Activities"]
-                                fcf_c, fcf_p = None, None
-                                for key in fcf_keys:
-                                    if fcf_c is None:
-                                        v = cf_curr.get(key)
-                                        if v is not None:
-                                            try:
-                                                fv = float(v)
-                                                if not (np.isnan(fv) or np.isinf(fv)):
-                                                    fcf_c = fv
-                                            except (TypeError, ValueError):
-                                                pass
-                                    if fcf_p is None:
-                                        v = cf_prev.get(key)
-                                        if v is not None:
-                                            try:
-                                                fv = float(v)
-                                                if not (np.isnan(fv) or np.isinf(fv)):
-                                                    fcf_p = fv
-                                            except (TypeError, ValueError):
-                                                pass
-                                if fcf_c and fcf_p and fcf_p != 0 and fcf_c > 0 and fcf_p > 0:
-                                    result["fcf_cagr"] = (fcf_c / fcf_p - 1) * 100
-                    except Exception:
-                        pass
+                # EPS Growth YoY din Finnhub (inlocuieste FCF CAGR - mai stabil pentru peers)
+                # epsGrowthTTMYoy = crestere EPS TTM fata de aceeasi perioada an trecut
+                eps_growth_raw = fh("epsGrowthTTMYoy", "epsGrowth3Y", "epsGrowth5Y")
+                if eps_growth_raw is not None:
+                    # Finnhub returneaza ca zecimala (0.15 = 15%) sau procent
+                    result["eps_growth"] = eps_growth_raw if abs(eps_growth_raw) > 1 else eps_growth_raw * 100
+                else:
+                    result["eps_growth"] = None
 
                 # Graham Upside = (EPS * (8.5 + 2g) - Price) / Price
                 eps   = result.get("eps")
@@ -640,7 +595,7 @@ def get_flux_score(
         rank_pb_inv   = percentile_rank(all_vals("pb"),            target.get("pb"),            inverted=True)
         rank_ps_inv   = percentile_rank(all_vals("ps"),            target.get("ps"),            inverted=True)
         rank_rev_cagr = percentile_rank(all_vals("revenue_cagr"),  target.get("revenue_cagr"),  inverted=False)
-        rank_fcf_cagr = percentile_rank(all_vals("fcf_cagr"),      target.get("fcf_cagr"),      inverted=False)
+        rank_eps_growth = percentile_rank(all_vals("eps_growth"),   target.get("eps_growth"),    inverted=False)
         rank_roic     = percentile_rank(all_vals("roic"),          target.get("roic"),          inverted=False)
         rank_momentum = percentile_rank(all_vals("momentum"),      target.get("momentum"),      inverted=False)
 
@@ -650,7 +605,7 @@ def get_flux_score(
             return sum(valid) / len(valid) if valid else 50.0
 
         value_score  = avg_ranks(rank_graham, rank_pb_inv, rank_ps_inv)
-        growth_score = avg_ranks(rank_rev_cagr, rank_fcf_cagr, rank_roic, rank_momentum)
+        growth_score = avg_ranks(rank_rev_cagr, rank_eps_growth, rank_roic, rank_momentum)
         final_score  = (value_score + growth_score) / 2
 
         # ── 7. Badge ──────────────────────────────────────────
@@ -670,7 +625,7 @@ def get_flux_score(
             "pb_inv":        rank_pb_inv,
             "ps_inv":        rank_ps_inv,
             "revenue_cagr":  rank_rev_cagr,
-            "fcf_cagr":      rank_fcf_cagr,
+            "eps_growth":    rank_eps_growth,
             "roic":          rank_roic,
             "momentum":      rank_momentum,
         }
@@ -687,7 +642,7 @@ def get_flux_score(
                 "pb":            clean_value(target.get("pb")),
                 "ps":            clean_value(target.get("ps")),
                 "revenue_cagr":  clean_value(target.get("revenue_cagr")),
-                "fcf_cagr":      clean_value(target.get("fcf_cagr")),
+                "eps_growth":    clean_value(target.get("eps_growth")),
                 "roic":          clean_value(target.get("roic")),
                 "momentum_6m":   clean_value(target.get("momentum_6m")),
                 "momentum_12m":  clean_value(target.get("momentum_12m")),

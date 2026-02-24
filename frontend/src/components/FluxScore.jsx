@@ -200,7 +200,7 @@ export default function FluxScore({ ticker }) {
             </p>
             <div className="space-y-2">
               <RankBar label="Revenue CAGR" value={data.ranks.revenue_cagr} />
-              <RankBar label="FCF CAGR"     value={data.ranks.fcf_cagr} />
+              <RankBar label="EPS Growth"   value={data.ranks.eps_growth} />
               <RankBar label="ROIC"         value={data.ranks.roic} />
               <RankBar label="Momentum"     value={data.ranks.momentum} />
             </div>
@@ -216,7 +216,7 @@ export default function FluxScore({ ticker }) {
                 { label: 'P/S',           val: data.breakdown.ps },
                 { label: 'EPS',           val: data.breakdown.eps, prefix: '$' },
                 { label: 'Revenue CAGR',  val: data.breakdown.revenue_cagr,  suffix: '%' },
-                { label: 'FCF CAGR',      val: data.breakdown.fcf_cagr,      suffix: '%' },
+                { label: 'EPS Growth',    val: data.breakdown.eps_growth,    suffix: '%' },
                 { label: 'ROIC',          val: data.breakdown.roic,          suffix: '%' },
                 { label: 'Momentum 6M',   val: data.breakdown.momentum_6m,   suffix: '%' },
                 { label: 'Momentum 12M',  val: data.breakdown.momentum_12m,  suffix: '%' },
@@ -236,8 +236,8 @@ export default function FluxScore({ ticker }) {
             <p className="text-gray-600 text-xs leading-relaxed">
               <strong className="text-gray-500">Metodologie:</strong> Fiecare metrica e transformata in percentila (0-100)
               fata de companiile din acelasi sector. Score 100 = cea mai buna companie din sector.
-              P/B si P/S sunt inversate (valori mai mici = mai bun). Metricele marcate cu — nu au
-              date disponibile si sunt excluse din calcul.
+              P/B si P/S sunt inversate (valori mai mici = mai bun). Metricele marcate cu — nu au date disponibile si sunt excluse din calcul.
+              EPS Growth inlocuieste FCF CAGR (disponibil pentru toti peers via Finnhub).
             </p>
           </div>
 

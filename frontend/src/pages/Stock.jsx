@@ -231,6 +231,9 @@ export default function Stock() {
               )}
             </div>
 
+            {/* Flux Score */}
+            <FluxScore ticker={ticker} />
+
             {history?.signals && (
               <div className="bg-gray-900 rounded-2xl p-6 border border-gray-800 mb-6">
                 <h2 className="text-lg font-semibold text-white mb-4">{t('stock.technicalSignals')}</h2>
@@ -258,9 +261,6 @@ export default function Stock() {
                 </div>
               </div>
             )}
-
-            {/* Flux Score */}
-            <FluxScore ticker={ticker} />
 
             <div className="bg-gray-900 rounded-2xl p-6 border border-gray-800 mb-6">
               <h2 className="text-lg font-semibold text-white mb-4">{t('stock.fundamentals')}</h2>
