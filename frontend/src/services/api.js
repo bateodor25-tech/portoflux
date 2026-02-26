@@ -53,11 +53,13 @@ export const portfolioService = {
 };
 
 export const screenerService = {
-  getStocks:      (refresh = false) => api.get(`/screener/stocks${refresh ? '?refresh=true' : ''}`),
-  getSectors:     () => api.get('/screener/sectors'),
-  getSaved:       () => api.get('/screener/saved'),
-  saveScreener:   (payload) => api.post('/screener/saved', payload),
-  deleteScreener: (id) => api.delete(`/screener/saved/${id}`),
+  getStocks:        () => api.get('/screener/stocks'),
+  getSectors:       () => api.get('/screener/sectors'),
+  triggerRefresh:   () => api.post('/screener/refresh'),
+  getRefreshStatus: () => api.get('/screener/refresh/status'),
+  getSaved:         () => api.get('/screener/saved'),
+  saveScreener:     (payload) => api.post('/screener/saved', payload),
+  deleteScreener:   (id) => api.delete(`/screener/saved/${id}`),
 };
 
 export const analysisService = {

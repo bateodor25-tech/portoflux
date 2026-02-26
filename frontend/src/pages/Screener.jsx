@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Navbar from '../components/Navbar.jsx';
 import { screenerService, stockService } from '../services/api.js';
+import { useTranslation } from '../context/LanguageContext.jsx';
 
 // ─── ALL AVAILABLE COLUMNS DEFINITION ────────────────────────
 const ALL_COLUMNS = [
@@ -61,7 +62,7 @@ const BADGE_COLORS = {
 };
 
 // ─── FLUX SCORE CELL ─────────────────────────────────────────
-function FluxCell({ ticker, fluxScores, loadingFlux, onCalculate }) {
+function FluxCell({ ticker, fluxScores, loadingFlux, onCalculate, t }) {
   const score   = fluxScores[ticker];
   const loading = loadingFlux[ticker];
   if (loading) return (
@@ -82,20 +83,20 @@ function FluxCell({ ticker, fluxScores, loadingFlux, onCalculate }) {
   return (
     <button onClick={e => { e.stopPropagation(); onCalculate(ticker); }}
       className="text-xs text-purple-400 hover:text-purple-300 border border-purple-500/30 hover:border-purple-400/50 px-2 py-1 rounded-lg transition whitespace-nowrap">
-      Calculeaza
+      {t('screener.calculate')}
     </button>
   );
 }
 
 // ─── COLUMN PICKER MODAL ─────────────────────────────────────
-function ColumnPicker({ visible, activeKeys, onToggle, onClose }) {
+function ColumnPicker({ visible, activeKeys, onToggle, onClose, t }) {
   if (!visible) return null;
   const groups = [
-    { label: 'Pret & Dimensiune', keys: ['price', 'market_cap', 'beta', 'pct_from_high', 'pct_from_low'] },
-    { label: 'Valoare', keys: ['pe', 'pb', 'ps', 'peg', 'eps', 'graham_upside'] },
-    { label: 'Crestere', keys: ['rev_growth', 'eps_growth1', 'eps_growth5'] },
-    { label: 'Profitabilitate', keys: ['roe', 'roa', 'gross_margin', 'net_margin'] },
-    { label: 'Sanatate financiara', keys: ['debt_equity', 'current_ratio', 'div_yield'] },
+    { label: t('screener.colGroups.priceSize'), keys: ['price', 'market_cap', 'beta', 'pct_from_high', 'pct_from_low'] },
+    { label: t('screener.colGroups.value'), keys: ['pe', 'pb', 'ps', 'peg', 'ev_ebitda', 'eps', 'graham_upside'] },
+    { label: t('screener.colGroups.growth'), keys: ['rev_growth', 'eps_growth1', 'eps_growth5'] },
+    { label: t('screener.colGroups.profitability'), keys: ['roe', 'roa', 'roic', 'gross_margin', 'net_margin', 'ebitda_margin'] },
+    { label: t('screener.colGroups.financial'), keys: ['debt_equity', 'current_ratio', 'interest_cover', 'div_yield'] },
   ];
   return (
     <div className="absolute right-0 top-12 z-50 bg-gray-900 border border-gray-700 rounded-2xl shadow-2xl p-4 w-72">
@@ -134,19 +135,19 @@ function ColumnPicker({ visible, activeKeys, onToggle, onClose }) {
 }
 
 // ─── SAVE SCREENER MODAL ─────────────────────────────────────
-function SaveModal({ visible, onSave, onClose }) {
+function SaveModal({ visible, onSave, onClose, t }) {
   const [name, setName] = useState('');
   if (!visible) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
       <div className="bg-gray-900 border border-gray-700 rounded-2xl p-6 w-80">
-        <h3 className="text-white font-semibold mb-4">Salveaza screener</h3>
+        <h3 className="text-white font-semibold mb-4">{t('screener.saveModalTitle')}</h3>
         <input
           autoFocus
           value={name}
           onChange={e => setName(e.target.value)}
           onKeyDown={e => e.key === 'Enter' && name.trim() && onSave(name.trim())}
-          placeholder="Numele screener-ului..."
+          placeholder={t('screener.saveModalPlaceholder')}
           className="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-blue-500 mb-4"
         />
         <div className="flex gap-2">
@@ -195,12 +196,17 @@ const FILTERS_INITIAL = {
 
 export default function Screener() {
   const navigate = useNavigate();
+  const { t } = useTranslation();
 
   const [stocks, setStocks]         = useState([]);
   const [loading, setLoading]       = useState(true);
   const [error, setError]           = useState('');
   const [cached, setCached]         = useState(false);
   const [lastUpdate, setLastUpdate] = useState(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [dbCount, setDbCount]       = useState(0);
+  const [isStale, setIsStale]       = useState(false);
+  const [updatedAt, setUpdatedAt]   = useState(null);
   const [sectors, setSectors]       = useState([]);
 
   // Columns
@@ -228,15 +234,42 @@ export default function Screener() {
 
   const pickerRef = useRef(null);
 
+  // Poll refresh status
+  useEffect(() => {
+    if (!refreshing) return;
+    const interval = setInterval(async () => {
+      try {
+        const res = await screenerService.getRefreshStatus();
+        const s = res.data;
+        setDbCount(s.companies_in_db);
+        if (!s.running && s.companies_in_db > 0) {
+          setRefreshing(false);
+          clearInterval(interval);
+          // Reload data
+          screenerService.getStocks().then(r => {
+            setStocks(r.data.stocks);
+            setDbCount(r.data.count);
+            setSectors([...new Set(r.data.stocks.map(x => x.sector).filter(Boolean))].sort());
+          });
+        }
+      } catch {}
+    }, 5000);
+    return () => clearInterval(interval);
+  }, [refreshing]);
+
   // Load data
   useEffect(() => {
     setLoading(true);
     screenerService.getStocks()
       .then(res => {
-        const data = res.data.stocks;
+        const data = res.data.stocks || [];
         setStocks(data);
         setCached(res.data.cached);
         setLastUpdate(new Date());
+        setRefreshing(res.data.refreshing || false);
+        setDbCount(res.data.count || 0);
+        setIsStale(res.data.is_stale || false);
+        setUpdatedAt(res.data.updated_at);
         setSectors([...new Set(data.map(s => s.sector).filter(Boolean))].sort());
       })
       .catch(() => setError('Eroare la incarcare. Incearca din nou.'))
@@ -262,17 +295,13 @@ export default function Screener() {
     return () => document.removeEventListener('mousedown', handler);
   }, []);
 
-  const handleRefresh = () => {
-    setLoading(true);
-    screenerService.getStocks(true)
-      .then(res => {
-        setStocks(res.data.stocks);
-        setCached(false);
-        setLastUpdate(new Date());
-        setSectors([...new Set(res.data.stocks.map(s => s.sector).filter(Boolean))].sort());
-      })
-      .catch(() => setError('Eroare.'))
-      .finally(() => setLoading(false));
+  const handleRefresh = async () => {
+    try {
+      await screenerService.triggerRefresh();
+      setRefreshing(true);
+    } catch (e) {
+      setError(e?.response?.data?.detail || 'Eroare la pornirea refresh-ului.');
+    }
   };
 
   const toggleColumn = (key) => {
@@ -378,7 +407,10 @@ export default function Screener() {
   }).length;
 
   // Active column definitions in order
-  const visibleCols = ALL_COLUMNS.filter(c => activeColumns.includes(c.key));
+  // Translate column labels
+  const visibleCols = ALL_COLUMNS
+    .filter(c => activeColumns.includes(c.key))
+    .map(c => ({ ...c, label: t(`screener.colLabels.${c.key}`) || c.label }));
 
   const SortTH = ({ col, label, className = '' }) => (
     <th className={`px-3 py-3 text-left text-xs font-medium text-gray-400 uppercase tracking-wider cursor-pointer hover:text-white select-none whitespace-nowrap ${className}`}
@@ -394,16 +426,16 @@ export default function Screener() {
     <div className="min-h-screen bg-gray-950">
       <Navbar />
       {showSaveModal && (
-        <SaveModal visible onSave={handleSaveScreener} onClose={() => setShowSaveModal(false)} />
+        <SaveModal visible onSave={handleSaveScreener} onClose={() => setShowSaveModal(false)} t={t} />
       )}
 
       <div className="max-w-screen-2xl mx-auto px-6 py-8">
         {/* ── HEADER ─────────────────────────────────── */}
         <div className="flex items-center justify-between mb-6 flex-wrap gap-3">
           <div>
-            <h1 className="text-2xl font-bold text-white">Stock Screener</h1>
+            <h1 className="text-2xl font-bold text-white">{t('screener.title')}</h1>
             <p className="text-gray-500 text-sm mt-0.5">
-              {stocks.length > 0 ? `${stocks.length} companii US` : 'Se incarca...'}
+              {stocks.length > 0 ? `${stocks.length} ${t('screener.subtitle')}` : 'Se incarca...'}
               {cached && lastUpdate && (
                 <span className="text-yellow-600 ml-2">
                   · Cache {lastUpdate.toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit' })}
@@ -416,12 +448,12 @@ export default function Screener() {
             <div className="relative">
               <button onClick={() => setShowSavedList(p => !p)}
                 className="bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-300 text-sm px-3 py-2 rounded-lg transition flex items-center gap-1.5">
-                ☆ Salvate {savedScreeners.length > 0 && <span className="text-blue-400">({savedScreeners.length})</span>}
+                {t('screener.saved')} {savedScreeners.length > 0 && <span className="text-blue-400">({savedScreeners.length})</span>}
               </button>
               {showSavedList && (
                 <div className="absolute right-0 top-11 z-50 bg-gray-900 border border-gray-700 rounded-xl shadow-2xl w-64 p-2">
                   {savedScreeners.length === 0 ? (
-                    <p className="text-gray-500 text-xs p-2">Niciun screener salvat.</p>
+                    <p className="text-gray-500 text-xs p-2">{t('screener.noSaved')}</p>
                   ) : savedScreeners.map(s => (
                     <div key={s.id} className="flex items-center gap-1 p-1.5 rounded-lg hover:bg-gray-800 group">
                       <button onClick={() => handleLoadScreener(s)}
@@ -440,7 +472,7 @@ export default function Screener() {
 
             <button onClick={() => setShowSaveModal(true)}
               className="bg-blue-600 hover:bg-blue-700 text-white text-sm px-3 py-2 rounded-lg transition flex items-center gap-1.5">
-              ✦ Salveaza screener
+              {t('screener.saveScreener')}
             </button>
 
             <button onClick={handleRefresh} disabled={loading}
@@ -456,39 +488,39 @@ export default function Screener() {
           <div className="w-60 shrink-0">
             <div className="bg-gray-900 rounded-2xl border border-gray-800 p-4 sticky top-6 max-h-[calc(100vh-120px)] overflow-y-auto">
               <div className="flex items-center justify-between mb-4">
-                <h2 className="text-sm font-semibold text-white">Filtre</h2>
+                <h2 className="text-sm font-semibold text-white">{t('screener.filters')}</h2>
                 {activeFiltersCount > 0 && (
                   <button onClick={resetFilters}
                     className="text-xs text-red-400 hover:text-red-300">
-                    ✕ Reset ({activeFiltersCount})
+                    {t('screener.resetFilters')} ({activeFiltersCount})
                   </button>
                 )}
               </div>
 
               <div className="space-y-4">
                 <div>
-                  <label className="text-gray-400 text-xs block mb-1">Cauta</label>
+                  <label className="text-gray-400 text-xs block mb-1">{t('screener.search')}</label>
                   <input type="text" value={filters.search} onChange={e => setFilter('search', e.target.value)}
-                    placeholder="AAPL, Apple..."
+                    placeholder={t('screener.searchPlaceholder')}
                     className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-white text-xs focus:outline-none focus:border-blue-500" />
                 </div>
 
                 <div>
-                  <label className="text-gray-400 text-xs block mb-1">Sector</label>
+                  <label className="text-gray-400 text-xs block mb-1">{t('screener.sector')}</label>
                   <select value={filters.sector} onChange={e => setFilter('sector', e.target.value)}
                     className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-white text-xs focus:outline-none focus:border-blue-500">
-                    <option value="">Toate</option>
+                    <option value="">{t('screener.allSectors')}</option>
                     {sectors.map(s => <option key={s} value={s}>{s}</option>)}
                   </select>
                 </div>
 
-                <p className="text-gray-600 text-xs uppercase tracking-wider pt-1">Dimensiune</p>
+                <p className="text-gray-600 text-xs uppercase tracking-wider pt-1">{t('screener.size')}</p>
                 <FilterRange label="Market Cap ($B)" min={filters.capMin} max={filters.capMax}
                   onMin={v => setFilter('capMin', v)} onMax={v => setFilter('capMax', v)} />
                 <FilterRange label="Beta" min={filters.betaMin} max={filters.betaMax}
                   onMin={v => setFilter('betaMin', v)} onMax={v => setFilter('betaMax', v)} />
 
-                <p className="text-gray-600 text-xs uppercase tracking-wider pt-1">Valoare</p>
+                <p className="text-gray-600 text-xs uppercase tracking-wider pt-1">{t('screener.valuation')}</p>
                 <FilterRange label="P/E" min={filters.peMin} max={filters.peMax}
                   onMin={v => setFilter('peMin', v)} onMax={v => setFilter('peMax', v)} />
                 <FilterRange label="P/B" min={filters.pbMin} max={filters.pbMax}
@@ -500,13 +532,13 @@ export default function Screener() {
                 <FilterRange label="Graham Upside (%)" min={filters.grahamMin} max={filters.grahamMax}
                   onMin={v => setFilter('grahamMin', v)} onMax={v => setFilter('grahamMax', v)} />
 
-                <p className="text-gray-600 text-xs uppercase tracking-wider pt-1">Crestere</p>
+                <p className="text-gray-600 text-xs uppercase tracking-wider pt-1">{t('screener.growth2')}</p>
                 <FilterRange label="Revenue Growth (%)" min={filters.revMin} max={filters.revMax}
                   onMin={v => setFilter('revMin', v)} onMax={v => setFilter('revMax', v)} />
                 <FilterRange label="EPS Growth 5Y (%)" min={filters.epsG5Min} max={filters.epsG5Max}
                   onMin={v => setFilter('epsG5Min', v)} onMax={v => setFilter('epsG5Max', v)} />
 
-                <p className="text-gray-600 text-xs uppercase tracking-wider pt-1">Profitabilitate</p>
+                <p className="text-gray-600 text-xs uppercase tracking-wider pt-1">{t('screener.profitability2')}</p>
                 <FilterRange label="ROE (%)" min={filters.roeMin} max={filters.roeMax}
                   onMin={v => setFilter('roeMin', v)} onMax={v => setFilter('roeMax', v)} />
                 <FilterRange label="ROA (%)" min={filters.roaMin} max={filters.roaMax}
@@ -516,25 +548,25 @@ export default function Screener() {
                 <FilterRange label="Gross Margin (%)" min={filters.grossMarginMin} max={filters.grossMarginMax}
                   onMin={v => setFilter('grossMarginMin', v)} onMax={v => setFilter('grossMarginMax', v)} />
 
-                <p className="text-gray-600 text-xs uppercase tracking-wider pt-1">Sanatate fin.</p>
+                <p className="text-gray-600 text-xs uppercase tracking-wider pt-1">{t('screener.financialHealth')}</p>
                 <FilterRange label="Debt/Equity" min={filters.deMin} max={filters.deMax}
                   onMin={v => setFilter('deMin', v)} onMax={v => setFilter('deMax', v)} />
 
-                <p className="text-gray-600 text-xs uppercase tracking-wider pt-1">Rapide</p>
+                <p className="text-gray-600 text-xs uppercase tracking-wider pt-1">{t('screener.quickFilters')}</p>
                 <label className="flex items-center gap-2 cursor-pointer">
                   <input type="checkbox" checked={filters.onlyDiv} onChange={e => setFilter('onlyDiv', e.target.checked)}
                     className="w-3.5 h-3.5 accent-blue-500" />
-                  <span className="text-gray-400 text-xs">Doar cu dividende</span>
+                  <span className="text-gray-400 text-xs">{t('screener.onlyDiv')}</span>
                 </label>
                 <label className="flex items-center gap-2 cursor-pointer">
                   <input type="checkbox" checked={filters.onlyPositiveEps} onChange={e => setFilter('onlyPositiveEps', e.target.checked)}
                     className="w-3.5 h-3.5 accent-blue-500" />
-                  <span className="text-gray-400 text-xs">EPS pozitiv</span>
+                  <span className="text-gray-400 text-xs">{t('screener.onlyPositiveEps')}</span>
                 </label>
                 <label className="flex items-center gap-2 cursor-pointer">
                   <input type="checkbox" checked={filters.onlyUnderGraham} onChange={e => setFilter('onlyUnderGraham', e.target.checked)}
                     className="w-3.5 h-3.5 accent-blue-500" />
-                  <span className="text-gray-400 text-xs">Sub valoarea Graham</span>
+                  <span className="text-gray-400 text-xs">{t('screener.onlyUnderGraham')}</span>
                 </label>
               </div>
 
@@ -553,21 +585,26 @@ export default function Screener() {
             <div className="flex items-center justify-end mb-3 relative" ref={pickerRef}>
               <button onClick={() => setShowColPicker(p => !p)}
                 className={`flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border transition ${showColPicker ? 'bg-blue-600 border-blue-500 text-white' : 'bg-gray-900 border-gray-700 text-gray-400 hover:text-white hover:border-gray-600'}`}>
-                ⊞ Coloane ({activeColumns.length})
+                {t('screener.columns')} ({activeColumns.length})
               </button>
               <ColumnPicker
                 visible={showColPicker}
                 activeKeys={activeColumns}
                 onToggle={toggleColumn}
                 onClose={() => setShowColPicker(false)}
+                t={t}
               />
             </div>
 
-            {loading && (
+            {(loading || (refreshing && stocks.length === 0)) && (
               <div className="bg-gray-900 rounded-2xl border border-gray-800 p-16 flex flex-col items-center gap-4">
-                <div className="w-10 h-10 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
-                <p className="text-gray-400 text-sm">Se incarca datele...</p>
-                <p className="text-gray-600 text-xs">Prima incarcare dureaza 1-2 minute (rate limiting Finnhub)</p>
+                <div className={`w-10 h-10 border-2 border-t-transparent rounded-full animate-spin ${refreshing ? 'border-yellow-500' : 'border-blue-500'}`} />
+                <p className="text-gray-400 text-sm">
+                  {refreshing ? `Se populeaza baza de date... ${dbCount > 0 ? `(${dbCount.toLocaleString()} salvate)` : ''}` : t('screener.loading')}
+                </p>
+                <p className="text-gray-600 text-xs">
+                  {refreshing ? 'Prima sincronizare dureaza 5-15 minute pentru 3000+ companii. Pagina se actualizeaza automat.' : t('screener.loadingNote')}
+                </p>
               </div>
             )}
 
@@ -589,7 +626,7 @@ export default function Screener() {
                         ))}
                         {/* Fixed: Flux Score */}
                         <th className="px-3 py-3 text-left text-xs font-medium text-purple-400 uppercase tracking-wider whitespace-nowrap">
-                          Flux Score
+                          {t('screener.fluxScore')}
                         </th>
                       </tr>
                     </thead>
@@ -597,7 +634,7 @@ export default function Screener() {
                       {sorted.length === 0 ? (
                         <tr>
                           <td colSpan={visibleCols.length + 2} className="px-4 py-16 text-center text-gray-500">
-                            Niciun rezultat pentru filtrele selectate.
+                            {t('screener.noResults')}
                           </td>
                         </tr>
                       ) : sorted.map(s => (
@@ -644,7 +681,7 @@ export default function Screener() {
                           {/* Flux Score cell */}
                           <td className="px-3 py-3 whitespace-nowrap" onClick={e => e.stopPropagation()}>
                             <FluxCell ticker={s.ticker} fluxScores={fluxScores}
-                              loadingFlux={loadingFlux} onCalculate={calculateFlux} />
+                              loadingFlux={loadingFlux} onCalculate={calculateFlux} t={t} />
                           </td>
                         </tr>
                       ))}
@@ -655,7 +692,7 @@ export default function Screener() {
                 {sorted.length > 0 && (
                   <div className="px-4 py-3 border-t border-gray-800 text-xs text-gray-600 flex justify-between">
                     <span>{sorted.length} rezultate{activeFiltersCount > 0 ? ` (filtrat din ${stocks.length})` : ''}</span>
-                    <span>Click pe row → pagina stocului · Flux Score: calcul on-demand (15-30s)</span>
+                    <span>{t('screener.footer')}</span>
                   </div>
                 )}
               </div>

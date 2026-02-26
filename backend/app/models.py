@@ -78,3 +78,59 @@ class SavedScreener(Base):
     created_at  = Column(DateTime(timezone=True), server_default=func.now())
 
     user = relationship("User", back_populates="saved_screeners")
+
+
+class ScreenerData(Base):
+    """Cache pentru datele screener-ului - populat de background refresh."""
+    __tablename__ = "screener_data"
+
+    id              = Column(Integer, primary_key=True, index=True)
+    ticker          = Column(String(20), unique=True, index=True, nullable=False)
+    name            = Column(String(255), nullable=True)
+    sector          = Column(String(100), nullable=True)
+    industry        = Column(String(150), nullable=True)
+    market          = Column(String(20), nullable=True)
+
+    # Pret & dimensiune
+    price           = Column(Float, nullable=True)
+    market_cap      = Column(Float, nullable=True)
+    beta            = Column(Float, nullable=True)
+    week52_high     = Column(Float, nullable=True)
+    week52_low      = Column(Float, nullable=True)
+    pct_from_high   = Column(Float, nullable=True)
+    pct_from_low    = Column(Float, nullable=True)
+
+    # Valoare
+    pe              = Column(Float, nullable=True)
+    pb              = Column(Float, nullable=True)
+    ps              = Column(Float, nullable=True)
+    peg             = Column(Float, nullable=True)
+    ev_ebitda       = Column(Float, nullable=True)
+    eps             = Column(Float, nullable=True)
+
+    # Crestere
+    rev_growth      = Column(Float, nullable=True)   # %
+    eps_growth1     = Column(Float, nullable=True)   # %
+    eps_growth5     = Column(Float, nullable=True)   # %
+
+    # Profitabilitate
+    roe             = Column(Float, nullable=True)   # %
+    roa             = Column(Float, nullable=True)   # %
+    roic            = Column(Float, nullable=True)   # %
+    gross_margin    = Column(Float, nullable=True)   # %
+    net_margin      = Column(Float, nullable=True)   # %
+    ebitda_margin   = Column(Float, nullable=True)   # %
+
+    # Sanatate financiara
+    div_yield       = Column(Float, nullable=True)
+    debt_equity     = Column(Float, nullable=True)
+    current_ratio   = Column(Float, nullable=True)
+    interest_cover  = Column(Float, nullable=True)
+
+    # Graham
+    graham_iv       = Column(Float, nullable=True)
+    graham_upside   = Column(Float, nullable=True)   # %
+
+    # Metadata
+    updated_at      = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+    price_updated_at = Column(DateTime(timezone=True), nullable=True)
