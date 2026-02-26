@@ -11,7 +11,7 @@ Flow:
 
 DB se populeaza automat la primul request daca e goala.
 """
-from fastapi import APIRouter, Depends, HTTPException, Query, BackgroundTasks
+from fastapi import APIRouter, Depends, HTTPException, Query, BackgroundTasks, Header
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from sqlalchemy import text
@@ -340,18 +340,8 @@ async def do_refresh():
 
         logger.info(f"Got SimFin prices for {len(all_prices)} tickers")
 
-        # 4. For tickers missing prices, use Finnhub quote
-        missing_prices = [t for t in tickers if t not in all_prices]
-        logger.info(f"Fetching Finnhub prices for {len(missing_prices)} missing tickers")
-
-        async with httpx.AsyncClient() as client:
-            for ticker in missing_prices:
-                q = await fh_get(client, "/quote", {"symbol": ticker})
-                price = safe(q.get("c"))
-                if price and price > 0:
-                    all_prices[ticker] = price
-
-        # 5. Build rows and upsert to DB in chunks
+        # 4. Build rows and upsert to DB in chunks (doar companiile cu pret din SimFin)
+        logger.info(f"SimFin prices available for {len(all_prices)} tickers — skip Finnhub fallback")
         db = SessionLocal()
         try:
             rows_batch = []
@@ -521,6 +511,31 @@ def get_sectors(
     ))
     return {"sectors": sectors}
 
+
+
+
+@router.post("/refresh/cron")
+async def cron_refresh(
+    background_tasks: BackgroundTasks,
+    x_cron_secret: str = Header(default="", alias="X-Cron-Secret"),
+):
+    """
+    Endpoint pentru Cloud Scheduler — nu necesita JWT.
+    Securizat cu header X-Cron-Secret care trebuie sa coincida cu
+    env var SCREENER_CRON_SECRET.
+    """
+    expected = os.getenv("SCREENER_CRON_SECRET", "")
+    if not expected or x_cron_secret != expected:
+        raise HTTPException(status_code=401, detail="Invalid cron secret")
+
+    global _refresh_running
+    if _refresh_running:
+        elapsed = round(time.time() - (_refresh_started_at or time.time()))
+        return {"status": "already_running", "elapsed_seconds": elapsed}
+
+    background_tasks.add_task(do_refresh)
+    logger.info("Cron refresh triggered by Cloud Scheduler")
+    return {"status": "started", "triggered_by": "cron"}
 
 # ─── SAVED SCREENERS CRUD ────────────────────────────────────
 
