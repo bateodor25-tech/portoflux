@@ -111,6 +111,66 @@ def _load_simfin_data() -> tuple:
     print(f"[SCREENER] Prices: {len(prices)} rows", flush=True)
     return companies, prices
 
+async def _fetch_fundamentals_batch(client: httpx.AsyncClient, tickers: list, sem: asyncio.Semaphore) -> dict:
+    """Fetch derived FY pentru un batch de tickers. Returneaza {ticker: {col: val}}."""
+    async with sem:
+        headers = {"Authorization": f"api-key {os.getenv('SIMFIN_API_KEY','')}"}
+        try:
+            r = await client.get(
+                "https://prod.simfin.com/api/v3/companies/statements/compact",
+                params={"ticker": ",".join(tickers), "statements": "derived", "period": "FY"},
+                headers=headers,
+                timeout=30,
+            )
+            if r.status_code == 429:
+                await asyncio.sleep(5)
+                return {}
+            if r.status_code != 200:
+                return {}
+            data = r.json()
+        except Exception as e:
+            logger.debug(f"Fundamentals batch error: {e}")
+            return {}
+
+    result = {}
+    if not isinstance(data, list):
+        return result
+    for item in data:
+        t = item.get("ticker") or item.get("Ticker")
+        if not t:
+            continue
+        stmts = item.get("statements", [])
+        if not stmts:
+            continue
+        stmt = stmts[-1]
+        cols = stmt.get("columns", [])
+        rows = stmt.get("data", [])
+        if cols and rows:
+            result[t] = dict(zip(cols, rows[-1]))
+    return result
+
+
+async def _fetch_all_fundamentals(tickers: list) -> dict:
+    """Fetch fundamentals pentru toti tickerii in batches paralele de 200."""
+    BATCH = 200
+    sem   = asyncio.Semaphore(5)
+    batches = [tickers[i:i+BATCH] for i in range(0, len(tickers), BATCH)]
+    print(f"[SCREENER] Fetching fundamentals: {len(tickers)} tickers, {len(batches)} batches...", flush=True)
+
+    all_data: dict = {}
+    async with httpx.AsyncClient(timeout=30) as client:
+        results = await asyncio.gather(
+            *[_fetch_fundamentals_batch(client, b, sem) for b in batches],
+            return_exceptions=True
+        )
+    for res in results:
+        if isinstance(res, dict):
+            all_data.update(res)
+
+    print(f"[SCREENER] Fundamentals fetched for {len(all_data)} tickers", flush=True)
+    return all_data
+
+
 def _build_screener_rows(companies, prices, fundamentals: dict) -> list:
     """Combina bulk prices + v3 fundamentals in rows pentru DB."""
     rows = []
