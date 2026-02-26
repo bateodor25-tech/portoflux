@@ -596,15 +596,24 @@ export default function Screener() {
               />
             </div>
 
-            {(loading || (refreshing && stocks.length === 0)) && (
+            {/* Banner refresh in curs — apare DEASUPRA tabelului, nu in loc */}
+            {refreshing && (
+              <div className="bg-yellow-500/10 border border-yellow-500/20 rounded-xl p-3 mb-3 flex items-center gap-3">
+                <div className="w-4 h-4 border-2 border-yellow-400 border-t-transparent rounded-full animate-spin shrink-0" />
+                <div>
+                  <p className="text-yellow-300 text-sm font-medium">
+                    Se sincronizeaza datele... {dbCount > 0 ? `(${dbCount.toLocaleString()} companii salvate)` : ''}
+                  </p>
+                  <p className="text-yellow-500/70 text-xs">Pagina se actualizeaza automat la finalizare.</p>
+                </div>
+              </div>
+            )}
+
+            {loading && stocks.length === 0 && (
               <div className="bg-gray-900 rounded-2xl border border-gray-800 p-16 flex flex-col items-center gap-4">
-                <div className={`w-10 h-10 border-2 border-t-transparent rounded-full animate-spin ${refreshing ? 'border-yellow-500' : 'border-blue-500'}`} />
-                <p className="text-gray-400 text-sm">
-                  {refreshing ? `Se populeaza baza de date... ${dbCount > 0 ? `(${dbCount.toLocaleString()} salvate)` : ''}` : t('screener.loading')}
-                </p>
-                <p className="text-gray-600 text-xs">
-                  {refreshing ? 'Prima sincronizare dureaza 5-15 minute pentru 3000+ companii. Pagina se actualizeaza automat.' : t('screener.loadingNote')}
-                </p>
+                <div className="w-10 h-10 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
+                <p className="text-gray-400 text-sm">{t('screener.loading')}</p>
+                <p className="text-gray-600 text-xs">{t('screener.loadingNote')}</p>
               </div>
             )}
 
