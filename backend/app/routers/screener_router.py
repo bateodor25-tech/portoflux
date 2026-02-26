@@ -194,8 +194,11 @@ async def sf_get_prices_batch(client: httpx.AsyncClient, tickers: List[str]) -> 
 
 # ─── BUILD SCREENER ROW FROM SIMFIN DATA ─────────────────────
 def build_row(ticker: str, name: str, ratios: dict, price: Optional[float]) -> Optional[dict]:
-    """Construieste un dict cu toate metricele pentru un ticker."""
-    if not price or price <= 0:
+    """Construieste un dict cu toate metricele pentru un ticker.
+    Salveaza randul chiar si fara pret — pretul va fi adaugat ulterior de Finnhub.
+    """
+    # Necesita macar un ratio valid pentru a fi util
+    if not ratios:
         return None
 
     def r(*keys):
@@ -370,9 +373,41 @@ async def do_refresh():
             if isinstance(res, dict):
                 all_prices.update(res)
 
-        logger.info(f"Ratios: {len(all_ratios)}, Prices: {len(all_prices)} | elapsed: {time.time()-_refresh_started_at:.0f}s")
+        logger.info(f"Ratios: {len(all_ratios)}, Prices from SimFin: {len(all_prices)} | elapsed: {time.time()-_refresh_started_at:.0f}s")
 
-        # 3. Build rows and bulk upsert
+        # 3. Pentru tickerii cu ratios dar fara pret SimFin, fetch Finnhub in paralel
+        missing = [t for t in all_ratios if t not in all_prices]
+        logger.info(f"Fetching Finnhub prices for {len(missing)} tickers missing price")
+
+        FH_BATCH = 50
+        fh_sem = asyncio.Semaphore(10)  # mai multi pentru ca Finnhub e mai rapid per call
+
+        async def fh_quote_batch(client, tickers_batch):
+            results = {}
+            async with fh_sem:
+                tasks = [fh_get(client, "/quote", {"symbol": t}) for t in tickers_batch]
+                quotes = await asyncio.gather(*tasks, return_exceptions=True)
+                for t, q in zip(tickers_batch, quotes):
+                    if isinstance(q, dict):
+                        p = safe(q.get("c"))
+                        if p and p > 0:
+                            results[t] = p
+            return results
+
+        if missing:
+            async with httpx.AsyncClient(timeout=30) as client:
+                fh_batches = [missing[i:i+FH_BATCH] for i in range(0, len(missing), FH_BATCH)]
+                fh_results = await asyncio.gather(
+                    *[fh_quote_batch(client, b) for b in fh_batches],
+                    return_exceptions=True
+                )
+                for res in fh_results:
+                    if isinstance(res, dict):
+                        all_prices.update(res)
+
+        logger.info(f"Total prices: {len(all_prices)} | elapsed: {time.time()-_refresh_started_at:.0f}s")
+
+        # 4. Build rows and bulk upsert
         db = SessionLocal()
         try:
             rows_batch = []
