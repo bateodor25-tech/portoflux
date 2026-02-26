@@ -126,27 +126,36 @@ async def _fetch_fundamentals_batch(client: httpx.AsyncClient, tickers: list, se
                 await asyncio.sleep(5)
                 return {}
             if r.status_code != 200:
+                print(f"[SCREENER] batch {r.status_code}: {r.text[:120]}", flush=True)
                 return {}
             data = r.json()
         except Exception as e:
-            logger.debug(f"Fundamentals batch error: {e}")
+            print(f"[SCREENER] batch exception: {type(e).__name__}: {e}", flush=True)
             return {}
 
     result = {}
     if not isinstance(data, list):
+        print(f"[SCREENER] batch unexpected type: {type(data)}, val: {str(data)[:100]}", flush=True)
         return result
+    
     for item in data:
+        if not isinstance(item, dict):
+            continue
         t = item.get("ticker") or item.get("Ticker")
         if not t:
             continue
         stmts = item.get("statements", [])
         if not stmts:
             continue
-        stmt = stmts[-1]
-        cols = stmt.get("columns", [])
-        rows = stmt.get("data", [])
-        if cols and rows:
-            result[t] = dict(zip(cols, rows[-1]))
+        # statements e o lista de dicts cu keys: statement, columns, data
+        for stmt in stmts:
+            if not isinstance(stmt, dict):
+                continue
+            cols = stmt.get("columns", [])
+            rows = stmt.get("data", [])
+            if cols and rows:
+                result[t] = dict(zip(cols, rows[-1]))
+                break  # primul statement valid e de ajuns
     return result
 
 
@@ -163,8 +172,12 @@ async def _fetch_all_fundamentals(tickers: list) -> dict:
             *[_fetch_fundamentals_batch(client, b, sem) for b in batches],
             return_exceptions=True
         )
-    for res in results:
-        if isinstance(res, dict):
+    for i, res in enumerate(results):
+        if isinstance(res, Exception):
+            print(f"[SCREENER] batch {i} exception: {res}", flush=True)
+        elif isinstance(res, dict):
+            if i == 0:
+                print(f"[SCREENER] batch 0 returned {len(res)} tickers: {list(res.keys())[:3]}", flush=True)
             all_data.update(res)
 
     print(f"[SCREENER] Fundamentals fetched for {len(all_data)} tickers", flush=True)
