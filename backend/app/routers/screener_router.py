@@ -161,7 +161,7 @@ async def _fetch_fundamentals_batch(client: httpx.AsyncClient, tickers: list, se
 
 async def _fetch_all_fundamentals(tickers: list) -> dict:
     """Fetch fundamentals pentru toti tickerii in batches paralele de 200."""
-    BATCH = 200
+    BATCH = 5   # Start plan limita — testeaza cu 5
     sem   = asyncio.Semaphore(5)
     batches = [tickers[i:i+BATCH] for i in range(0, len(tickers), BATCH)]
     print(f"[SCREENER] Fetching fundamentals: {len(tickers)} tickers, {len(batches)} batches...", flush=True)
