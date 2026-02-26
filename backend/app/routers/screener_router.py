@@ -501,6 +501,41 @@ async def debug_simfin():
 
     return results
 
+
+@router.get("/debug/simfin-structure")
+async def debug_simfin_structure():
+    """Arata structura exacta a raspunsului v3 statements pentru AAPL."""
+    import httpx as _httpx
+    KEY = os.getenv("SIMFIN_API_KEY", "")
+    headers = {"Authorization": f"api-key {KEY}"}
+
+    async with _httpx.AsyncClient(timeout=15) as client:
+        r = await client.get(
+            "https://prod.simfin.com/api/v3/companies/statements/compact",
+            params={"ticker": "AAPL", "statements": "derived", "period": "FY"},
+            headers=headers,
+        )
+        if r.status_code != 200:
+            return {"status": r.status_code, "body": r.text[:500]}
+        
+        data = r.json()
+        
+        # Arata structura completa pentru primul item
+        if isinstance(data, list) and data:
+            item = data[0]
+            result = {
+                "top_level_keys": list(item.keys()) if isinstance(item, dict) else type(data).__name__,
+                "raw_first_item": str(item)[:2000],
+            }
+            # Cauta recursive unde sunt datele numerice
+            if isinstance(item, dict):
+                for k, v in item.items():
+                    if isinstance(v, list) and v:
+                        result[f"key_{k}_type"] = str(type(v[0]))
+                        result[f"key_{k}_first"] = str(v[0])[:300]
+            return result
+        return {"data_type": str(type(data)), "raw": str(data)[:500]}
+
 @router.get("/refresh/ping")
 def refresh_ping():
     """Status public fara autentificare — pentru debugging."""
