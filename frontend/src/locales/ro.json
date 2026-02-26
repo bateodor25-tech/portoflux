@@ -42,7 +42,15 @@
     "fee": "Comision ($)",
     "errorAdd": "Eroare la adaugare",
     "deletePortfolio": "Stergi acest portofoliu?",
-    "noHoldings": "Nu ai holdings. Adauga prima tranzactie!"
+    "noHoldings": "Nu ai holdings. Adauga prima tranzactie!",
+    "totalValue": "Valoare totala",
+    "totalCost": "Cost total",
+    "totalPnl": "P&L Total",
+    "avgPrice": "Pret mediu",
+    "loadingHoldings": "Se incarca holdings...",
+    "adding": "Se adauga...",
+    "buying": "Cumpara",
+    "selling": "Vinde"
   },
   "transactions": {
     "title": "Tranzactii",

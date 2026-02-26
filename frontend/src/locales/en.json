@@ -42,7 +42,15 @@
     "fee": "Fee ($)",
     "errorAdd": "Error adding",
     "deletePortfolio": "Delete this portfolio?",
-    "noHoldings": "No holdings. Add your first transaction!"
+    "noHoldings": "No holdings. Add your first transaction!",
+    "totalValue": "Total Value",
+    "totalCost": "Total Cost",
+    "totalPnl": "Total P&L",
+    "avgPrice": "Avg Price",
+    "loadingHoldings": "Loading holdings...",
+    "adding": "Adding...",
+    "buying": "Buy",
+    "selling": "Sell"
   },
   "transactions": {
     "title": "Transactions",
