@@ -138,111 +138,81 @@ def _load_simfin_data() -> tuple:
 
     return companies, derived_sp, derived_ann, prices
 
-def _build_screener_rows(companies: pd.DataFrame, derived_sp: pd.DataFrame, derived_ann, prices: pd.DataFrame) -> list[dict]:
-    """Combina datele in rows pentru screener_data table."""
-    
+def _build_screener_rows(companies, prices, fundamentals: dict) -> list:
+    """Combina bulk prices + v3 fundamentals in rows pentru DB."""
     rows = []
 
-    # derived-shareprices/latest are deja doar ultimul rand per ticker
-    # Index poate fi (Ticker, Date) sau doar Ticker
     def get_latest(df):
         if df is None: return None
         if isinstance(df.index, pd.MultiIndex):
             return df.groupby(level=0).last()
         return df
 
-    sp_latest  = get_latest(derived_sp)   # P/E, P/B, P/S, MCAP, beta
-    ann_latest = get_latest(derived_ann)  # ROE, ROA, margins (poate fi None)
-    px_latest  = get_latest(prices)       # Close, 52W High, 52W Low
-
-    # Toate tickerii cu date de pret
-    all_tickers = set(sp_latest.index) if sp_latest is not None else set()
-    all_tickers |= set(px_latest.index) if px_latest is not None else set()
+    px = get_latest(prices)
+    all_tickers = set(px.index) | set(fundamentals.keys())
 
     for ticker in all_tickers:
         try:
-            # Row din derived-shareprices
-            row_sp  = sp_latest.loc[ticker]  if (sp_latest  is not None and ticker in sp_latest.index)  else pd.Series(dtype=float)
-            # Row din derived-annual
-            row_ann = ann_latest.loc[ticker] if (ann_latest is not None and ticker in ann_latest.index) else pd.Series(dtype=float)
-            # Row din shareprices
-            row_px  = px_latest.loc[ticker]  if (px_latest  is not None and ticker in px_latest.index)  else pd.Series(dtype=float)
-
-            row_d = row_sp  # alias pentru cod de mai jos (g() cauta in sp + ann)
-            
-            # Company info
             name = ticker
             sector = "Unknown"
             if ticker in companies.index:
                 c = companies.loc[ticker]
                 name   = str(c.get('Company Name', ticker) or ticker)
                 sector = str(c.get('Sector', 'Unknown') or 'Unknown')
-                # Normalizeaza sector
                 sector = SECTOR_NORMALIZE.get(sector, sector)
-            
-            def g(col_options, prefer_annual=False):
-                """Get first available column value, din derived_sp sau derived_ann."""
-                sources = [row_ann, row_sp] if prefer_annual else [row_sp, row_ann]
-                for src in sources:
-                    if src is None or len(src) == 0: continue
-                    for col in col_options:
-                        if col in src.index:
-                            v = safe(src[col])
-                            if v is not None:
-                                return v
+
+            price = w52h = w52l = None
+            if ticker in px.index:
+                row_px = px.loc[ticker]
+                price = safe(row_px.get('Last Closing Price') or row_px.get('Close') or row_px.get('Adj. Close'))
+                w52h  = safe(row_px.get('Highest Price') or row_px.get('52 Week High'))
+                w52l  = safe(row_px.get('Lowest Price')  or row_px.get('52 Week Low'))
+
+            fd = fundamentals.get(ticker, {})
+
+            def g(*keys):
+                for k in keys:
+                    v = safe(fd.get(k))
+                    if v is not None: return v
                 return None
-            
-            # Coloane exacte din SimFin names_extra.py
-            # derived-shareprices: P/E, P/B, P/S, EV/EBITDA, Market-Cap, beta
-            pe        = g(['P/E', 'Price to Earnings Ratio (quarterly)', 'Price to Earnings Ratio (ttm)'])
-            pb        = g(['Price to Book Value', 'P/B'])
-            ps        = g(['P/Sales', 'Price to Sales Ratio (quarterly)', 'Price to Sales Ratio (ttm)'])
-            ev_ebitda = g(['EV/EBITDA'])
-            eps       = g(['Earnings Per Share, Basic', 'Earnings Per Share, Diluted', 'EPS'])
-            market_cap= g(['Market-Cap', 'Market Capitalization'])
-            
-            # derived-annual: ROE, ROA, margins, ratios
-            roe       = pct(g(['Return on Equity'], prefer_annual=True))
-            roa       = pct(g(['Return on Assets'], prefer_annual=True))
-            roic      = pct(g(['Return on Inv. Capital', 'ROIC'], prefer_annual=True))
-            gross_m   = pct(g(['Gross Profit Margin'], prefer_annual=True))
-            net_m     = pct(g(['Net Profit Margin'], prefer_annual=True))
-            ebitda_m  = pct(g(['EBITDA Margin', 'Operating Margin'], prefer_annual=True))
-            div_yield = g(['Dividend Yield'])
+
+            pe        = g('P/E', 'Price to Earnings Ratio')
+            pb        = g('Price to Book Value', 'P/B')
+            ps        = g('P/Sales', 'Price to Sales Ratio')
+            ev_ebitda = g('EV/EBITDA')
+            eps       = g('Earnings Per Share, Basic', 'Earnings Per Share, Diluted')
+            market_cap= g('Market-Cap', 'Market Capitalization')
+            roe       = pct(g('Return on Equity'))
+            roa       = pct(g('Return on Assets'))
+            roic      = pct(g('Return on Inv. Capital', 'ROIC'))
+            gross_m   = pct(g('Gross Profit Margin'))
+            net_m     = pct(g('Net Profit Margin'))
+            ebitda_m  = pct(g('EBITDA Margin', 'Operating Margin'))
+            div_yield = g('Dividend Yield')
             if div_yield and abs(div_yield) <= 1:
                 div_yield = round(div_yield * 100, 3)
-            debt_eq   = g(['Liabilities to Equity Ratio', 'Debt Ratio'], prefer_annual=True)
-            cur_ratio = g(['Current Ratio'], prefer_annual=True)
-            int_cover = g(['Interest Coverage'], prefer_annual=True)
-            beta      = g(['Beta', 'beta'])
-            
-            # Growth din derived-annual
-            rev_growth = pct(g(['Sales Growth YOY', 'Sales Growth', 'Earnings Growth YOY'], prefer_annual=True))
-            eps_g1     = pct(g(['Earnings Growth YOY', 'Earnings Growth'], prefer_annual=True))
-            eps_g5     = None  # nu exista in SimFin bulk
+            debt_eq   = g('Liabilities to Equity Ratio', 'Debt Ratio')
+            cur_ratio = g('Current Ratio')
+            int_cover = g('Interest Coverage')
+            beta      = g('Beta')
+            rev_growth= pct(g('Sales Growth YOY', 'Sales Growth'))
+            eps_g1    = pct(g('Earnings Growth YOY', 'Earnings Growth'))
 
-            # Pret si 52W din shareprices
-            price = safe(row_px.get('Close') or row_px.get('Adj. Close') or row_px.get('Last Close')) if len(row_px) > 0 else None
-            w52h  = safe(row_px.get('52 Week High'))  if len(row_px) > 0 else None
-            w52l  = safe(row_px.get('52 Week Low'))   if len(row_px) > 0 else None
-            
-            # PEG
             peg = None
-            if pe and eps_g5 and eps_g5 > 0:
-                peg = round(pe / eps_g5, 3)
-            
-            # Graham IV
+            if pe and eps_g1 and eps_g1 > 0:
+                peg = round(pe / eps_g1, 3)
+
             graham_iv = graham_upside = None
-            if eps and eps_g5 is not None and eps > 0 and price:
-                g_val = max(0, min(eps_g5, 50))
-                iv = eps * (8.5 + 2 * g_val) * (4.4 / 4.5)
+            if eps and eps > 0 and price:
+                g_growth = max(0, min(eps_g1 or 5, 50))
+                iv = eps * (8.5 + 2 * g_growth) * (4.4 / 4.5)
                 if iv > 0:
                     graham_iv     = round(iv, 2)
                     graham_upside = round((iv - price) / price * 100, 2)
-            
+
             pct_from_high = round((price / w52h - 1) * 100, 2) if price and w52h and w52h > 0 else None
             pct_from_low  = round((price / w52l - 1) * 100, 2) if price and w52l and w52l > 0 else None
-            
+
             rows.append({
                 "ticker": ticker, "name": name, "sector": sector,
                 "price": price, "market_cap": cap_val(market_cap, 0, 1e10),
@@ -252,7 +222,7 @@ def _build_screener_rows(companies: pd.DataFrame, derived_sp: pd.DataFrame, deri
                 "eps": cap_val(eps, -1e6, 1e6),
                 "rev_growth": cap_val(rev_growth, -100, 1000),
                 "eps_growth1": cap_val(eps_g1, -500, 2000),
-                "eps_growth5": cap_val(eps_g5, -100, 500),
+                "eps_growth5": None,
                 "roe": cap_val(roe, -1000, 1000), "roa": cap_val(roa, -200, 200),
                 "roic": cap_val(roic, -200, 200),
                 "gross_margin": cap_val(gross_m, -100, 100),
@@ -269,9 +239,8 @@ def _build_screener_rows(companies: pd.DataFrame, derived_sp: pd.DataFrame, deri
                 "graham_upside": cap_val(graham_upside, -100, 5000),
             })
         except Exception as e:
-            logger.debug(f"Row build error for {ticker}: {e}")
+            logger.debug(f"Row error {ticker}: {e}")
             continue
-    
     return rows
 
 SECTOR_NORMALIZE = {
@@ -302,19 +271,23 @@ async def do_refresh():
     print(f"[SCREENER] Refresh STARTED at {datetime.now(timezone.utc).isoformat()}", flush=True)
 
     try:
-        # SimFin bulk download ruleaza in thread separat (e sincron/blocking)
         loop = asyncio.get_event_loop()
-        
-        print("[SCREENER] Step 1: SimFin bulk download...", flush=True)
-        companies, derived_sp, derived_ann, prices = await loop.run_in_executor(
-            None, _load_simfin_data
-        )
-        print(f"[SCREENER] Bulk download complete | {elapsed()}", flush=True)
 
-        # Build rows
-        print("[SCREENER] Step 2: Building screener rows...", flush=True)
+        # Step 1: Bulk download companies + shareprices
+        print("[SCREENER] Step 1: SimFin bulk download...", flush=True)
+        companies, prices = await loop.run_in_executor(None, _load_simfin_data)
+        print(f"[SCREENER] Bulk complete | {elapsed()}", flush=True)
+
+        # Step 2: v3 API fundamentals in batches paralele
+        print("[SCREENER] Step 2: Fetching fundamentals via v3 API...", flush=True)
+        tickers = list(companies.index)
+        fundamentals = await _fetch_all_fundamentals(tickers)
+        print(f"[SCREENER] Fundamentals complete | {elapsed()}", flush=True)
+
+        # Step 3: Build rows
+        print("[SCREENER] Step 3: Building rows...", flush=True)
         from functools import partial as _partial
-        build_fn = _partial(_build_screener_rows, companies, derived_sp, derived_ann, prices)
+        build_fn = _partial(_build_screener_rows, companies, prices, fundamentals)
         rows = await loop.run_in_executor(None, build_fn)
         print(f"[SCREENER] Built {len(rows)} rows | {elapsed()}", flush=True)
         
