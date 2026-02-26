@@ -10,6 +10,7 @@ import Stock from './pages/Stock.jsx';
 import Analysis from './pages/Analysis.jsx';
 import Transactions from './pages/Transactions.jsx';
 import Screener from './pages/Screener.jsx';
+import Profile from './pages/Profile.jsx';
 
 const ProtectedRoute = ({ children }) => {
   const { user, loading } = useAuth();
@@ -35,6 +36,7 @@ function AppRoutes() {
       <Route path="/analysis" element={<ProtectedRoute><Analysis /></ProtectedRoute>} />
       <Route path="/transactions" element={<ProtectedRoute><Transactions /></ProtectedRoute>} />
       <Route path="/screener" element={<ProtectedRoute><Screener /></ProtectedRoute>} />
+      <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
     </Routes>
   );
 }
