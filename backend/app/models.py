@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Float, DateTime, ForeignKey, Enum, Date
+from sqlalchemy import Column, Integer, String, Float, DateTime, ForeignKey, Enum, Date, Text
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 import enum
@@ -16,14 +16,12 @@ class User(Base):
     id = Column(Integer, primary_key=True, index=True)
     email = Column(String, unique=True, index=True, nullable=False)
     username = Column(String, unique=True, index=True, nullable=False)
-    full_name = Column(String, nullable=True)
     password_hash = Column(String, nullable=False)
-    language = Column(String, default="en")        # "en" sau "ro"
-    currency = Column(String, default="USD")       # "USD", "EUR", "RON"
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     portfolios = relationship("Portfolio", back_populates="user")
     watchlist = relationship("Watchlist", back_populates="user")
+    saved_screeners = relationship("SavedScreener", back_populates="user", cascade="all, delete-orphan")
 
 
 class Portfolio(Base):
@@ -68,3 +66,15 @@ class Watchlist(Base):
     added_at = Column(DateTime(timezone=True), server_default=func.now())
 
     user = relationship("User", back_populates="watchlist")
+
+class SavedScreener(Base):
+    __tablename__ = "saved_screeners"
+
+    id          = Column(Integer, primary_key=True, index=True)
+    user_id     = Column(Integer, ForeignKey("users.id"), nullable=False)
+    name        = Column(String, nullable=False)
+    filters     = Column(Text, nullable=True)   # JSON string
+    columns     = Column(Text, nullable=True)   # JSON string
+    created_at  = Column(DateTime(timezone=True), server_default=func.now())
+
+    user = relationship("User", back_populates="saved_screeners")

@@ -1,18 +1,56 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Navbar from '../components/Navbar.jsx';
 import { screenerService, stockService } from '../services/api.js';
-import { useTranslation } from '../context/LanguageContext.jsx';
 
-// ─── HELPERS ─────────────────────────────────────────────────
-const fmt = (v, dec = 2) => v != null ? Number(v).toFixed(dec) : '—';
-const fmtPct = (v) => v != null ? `${Number(v).toFixed(1)}%` : '—';
-const fmtCap = (v) => {
+// ─── ALL AVAILABLE COLUMNS DEFINITION ────────────────────────
+const ALL_COLUMNS = [
+  { key: 'price',        label: 'Pret',         fmt: v => v != null ? `$${Number(v).toFixed(2)}` : '—',  sortable: true },
+  { key: 'market_cap',   label: 'Mkt Cap',       fmt: fmtCap,                                              sortable: true },
+  { key: 'pe',           label: 'P/E',           fmt: v => fmt2(v),   color: v => v < 15 ? 'green' : v > 40 ? 'red' : 'gray', sortable: true },
+  { key: 'pb',           label: 'P/B',           fmt: v => fmt2(v),   color: v => v < 2 ? 'green' : v > 8 ? 'red' : 'gray',  sortable: true },
+  { key: 'ps',           label: 'P/S',           fmt: v => fmt2(v),   color: v => v < 3 ? 'green' : v > 15 ? 'red' : 'gray', sortable: true },
+  { key: 'peg',          label: 'PEG',           fmt: v => fmt2(v),   color: v => v < 1 ? 'green' : v > 2 ? 'red' : 'gray',  sortable: true },
+  { key: 'eps',          label: 'EPS',           fmt: v => fmt2(v),   color: v => v > 0 ? 'green' : 'red', sortable: true },
+  { key: 'eps_growth1',  label: 'EPS G1Y',       fmt: v => fmtPct(v), color: v => v > 10 ? 'green' : v < 0 ? 'red' : 'gray', sortable: true },
+  { key: 'eps_growth5',  label: 'EPS G5Y',       fmt: v => fmtPct(v), color: v => v > 10 ? 'green' : v < 0 ? 'red' : 'gray', sortable: true },
+  { key: 'rev_growth',   label: 'Rev Growth',    fmt: v => fmtPct(v), color: v => v > 10 ? 'green' : v < 0 ? 'red' : 'gray', sortable: true },
+  { key: 'roe',          label: 'ROE',           fmt: v => fmtPct(v), color: v => v > 15 ? 'green' : v < 0 ? 'red' : 'gray', sortable: true },
+  { key: 'roa',          label: 'ROA',           fmt: v => fmtPct(v), color: v => v > 5 ? 'green' : v < 0 ? 'red' : 'gray',  sortable: true },
+  { key: 'gross_margin', label: 'Gross Margin',  fmt: v => fmtPct(v), color: v => v > 40 ? 'green' : v < 10 ? 'red' : 'gray', sortable: true },
+  { key: 'net_margin',   label: 'Net Margin',    fmt: v => fmtPct(v), color: v => v > 10 ? 'green' : v < 0 ? 'red' : 'gray',  sortable: true },
+  { key: 'div_yield',    label: 'Dividend',      fmt: v => v ? `${fmt2(v)}%` : '—', sortable: true },
+  { key: 'beta',         label: 'Beta',          fmt: v => fmt2(v),   sortable: true },
+  { key: 'debt_equity',  label: 'Debt/Equity',   fmt: v => fmt2(v),   color: v => v < 1 ? 'green' : v > 3 ? 'red' : 'gray',  sortable: true },
+  { key: 'current_ratio',label: 'Current Ratio', fmt: v => fmt2(v),   color: v => v > 1.5 ? 'green' : v < 1 ? 'red' : 'gray', sortable: true },
+  { key: 'pct_from_high',label: '% vs 52W High', fmt: v => v != null ? `${Number(v).toFixed(1)}%` : '—', color: v => v > -5 ? 'green' : v < -30 ? 'red' : 'gray', sortable: true },
+  { key: 'pct_from_low', label: '% vs 52W Low',  fmt: v => v != null ? `+${Number(v).toFixed(1)}%` : '—', sortable: true },
+  { key: 'graham_upside',label: 'Graham Upside', fmt: fmtGraham,      sortable: true },
+];
+
+const DEFAULT_COLUMNS = ['price', 'market_cap', 'pe', 'rev_growth', 'div_yield', 'graham_upside'];
+
+// ─── FORMAT HELPERS ──────────────────────────────────────────
+function fmt2(v)   { return v != null ? Number(v).toFixed(2) : '—'; }
+function fmtPct(v) { return v != null ? `${Number(v).toFixed(1)}%` : '—'; }
+function fmtCap(v) {
   if (v == null) return '—';
   if (v >= 1000000) return `$${(v / 1000000).toFixed(1)}T`;
   if (v >= 1000)    return `$${(v / 1000).toFixed(1)}B`;
-  return `$${v.toFixed(0)}M`;
-};
+  return `$${Number(v).toFixed(0)}M`;
+}
+function fmtGraham(v, row) {
+  if (v == null) return '—';
+  return (
+    <div>
+      <span className={v > 20 ? 'text-green-400 font-semibold' : v > 0 ? 'text-green-300' : 'text-red-400'}>
+        {v > 0 ? '+' : ''}{Number(v).toFixed(1)}%
+      </span>
+    </div>
+  );
+}
+
+const COLOR_CLASS = { green: 'text-green-400', red: 'text-red-400', gray: 'text-gray-300' };
 
 const BADGE_COLORS = {
   'Strong Buy': 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30',
@@ -22,111 +60,206 @@ const BADGE_COLORS = {
   'Avoid':      'bg-red-500/20 text-red-400 border-red-500/30',
 };
 
-function SortIcon({ col, sortCol, sortDir }) {
-  if (sortCol !== col) return <span className="text-gray-700 ml-1">↕</span>;
-  return <span className="text-blue-400 ml-1">{sortDir === 'asc' ? '↑' : '↓'}</span>;
-}
-
-function FilterRange({ label, min, max, onMin, onMax, placeholder = ['Min', 'Max'] }) {
-  return (
-    <div>
-      <label className="text-gray-400 text-xs block mb-1.5">{label}</label>
-      <div className="flex gap-2">
-        <input type="number" value={min} onChange={e => onMin(e.target.value)} placeholder={placeholder[0]}
-          className="w-full bg-gray-800 border border-gray-700 rounded-lg px-2 py-1.5 text-white text-xs focus:outline-none focus:border-blue-500" />
-        <input type="number" value={max} onChange={e => onMax(e.target.value)} placeholder={placeholder[1]}
-          className="w-full bg-gray-800 border border-gray-700 rounded-lg px-2 py-1.5 text-white text-xs focus:outline-none focus:border-blue-500" />
-      </div>
-    </div>
-  );
-}
-
 // ─── FLUX SCORE CELL ─────────────────────────────────────────
 function FluxCell({ ticker, fluxScores, loadingFlux, onCalculate }) {
-  const score = fluxScores[ticker];
+  const score   = fluxScores[ticker];
   const loading = loadingFlux[ticker];
-
-  if (loading) {
+  if (loading) return (
+    <div className="flex items-center gap-1.5">
+      <div className="w-3 h-3 border border-purple-500 border-t-transparent rounded-full animate-spin" />
+      <span className="text-gray-500 text-xs">...</span>
+    </div>
+  );
+  if (score?.flux_score != null) {
+    const cls = BADGE_COLORS[score.badge?.label] ?? BADGE_COLORS['Neutral'];
     return (
       <div className="flex items-center gap-1.5">
-        <div className="w-3 h-3 border border-purple-500 border-t-transparent rounded-full animate-spin" />
-        <span className="text-gray-500 text-xs">...</span>
+        <span className="text-white font-semibold text-sm">{score.flux_score.toFixed(0)}</span>
+        <span className={`text-xs px-1.5 py-0.5 rounded border ${cls}`}>{score.badge?.label}</span>
       </div>
     );
   }
-
-  if (score) {
-    const badgeClass = BADGE_COLORS[score.badge?.label] ?? BADGE_COLORS['Neutral'];
-    return (
-      <div className="flex items-center gap-2">
-        <span className="text-white font-semibold text-sm">{score.flux_score?.toFixed(0)}</span>
-        <span className={`text-xs px-1.5 py-0.5 rounded border ${badgeClass}`}>
-          {score.badge?.label}
-        </span>
-      </div>
-    );
-  }
-
   return (
-    <button
-      onClick={(e) => { e.stopPropagation(); onCalculate(ticker); }}
+    <button onClick={e => { e.stopPropagation(); onCalculate(ticker); }}
       className="text-xs text-purple-400 hover:text-purple-300 border border-purple-500/30 hover:border-purple-400/50 px-2 py-1 rounded-lg transition whitespace-nowrap">
       Calculeaza
     </button>
   );
 }
 
+// ─── COLUMN PICKER MODAL ─────────────────────────────────────
+function ColumnPicker({ visible, activeKeys, onToggle, onClose }) {
+  if (!visible) return null;
+  const groups = [
+    { label: 'Pret & Dimensiune', keys: ['price', 'market_cap', 'beta', 'pct_from_high', 'pct_from_low'] },
+    { label: 'Valoare', keys: ['pe', 'pb', 'ps', 'peg', 'eps', 'graham_upside'] },
+    { label: 'Crestere', keys: ['rev_growth', 'eps_growth1', 'eps_growth5'] },
+    { label: 'Profitabilitate', keys: ['roe', 'roa', 'gross_margin', 'net_margin'] },
+    { label: 'Sanatate financiara', keys: ['debt_equity', 'current_ratio', 'div_yield'] },
+  ];
+  return (
+    <div className="absolute right-0 top-12 z-50 bg-gray-900 border border-gray-700 rounded-2xl shadow-2xl p-4 w-72">
+      <div className="flex items-center justify-between mb-3">
+        <h3 className="text-white text-sm font-semibold">Coloane vizibile</h3>
+        <button onClick={onClose} className="text-gray-500 hover:text-white text-lg leading-none">×</button>
+      </div>
+      <div className="space-y-3 max-h-80 overflow-y-auto pr-1">
+        {groups.map(g => (
+          <div key={g.label}>
+            <p className="text-gray-600 text-xs uppercase tracking-wider mb-1.5">{g.label}</p>
+            <div className="space-y-1">
+              {g.keys.map(k => {
+                const col = ALL_COLUMNS.find(c => c.key === k);
+                if (!col) return null;
+                const active = activeKeys.includes(k);
+                return (
+                  <label key={k} className="flex items-center gap-2 cursor-pointer group">
+                    <input type="checkbox" checked={active} onChange={() => onToggle(k)}
+                      className="w-3.5 h-3.5 accent-blue-500" />
+                    <span className={`text-xs ${active ? 'text-white' : 'text-gray-500'} group-hover:text-gray-300`}>
+                      {col.label}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+      <p className="text-gray-600 text-xs mt-3 pt-3 border-t border-gray-800">
+        {activeKeys.length} coloane active
+      </p>
+    </div>
+  );
+}
+
+// ─── SAVE SCREENER MODAL ─────────────────────────────────────
+function SaveModal({ visible, onSave, onClose }) {
+  const [name, setName] = useState('');
+  if (!visible) return null;
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
+      <div className="bg-gray-900 border border-gray-700 rounded-2xl p-6 w-80">
+        <h3 className="text-white font-semibold mb-4">Salveaza screener</h3>
+        <input
+          autoFocus
+          value={name}
+          onChange={e => setName(e.target.value)}
+          onKeyDown={e => e.key === 'Enter' && name.trim() && onSave(name.trim())}
+          placeholder="Numele screener-ului..."
+          className="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-blue-500 mb-4"
+        />
+        <div className="flex gap-2">
+          <button onClick={() => name.trim() && onSave(name.trim())}
+            disabled={!name.trim()}
+            className="flex-1 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-sm py-2 rounded-lg transition">
+            Salveaza
+          </button>
+          <button onClick={onClose}
+            className="flex-1 bg-gray-800 hover:bg-gray-700 text-gray-300 text-sm py-2 rounded-lg transition">
+            Anuleaza
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── FILTER RANGE INPUT ──────────────────────────────────────
+function FilterRange({ label, min, max, onMin, onMax }) {
+  return (
+    <div>
+      <label className="text-gray-400 text-xs block mb-1">{label}</label>
+      <div className="flex gap-1">
+        <input type="number" value={min} onChange={e => onMin(e.target.value)} placeholder="Min"
+          className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-white text-xs focus:outline-none focus:border-blue-500" />
+        <input type="number" value={max} onChange={e => onMax(e.target.value)} placeholder="Max"
+          className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-white text-xs focus:outline-none focus:border-blue-500" />
+      </div>
+    </div>
+  );
+}
+
 // ─── MAIN COMPONENT ──────────────────────────────────────────
+const FILTERS_INITIAL = {
+  search: '', sector: '',
+  peMin: '', peMax: '', pbMin: '', pbMax: '', psMin: '', psMax: '',
+  pegMin: '', pegMax: '', capMin: '', capMax: '',
+  revMin: '', revMax: '', epsG5Min: '', epsG5Max: '',
+  roeMin: '', roeMax: '', roaMin: '', roaMax: '',
+  netMarginMin: '', netMarginMax: '', grossMarginMin: '', grossMarginMax: '',
+  betaMin: '', betaMax: '', deMin: '', deMax: '',
+  grahamMin: '', grahamMax: '',
+  onlyDiv: false, onlyPositiveEps: false, onlyUnderGraham: false,
+};
+
 export default function Screener() {
   const navigate = useNavigate();
-  const { t } = useTranslation();
 
   const [stocks, setStocks]         = useState([]);
   const [loading, setLoading]       = useState(true);
   const [error, setError]           = useState('');
   const [cached, setCached]         = useState(false);
   const [lastUpdate, setLastUpdate] = useState(null);
-
   const [sectors, setSectors]       = useState([]);
 
-  // Flux scores on-demand
-  const [fluxScores, setFluxScores] = useState({});
-  const [loadingFlux, setLoadingFlux] = useState({});
+  // Columns
+  const [activeColumns, setActiveColumns] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('screener_cols')) || DEFAULT_COLUMNS; }
+    catch { return DEFAULT_COLUMNS; }
+  });
+  const [showColPicker, setShowColPicker] = useState(false);
+
+  // Saved screeners
+  const [savedScreeners, setSavedScreeners] = useState([]);
+  const [showSaveModal, setShowSaveModal]   = useState(false);
+  const [showSavedList, setShowSavedList]   = useState(false);
+
+  // Filters
+  const [filters, setFilters]       = useState(FILTERS_INITIAL);
 
   // Sort
   const [sortCol, setSortCol]       = useState('market_cap');
   const [sortDir, setSortDir]       = useState('desc');
 
-  // Filters
-  const [filterSector, setFilterSector]         = useState('');
-  const [filterPeMin, setFilterPeMin]           = useState('');
-  const [filterPeMax, setFilterPeMax]           = useState('');
-  const [filterPbMin, setFilterPbMin]           = useState('');
-  const [filterPbMax, setFilterPbMax]           = useState('');
-  const [filterCapMin, setFilterCapMin]         = useState('');
-  const [filterCapMax, setFilterCapMax]         = useState('');
-  const [filterRevGrowthMin, setFilterRevGrowthMin] = useState('');
-  const [filterRevGrowthMax, setFilterRevGrowthMax] = useState('');
-  const [filterPegMin, setFilterPegMin]         = useState('');
-  const [filterPegMax, setFilterPegMax]         = useState('');
-  const [filterGrahamMin, setFilterGrahamMin]   = useState('');
-  const [filterGrahamMax, setFilterGrahamMax]   = useState('');
-  const [filterDivYield, setFilterDivYield]     = useState('');
-  const [searchQuery, setSearchQuery]           = useState('');
+  // Flux scores
+  const [fluxScores, setFluxScores]   = useState({});
+  const [loadingFlux, setLoadingFlux] = useState({});
 
-  // Load stocks
+  const pickerRef = useRef(null);
+
+  // Load data
   useEffect(() => {
     setLoading(true);
     screenerService.getStocks()
       .then(res => {
-        setStocks(res.data.stocks);
+        const data = res.data.stocks;
+        setStocks(data);
         setCached(res.data.cached);
         setLastUpdate(new Date());
-        const uniqueSectors = [...new Set(res.data.stocks.map(s => s.sector).filter(Boolean))].sort();
-        setSectors(uniqueSectors);
+        setSectors([...new Set(data.map(s => s.sector).filter(Boolean))].sort());
       })
-      .catch(() => setError('Eroare la incarcarea datelor. Incearca din nou.'))
+      .catch(() => setError('Eroare la incarcare. Incearca din nou.'))
       .finally(() => setLoading(false));
+
+    screenerService.getSaved()
+      .then(res => setSavedScreeners(res.data))
+      .catch(() => {});
+  }, []);
+
+  // Persist columns
+  useEffect(() => {
+    localStorage.setItem('screener_cols', JSON.stringify(activeColumns));
+  }, [activeColumns]);
+
+  // Close picker on outside click
+  useEffect(() => {
+    const handler = e => {
+      if (pickerRef.current && !pickerRef.current.contains(e.target))
+        setShowColPicker(false);
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
   }, []);
 
   const handleRefresh = () => {
@@ -136,65 +269,98 @@ export default function Screener() {
         setStocks(res.data.stocks);
         setCached(false);
         setLastUpdate(new Date());
-        const uniqueSectors = [...new Set(res.data.stocks.map(s => s.sector).filter(Boolean))].sort();
-        setSectors(uniqueSectors);
+        setSectors([...new Set(res.data.stocks.map(s => s.sector).filter(Boolean))].sort());
       })
-      .catch(() => setError('Eroare la reincarcarea datelor.'))
+      .catch(() => setError('Eroare.'))
       .finally(() => setLoading(false));
   };
 
+  const toggleColumn = (key) => {
+    setActiveColumns(prev =>
+      prev.includes(key) ? prev.filter(k => k !== key) : [...prev, key]
+    );
+  };
+
+  const setFilter = (key, val) => setFilters(f => ({ ...f, [key]: val }));
+
+  const resetFilters = () => setFilters(FILTERS_INITIAL);
+
   const calculateFlux = useCallback(async (ticker) => {
-    setLoadingFlux(prev => ({ ...prev, [ticker]: true }));
+    setLoadingFlux(p => ({ ...p, [ticker]: true }));
     try {
       const res = await stockService.getFluxScore(ticker);
-      setFluxScores(prev => ({ ...prev, [ticker]: res.data }));
+      setFluxScores(p => ({ ...p, [ticker]: res.data }));
     } catch {
-      setFluxScores(prev => ({ ...prev, [ticker]: { error: true } }));
+      setFluxScores(p => ({ ...p, [ticker]: { error: true } }));
     } finally {
-      setLoadingFlux(prev => ({ ...prev, [ticker]: false }));
+      setLoadingFlux(p => ({ ...p, [ticker]: false }));
     }
   }, []);
 
-  const handleSort = (col) => {
+  const handleSort = col => {
     if (sortCol === col) setSortDir(d => d === 'asc' ? 'desc' : 'asc');
     else { setSortCol(col); setSortDir('desc'); }
   };
 
-  const resetFilters = () => {
-    setFilterSector(''); setFilterPeMin(''); setFilterPeMax('');
-    setFilterPbMin(''); setFilterPbMax(''); setFilterCapMin(''); setFilterCapMax('');
-    setFilterRevGrowthMin(''); setFilterRevGrowthMax(''); setFilterPegMin(''); setFilterPegMax('');
-    setFilterGrahamMin(''); setFilterGrahamMax(''); setFilterDivYield(''); setSearchQuery('');
+  const handleSaveScreener = async (name) => {
+    try {
+      await screenerService.saveScreener({ name, filters, columns: activeColumns });
+      const res = await screenerService.getSaved();
+      setSavedScreeners(res.data);
+      setShowSaveModal(false);
+    } catch {}
   };
 
-  const inRange = (val, min, max) => {
+  const handleLoadScreener = (s) => {
+    setFilters({ ...FILTERS_INITIAL, ...s.filters });
+    setActiveColumns(s.columns.length ? s.columns : DEFAULT_COLUMNS);
+    setShowSavedList(false);
+  };
+
+  const handleDeleteScreener = async (id) => {
+    try {
+      await screenerService.deleteScreener(id);
+      setSavedScreeners(p => p.filter(s => s.id !== id));
+    } catch {}
+  };
+
+  // ── FILTER LOGIC ─────────────────────────────────────────
+  const passRange = (val, min, max) => {
+    if (min === '' && max === '') return true;
     if (val == null) return false;
     if (min !== '' && val < Number(min)) return false;
     if (max !== '' && val > Number(max)) return false;
     return true;
   };
-  const passRange = (val, min, max) => {
-    if (min === '' && max === '') return true;
-    return inRange(val, min, max);
-  };
 
   const filtered = useMemo(() => {
+    const f = filters;
     return stocks.filter(s => {
-      if (searchQuery && !s.ticker.includes(searchQuery.toUpperCase()) &&
-          !s.name?.toLowerCase().includes(searchQuery.toLowerCase())) return false;
-      if (filterSector && s.sector !== filterSector) return false;
-      if (!passRange(s.pe, filterPeMin, filterPeMax)) return false;
-      if (!passRange(s.pb, filterPbMin, filterPbMax)) return false;
-      if (!passRange(s.market_cap, filterCapMin !== '' ? filterCapMin * 1000 : '', filterCapMax !== '' ? filterCapMax * 1000 : '')) return false;
-      if (!passRange(s.rev_growth, filterRevGrowthMin, filterRevGrowthMax)) return false;
-      if (!passRange(s.peg, filterPegMin, filterPegMax)) return false;
-      if (!passRange(s.graham_upside, filterGrahamMin, filterGrahamMax)) return false;
-      if (filterDivYield && !(s.div_yield > 0)) return false;
+      if (f.search) {
+        const q = f.search.toUpperCase();
+        if (!s.ticker.includes(q) && !s.name?.toLowerCase().includes(f.search.toLowerCase())) return false;
+      }
+      if (f.sector && s.sector !== f.sector) return false;
+      if (!passRange(s.pe, f.peMin, f.peMax)) return false;
+      if (!passRange(s.pb, f.pbMin, f.pbMax)) return false;
+      if (!passRange(s.ps, f.psMin, f.psMax)) return false;
+      if (!passRange(s.peg, f.pegMin, f.pegMax)) return false;
+      if (!passRange(s.market_cap, f.capMin !== '' ? f.capMin * 1000 : '', f.capMax !== '' ? f.capMax * 1000 : '')) return false;
+      if (!passRange(s.rev_growth, f.revMin, f.revMax)) return false;
+      if (!passRange(s.eps_growth5, f.epsG5Min, f.epsG5Max)) return false;
+      if (!passRange(s.roe, f.roeMin, f.roeMax)) return false;
+      if (!passRange(s.roa, f.roaMin, f.roaMax)) return false;
+      if (!passRange(s.net_margin, f.netMarginMin, f.netMarginMax)) return false;
+      if (!passRange(s.gross_margin, f.grossMarginMin, f.grossMarginMax)) return false;
+      if (!passRange(s.beta, f.betaMin, f.betaMax)) return false;
+      if (!passRange(s.debt_equity, f.deMin, f.deMax)) return false;
+      if (!passRange(s.graham_upside, f.grahamMin, f.grahamMax)) return false;
+      if (f.onlyDiv && !(s.div_yield > 0)) return false;
+      if (f.onlyPositiveEps && !(s.eps > 0)) return false;
+      if (f.onlyUnderGraham && !(s.graham_upside > 0)) return false;
       return true;
     });
-  }, [stocks, searchQuery, filterSector, filterPeMin, filterPeMax, filterPbMin, filterPbMax,
-      filterCapMin, filterCapMax, filterRevGrowthMin, filterRevGrowthMax,
-      filterPegMin, filterPegMax, filterGrahamMin, filterGrahamMax, filterDivYield]);
+  }, [stocks, filters]);
 
   const sorted = useMemo(() => {
     return [...filtered].sort((a, b) => {
@@ -206,31 +372,38 @@ export default function Screener() {
     });
   }, [filtered, sortCol, sortDir]);
 
-  const activeFilters = [
-    filterSector, filterPeMin, filterPeMax, filterPbMin, filterPbMax,
-    filterCapMin, filterCapMax, filterRevGrowthMin, filterRevGrowthMax,
-    filterPegMin, filterPegMax, filterGrahamMin, filterGrahamMax, filterDivYield
-  ].filter(Boolean).length;
+  const activeFiltersCount = Object.entries(filters).filter(([k, v]) => {
+    if (typeof v === 'boolean') return v;
+    return v !== '' && v !== FILTERS_INITIAL[k];
+  }).length;
 
-  const THCol = ({ col, label, className = '' }) => (
-    <th
-      className={`px-3 py-3 text-left text-xs font-medium text-gray-400 uppercase tracking-wider cursor-pointer hover:text-white select-none whitespace-nowrap ${className}`}
+  // Active column definitions in order
+  const visibleCols = ALL_COLUMNS.filter(c => activeColumns.includes(c.key));
+
+  const SortTH = ({ col, label, className = '' }) => (
+    <th className={`px-3 py-3 text-left text-xs font-medium text-gray-400 uppercase tracking-wider cursor-pointer hover:text-white select-none whitespace-nowrap ${className}`}
       onClick={() => handleSort(col)}>
-      {label}<SortIcon col={col} sortCol={sortCol} sortDir={sortDir} />
+      {label}
+      <span className={`ml-1 ${sortCol === col ? 'text-blue-400' : 'text-gray-700'}`}>
+        {sortCol === col ? (sortDir === 'asc' ? '↑' : '↓') : '↕'}
+      </span>
     </th>
   );
 
   return (
     <div className="min-h-screen bg-gray-950">
       <Navbar />
-      <div className="max-w-screen-2xl mx-auto px-6 py-8">
+      {showSaveModal && (
+        <SaveModal visible onSave={handleSaveScreener} onClose={() => setShowSaveModal(false)} />
+      )}
 
-        {/* Header */}
+      <div className="max-w-screen-2xl mx-auto px-6 py-8">
+        {/* ── HEADER ─────────────────────────────────── */}
         <div className="flex items-center justify-between mb-6 flex-wrap gap-3">
           <div>
             <h1 className="text-2xl font-bold text-white">Stock Screener</h1>
             <p className="text-gray-500 text-sm mt-0.5">
-              S&P 500 · {stocks.length} stocuri
+              {stocks.length > 0 ? `${stocks.length} companii US` : 'Se incarca...'}
               {cached && lastUpdate && (
                 <span className="text-yellow-600 ml-2">
                   · Cache {lastUpdate.toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit' })}
@@ -238,107 +411,163 @@ export default function Screener() {
               )}
             </p>
           </div>
-          <button
-            onClick={handleRefresh}
-            disabled={loading}
-            className="bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-300 text-sm px-4 py-2 rounded-lg transition disabled:opacity-50 flex items-center gap-2">
-            {loading ? <div className="w-3.5 h-3.5 border border-gray-400 border-t-transparent rounded-full animate-spin" /> : '↺'}
-            Actualizeaza date
-          </button>
+          <div className="flex items-center gap-2">
+            {/* Saved screeners */}
+            <div className="relative">
+              <button onClick={() => setShowSavedList(p => !p)}
+                className="bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-300 text-sm px-3 py-2 rounded-lg transition flex items-center gap-1.5">
+                ☆ Salvate {savedScreeners.length > 0 && <span className="text-blue-400">({savedScreeners.length})</span>}
+              </button>
+              {showSavedList && (
+                <div className="absolute right-0 top-11 z-50 bg-gray-900 border border-gray-700 rounded-xl shadow-2xl w-64 p-2">
+                  {savedScreeners.length === 0 ? (
+                    <p className="text-gray-500 text-xs p-2">Niciun screener salvat.</p>
+                  ) : savedScreeners.map(s => (
+                    <div key={s.id} className="flex items-center gap-1 p-1.5 rounded-lg hover:bg-gray-800 group">
+                      <button onClick={() => handleLoadScreener(s)}
+                        className="flex-1 text-left text-sm text-gray-300 hover:text-white truncate">
+                        {s.name}
+                      </button>
+                      <button onClick={() => handleDeleteScreener(s.id)}
+                        className="text-gray-600 hover:text-red-400 text-xs opacity-0 group-hover:opacity-100 transition px-1">
+                        ✕
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <button onClick={() => setShowSaveModal(true)}
+              className="bg-blue-600 hover:bg-blue-700 text-white text-sm px-3 py-2 rounded-lg transition flex items-center gap-1.5">
+              ✦ Salveaza screener
+            </button>
+
+            <button onClick={handleRefresh} disabled={loading}
+              className="bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-300 text-sm px-3 py-2 rounded-lg transition disabled:opacity-50 flex items-center gap-1.5">
+              {loading ? <div className="w-3.5 h-3.5 border border-gray-400 border-t-transparent rounded-full animate-spin" /> : '↺'}
+              Actualizeaza
+            </button>
+          </div>
         </div>
 
-        <div className="flex gap-6">
-
-          {/* ── FILTER PANEL ───────────────────────────── */}
-          <div className="w-64 shrink-0">
-            <div className="bg-gray-900 rounded-2xl border border-gray-800 p-4 sticky top-6">
+        <div className="flex gap-5">
+          {/* ── FILTER PANEL ───────────────────────── */}
+          <div className="w-60 shrink-0">
+            <div className="bg-gray-900 rounded-2xl border border-gray-800 p-4 sticky top-6 max-h-[calc(100vh-120px)] overflow-y-auto">
               <div className="flex items-center justify-between mb-4">
                 <h2 className="text-sm font-semibold text-white">Filtre</h2>
-                {activeFilters > 0 && (
+                {activeFiltersCount > 0 && (
                   <button onClick={resetFilters}
-                    className="text-xs text-red-400 hover:text-red-300 flex items-center gap-1">
-                    ✕ Reset ({activeFilters})
+                    className="text-xs text-red-400 hover:text-red-300">
+                    ✕ Reset ({activeFiltersCount})
                   </button>
                 )}
               </div>
 
               <div className="space-y-4">
-                {/* Cautare */}
                 <div>
-                  <label className="text-gray-400 text-xs block mb-1.5">Cauta ticker / companie</label>
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={e => setSearchQuery(e.target.value)}
+                  <label className="text-gray-400 text-xs block mb-1">Cauta</label>
+                  <input type="text" value={filters.search} onChange={e => setFilter('search', e.target.value)}
                     placeholder="AAPL, Apple..."
-                    className="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-1.5 text-white text-xs focus:outline-none focus:border-blue-500"
-                  />
+                    className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-white text-xs focus:outline-none focus:border-blue-500" />
                 </div>
 
-                {/* Sector */}
                 <div>
-                  <label className="text-gray-400 text-xs block mb-1.5">Sector</label>
-                  <select value={filterSector} onChange={e => setFilterSector(e.target.value)}
-                    className="w-full bg-gray-800 border border-gray-700 rounded-lg px-2 py-1.5 text-white text-xs focus:outline-none focus:border-blue-500">
-                    <option value="">Toate sectoarele</option>
+                  <label className="text-gray-400 text-xs block mb-1">Sector</label>
+                  <select value={filters.sector} onChange={e => setFilter('sector', e.target.value)}
+                    className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-white text-xs focus:outline-none focus:border-blue-500">
+                    <option value="">Toate</option>
                     {sectors.map(s => <option key={s} value={s}>{s}</option>)}
                   </select>
                 </div>
 
-                {/* Market Cap */}
-                <div>
-                  <label className="text-gray-400 text-xs block mb-1.5">Market Cap ($B)</label>
-                  <div className="flex gap-2">
-                    <input type="number" value={filterCapMin} onChange={e => setFilterCapMin(e.target.value)} placeholder="Min"
-                      className="w-full bg-gray-800 border border-gray-700 rounded-lg px-2 py-1.5 text-white text-xs focus:outline-none focus:border-blue-500" />
-                    <input type="number" value={filterCapMax} onChange={e => setFilterCapMax(e.target.value)} placeholder="Max"
-                      className="w-full bg-gray-800 border border-gray-700 rounded-lg px-2 py-1.5 text-white text-xs focus:outline-none focus:border-blue-500" />
-                  </div>
-                </div>
+                <p className="text-gray-600 text-xs uppercase tracking-wider pt-1">Dimensiune</p>
+                <FilterRange label="Market Cap ($B)" min={filters.capMin} max={filters.capMax}
+                  onMin={v => setFilter('capMin', v)} onMax={v => setFilter('capMax', v)} />
+                <FilterRange label="Beta" min={filters.betaMin} max={filters.betaMax}
+                  onMin={v => setFilter('betaMin', v)} onMax={v => setFilter('betaMax', v)} />
 
-                <FilterRange label="P/E Ratio" min={filterPeMin} max={filterPeMax}
-                  onMin={setFilterPeMin} onMax={setFilterPeMax} />
+                <p className="text-gray-600 text-xs uppercase tracking-wider pt-1">Valoare</p>
+                <FilterRange label="P/E" min={filters.peMin} max={filters.peMax}
+                  onMin={v => setFilter('peMin', v)} onMax={v => setFilter('peMax', v)} />
+                <FilterRange label="P/B" min={filters.pbMin} max={filters.pbMax}
+                  onMin={v => setFilter('pbMin', v)} onMax={v => setFilter('pbMax', v)} />
+                <FilterRange label="P/S" min={filters.psMin} max={filters.psMax}
+                  onMin={v => setFilter('psMin', v)} onMax={v => setFilter('psMax', v)} />
+                <FilterRange label="PEG" min={filters.pegMin} max={filters.pegMax}
+                  onMin={v => setFilter('pegMin', v)} onMax={v => setFilter('pegMax', v)} />
+                <FilterRange label="Graham Upside (%)" min={filters.grahamMin} max={filters.grahamMax}
+                  onMin={v => setFilter('grahamMin', v)} onMax={v => setFilter('grahamMax', v)} />
 
-                <FilterRange label="P/B Ratio" min={filterPbMin} max={filterPbMax}
-                  onMin={setFilterPbMin} onMax={setFilterPbMax} />
+                <p className="text-gray-600 text-xs uppercase tracking-wider pt-1">Crestere</p>
+                <FilterRange label="Revenue Growth (%)" min={filters.revMin} max={filters.revMax}
+                  onMin={v => setFilter('revMin', v)} onMax={v => setFilter('revMax', v)} />
+                <FilterRange label="EPS Growth 5Y (%)" min={filters.epsG5Min} max={filters.epsG5Max}
+                  onMin={v => setFilter('epsG5Min', v)} onMax={v => setFilter('epsG5Max', v)} />
 
-                <FilterRange label="Revenue Growth (%)" min={filterRevGrowthMin} max={filterRevGrowthMax}
-                  onMin={setFilterRevGrowthMin} onMax={setFilterRevGrowthMax} />
+                <p className="text-gray-600 text-xs uppercase tracking-wider pt-1">Profitabilitate</p>
+                <FilterRange label="ROE (%)" min={filters.roeMin} max={filters.roeMax}
+                  onMin={v => setFilter('roeMin', v)} onMax={v => setFilter('roeMax', v)} />
+                <FilterRange label="ROA (%)" min={filters.roaMin} max={filters.roaMax}
+                  onMin={v => setFilter('roaMin', v)} onMax={v => setFilter('roaMax', v)} />
+                <FilterRange label="Net Margin (%)" min={filters.netMarginMin} max={filters.netMarginMax}
+                  onMin={v => setFilter('netMarginMin', v)} onMax={v => setFilter('netMarginMax', v)} />
+                <FilterRange label="Gross Margin (%)" min={filters.grossMarginMin} max={filters.grossMarginMax}
+                  onMin={v => setFilter('grossMarginMin', v)} onMax={v => setFilter('grossMarginMax', v)} />
 
-                <FilterRange label="PEG Ratio" min={filterPegMin} max={filterPegMax}
-                  onMin={setFilterPegMin} onMax={setFilterPegMax} />
+                <p className="text-gray-600 text-xs uppercase tracking-wider pt-1">Sanatate fin.</p>
+                <FilterRange label="Debt/Equity" min={filters.deMin} max={filters.deMax}
+                  onMin={v => setFilter('deMin', v)} onMax={v => setFilter('deMax', v)} />
 
-                <FilterRange label="Graham Upside (%)" min={filterGrahamMin} max={filterGrahamMax}
-                  onMin={setFilterGrahamMin} onMax={setFilterGrahamMax}
-                  placeholder={['Min %', 'Max %']} />
-
-                {/* Dividend filter */}
-                <div>
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input type="checkbox" checked={filterDivYield === '1'} onChange={e => setFilterDivYield(e.target.checked ? '1' : '')}
-                      className="w-3.5 h-3.5 accent-blue-500" />
-                    <span className="text-gray-400 text-xs">Doar cu dividende</span>
-                  </label>
-                </div>
+                <p className="text-gray-600 text-xs uppercase tracking-wider pt-1">Rapide</p>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input type="checkbox" checked={filters.onlyDiv} onChange={e => setFilter('onlyDiv', e.target.checked)}
+                    className="w-3.5 h-3.5 accent-blue-500" />
+                  <span className="text-gray-400 text-xs">Doar cu dividende</span>
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input type="checkbox" checked={filters.onlyPositiveEps} onChange={e => setFilter('onlyPositiveEps', e.target.checked)}
+                    className="w-3.5 h-3.5 accent-blue-500" />
+                  <span className="text-gray-400 text-xs">EPS pozitiv</span>
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input type="checkbox" checked={filters.onlyUnderGraham} onChange={e => setFilter('onlyUnderGraham', e.target.checked)}
+                    className="w-3.5 h-3.5 accent-blue-500" />
+                  <span className="text-gray-400 text-xs">Sub valoarea Graham</span>
+                </label>
               </div>
 
-              {/* Results count */}
               <div className="mt-4 pt-4 border-t border-gray-800">
                 <p className="text-gray-500 text-xs">
                   <span className="text-white font-semibold">{sorted.length}</span> rezultate
-                  {activeFilters > 0 && <span className="text-gray-600"> din {stocks.length}</span>}
+                  {activeFiltersCount > 0 && <span className="text-gray-600"> din {stocks.length}</span>}
                 </p>
               </div>
             </div>
           </div>
 
-          {/* ── TABLE ─────────────────────────────────── */}
+          {/* ── TABLE ─────────────────────────────── */}
           <div className="flex-1 min-w-0">
+            {/* Column picker button */}
+            <div className="flex items-center justify-end mb-3 relative" ref={pickerRef}>
+              <button onClick={() => setShowColPicker(p => !p)}
+                className={`flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border transition ${showColPicker ? 'bg-blue-600 border-blue-500 text-white' : 'bg-gray-900 border-gray-700 text-gray-400 hover:text-white hover:border-gray-600'}`}>
+                ⊞ Coloane ({activeColumns.length})
+              </button>
+              <ColumnPicker
+                visible={showColPicker}
+                activeKeys={activeColumns}
+                onToggle={toggleColumn}
+                onClose={() => setShowColPicker(false)}
+              />
+            </div>
+
             {loading && (
-              <div className="bg-gray-900 rounded-2xl border border-gray-800 p-12 flex flex-col items-center justify-center gap-4">
-                <div className="w-8 h-8 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
-                <p className="text-gray-400 text-sm">Se incarca datele pentru {SP500_TICKERS_COUNT} stocuri...</p>
-                <p className="text-gray-600 text-xs">Prima incarcare dureaza 30-60s</p>
+              <div className="bg-gray-900 rounded-2xl border border-gray-800 p-16 flex flex-col items-center gap-4">
+                <div className="w-10 h-10 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
+                <p className="text-gray-400 text-sm">Se incarca datele...</p>
+                <p className="text-gray-600 text-xs">Prima incarcare dureaza 1-2 minute (rate limiting Finnhub)</p>
               </div>
             )}
 
@@ -350,18 +579,15 @@ export default function Screener() {
                   <table className="w-full">
                     <thead className="bg-gray-800/50 border-b border-gray-800">
                       <tr>
-                        <th className="px-3 py-3 text-left text-xs font-medium text-gray-400 uppercase tracking-wider sticky left-0 bg-gray-800/80 backdrop-blur z-10 whitespace-nowrap">
+                        {/* Fixed: Ticker */}
+                        <th className="px-3 py-3 text-left text-xs font-medium text-gray-400 uppercase tracking-wider sticky left-0 bg-gray-800/80 backdrop-blur z-10 whitespace-nowrap min-w-[140px]">
                           Ticker
                         </th>
-                        <THCol col="price"         label="Pret" />
-                        <THCol col="market_cap"    label="Mkt Cap" />
-                        <THCol col="pe"            label="P/E" />
-                        <THCol col="pb"            label="P/B" />
-                        <THCol col="peg"           label="PEG" />
-                        <THCol col="rev_growth"    label="Rev Growth" />
-                        <THCol col="eps_growth5"   label="EPS G5Y" />
-                        <THCol col="div_yield"     label="Div Yield" />
-                        <THCol col="graham_upside" label="Graham Upside" />
+                        {/* Dynamic columns */}
+                        {visibleCols.map(col => (
+                          <SortTH key={col.key} col={col.key} label={col.label} />
+                        ))}
+                        {/* Fixed: Flux Score */}
                         <th className="px-3 py-3 text-left text-xs font-medium text-purple-400 uppercase tracking-wider whitespace-nowrap">
                           Flux Score
                         </th>
@@ -370,76 +596,68 @@ export default function Screener() {
                     <tbody className="divide-y divide-gray-800">
                       {sorted.length === 0 ? (
                         <tr>
-                          <td colSpan={10} className="px-4 py-12 text-center text-gray-500">
+                          <td colSpan={visibleCols.length + 2} className="px-4 py-16 text-center text-gray-500">
                             Niciun rezultat pentru filtrele selectate.
                           </td>
                         </tr>
-                      ) : sorted.map((s) => (
-                        <tr
-                          key={s.ticker}
+                      ) : sorted.map(s => (
+                        <tr key={s.ticker}
                           onClick={() => navigate(`/stock/${s.ticker}`)}
                           className="hover:bg-gray-800/50 cursor-pointer transition group">
-                          {/* Ticker + Name */}
-                          <td className="px-3 py-3 sticky left-0 bg-gray-900 group-hover:bg-gray-800/50 transition z-10">
-                            <div>
-                              <p className="text-white font-semibold text-sm">{s.ticker}</p>
-                              <p className="text-gray-500 text-xs truncate max-w-[120px]">{s.name}</p>
-                              <p className="text-blue-400/70 text-xs">{s.sector}</p>
-                            </div>
+
+                          {/* Ticker cell */}
+                          <td className="px-3 py-3 sticky left-0 bg-gray-900 group-hover:bg-gray-800/50 transition z-10 min-w-[140px]">
+                            <p className="text-white font-semibold text-sm">{s.ticker}</p>
+                            <p className="text-gray-500 text-xs truncate max-w-[130px]">{s.name !== s.ticker ? s.name : ''}</p>
+                            <p className="text-blue-400/70 text-xs">{s.sector !== 'Unknown' ? s.sector : ''}</p>
                           </td>
-                          <td className="px-3 py-3 text-white font-medium text-sm whitespace-nowrap">${fmt(s.price)}</td>
-                          <td className="px-3 py-3 text-gray-300 text-sm whitespace-nowrap">{fmtCap(s.market_cap)}</td>
-                          <td className="px-3 py-3 text-sm whitespace-nowrap">
-                            <span className={s.pe != null && s.pe < 20 ? 'text-green-400' : s.pe != null && s.pe > 40 ? 'text-red-400' : 'text-gray-300'}>
-                              {fmt(s.pe)}
-                            </span>
-                          </td>
-                          <td className="px-3 py-3 text-sm whitespace-nowrap">
-                            <span className={s.pb != null && s.pb < 3 ? 'text-green-400' : s.pb != null && s.pb > 10 ? 'text-red-400' : 'text-gray-300'}>
-                              {fmt(s.pb)}
-                            </span>
-                          </td>
-                          <td className="px-3 py-3 text-sm whitespace-nowrap">
-                            <span className={s.peg != null && s.peg < 1 ? 'text-green-400' : s.peg != null && s.peg > 2 ? 'text-red-400' : 'text-gray-300'}>
-                              {fmt(s.peg)}
-                            </span>
-                          </td>
-                          <td className="px-3 py-3 text-sm whitespace-nowrap">
-                            <span className={s.rev_growth != null && s.rev_growth > 10 ? 'text-green-400' : s.rev_growth != null && s.rev_growth < 0 ? 'text-red-400' : 'text-gray-300'}>
-                              {fmtPct(s.rev_growth)}
-                            </span>
-                          </td>
-                          <td className="px-3 py-3 text-sm whitespace-nowrap">
-                            <span className={s.eps_growth5 != null && s.eps_growth5 > 10 ? 'text-green-400' : s.eps_growth5 != null && s.eps_growth5 < 0 ? 'text-red-400' : 'text-gray-300'}>
-                              {fmtPct(s.eps_growth5)}
-                            </span>
-                          </td>
-                          <td className="px-3 py-3 text-gray-300 text-sm whitespace-nowrap">
-                            {s.div_yield ? `${fmt(s.div_yield)}%` : '—'}
-                          </td>
-                          <td className="px-3 py-3 text-sm whitespace-nowrap">
-                            {s.graham_upside != null ? (
-                              <div>
-                                <span className={s.graham_upside > 20 ? 'text-green-400 font-semibold' : s.graham_upside > 0 ? 'text-green-300' : 'text-red-400'}>
-                                  {s.graham_upside > 0 ? '+' : ''}{fmt(s.graham_upside)}%
-                                </span>
-                                <p className="text-gray-600 text-xs">IV: ${fmt(s.graham_iv)}</p>
-                              </div>
-                            ) : <span className="text-gray-600">—</span>}
-                          </td>
-                          <td className="px-3 py-3" onClick={e => e.stopPropagation()}>
-                            <FluxCell
-                              ticker={s.ticker}
-                              fluxScores={fluxScores}
-                              loadingFlux={loadingFlux}
-                              onCalculate={calculateFlux}
-                            />
+
+                          {/* Dynamic column cells */}
+                          {visibleCols.map(col => {
+                            const val      = s[col.key];
+                            const formatted = col.fmt(val, s);
+                            const colorKey  = col.color ? col.color(val) : 'gray';
+                            const cls       = COLOR_CLASS[colorKey] || 'text-gray-300';
+
+                            if (col.key === 'graham_upside') {
+                              return (
+                                <td key={col.key} className="px-3 py-3 text-sm whitespace-nowrap">
+                                  {val != null ? (
+                                    <div>
+                                      <span className={val > 20 ? 'text-green-400 font-semibold' : val > 0 ? 'text-green-300' : 'text-red-400'}>
+                                        {val > 0 ? '+' : ''}{Number(val).toFixed(1)}%
+                                      </span>
+                                      {s.graham_iv && <p className="text-gray-600 text-xs">IV: ${Number(s.graham_iv).toFixed(2)}</p>}
+                                    </div>
+                                  ) : <span className="text-gray-600">—</span>}
+                                </td>
+                              );
+                            }
+
+                            return (
+                              <td key={col.key} className={`px-3 py-3 text-sm whitespace-nowrap ${typeof formatted === 'string' ? cls : ''}`}>
+                                {typeof formatted === 'string' ? formatted : formatted}
+                              </td>
+                            );
+                          })}
+
+                          {/* Flux Score cell */}
+                          <td className="px-3 py-3 whitespace-nowrap" onClick={e => e.stopPropagation()}>
+                            <FluxCell ticker={s.ticker} fluxScores={fluxScores}
+                              loadingFlux={loadingFlux} onCalculate={calculateFlux} />
                           </td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
+
+                {sorted.length > 0 && (
+                  <div className="px-4 py-3 border-t border-gray-800 text-xs text-gray-600 flex justify-between">
+                    <span>{sorted.length} rezultate{activeFiltersCount > 0 ? ` (filtrat din ${stocks.length})` : ''}</span>
+                    <span>Click pe row → pagina stocului · Flux Score: calcul on-demand (15-30s)</span>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -448,6 +666,3 @@ export default function Screener() {
     </div>
   );
 }
-
-// Used for display only
-const SP500_TICKERS_COUNT = 200;
