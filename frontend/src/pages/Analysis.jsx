@@ -144,12 +144,15 @@ export default function Analysis() {
   const [mc, setMc]                     = useState(null);
   const [mcLoading, setMcLoading]       = useState(false);
   const [mcError, setMcError]           = useState('');
-  const [mcSimulations]                 = useState(500);
+  const [mcSimulations, setMcSimulations] = useState(500);
+  const [mcYears, setMcYears]           = useState(1);
 
   // Markowitz state
   const [mkw, setMkw]                   = useState(null);
   const [mkwLoading, setMkwLoading]     = useState(false);
   const [mkwError, setMkwError]         = useState('');
+  const [mkwMaxWeight, setMkwMaxWeight] = useState(100);
+  const [mkwMinWeight, setMkwMinWeight] = useState(0);
 
   useEffect(() => {
     portfolioService.getAll().then(res => {
@@ -174,14 +177,14 @@ export default function Analysis() {
 
     // 2. Monte Carlo
     setMcLoading(true);
-    analysisService.getMonteCarlo(selectedId, mcSimulations)
+    analysisService.getMonteCarlo(selectedId, mcSimulations, Math.round(mcYears * 252))
       .then(res => setMc(res.data))
       .catch(err => setMcError(err?.response?.data?.detail || 'Eroare Monte Carlo'))
       .finally(() => setMcLoading(false));
 
     // 3. Markowitz
     setMkwLoading(true);
-    analysisService.getMarkowitz(selectedId)
+    analysisService.getMarkowitz(selectedId, mkwMaxWeight, mkwMinWeight)
       .then(res => setMkw(res.data))
       .catch(err => setMkwError(err?.response?.data?.detail || 'Eroare Markowitz'))
       .finally(() => setMkwLoading(false));
@@ -350,13 +353,47 @@ export default function Analysis() {
         {/* ── MONTE CARLO ────────────────────────────────── */}
         <div className="bg-gray-900 rounded-2xl border border-gray-800 mb-6 overflow-hidden">
           <div className="px-6 py-5 border-b border-gray-800">
-            <div className="flex items-center gap-3">
-              <div className="w-2 h-2 rounded-full bg-purple-400" />
-              <h2 className="text-lg font-semibold text-white">Monte Carlo Simulation</h2>
-              {mc && <span className="text-gray-600 text-xs">{mcSimulations} simulari · {mc.days} zile</span>}
+            <div className="flex items-center justify-between flex-wrap gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-2 h-2 rounded-full bg-purple-400" />
+                <h2 className="text-lg font-semibold text-white">Monte Carlo Simulation</h2>
+              </div>
+              <div className="flex items-center gap-3 flex-wrap">
+                <div className="flex items-center gap-2">
+                  <label className="text-gray-400 text-xs">Simulari:</label>
+                  <select value={mcSimulations} onChange={e => setMcSimulations(Number(e.target.value))}
+                    className="bg-gray-800 border border-gray-700 rounded px-2 py-1 text-white text-xs focus:outline-none focus:border-purple-500">
+                    <option value={200}>200</option>
+                    <option value={500}>500</option>
+                    <option value={1000}>1000</option>
+                    <option value={2000}>2000</option>
+                  </select>
+                </div>
+                <div className="flex items-center gap-2">
+                  <label className="text-gray-400 text-xs">Orizont:</label>
+                  <select value={mcYears} onChange={e => setMcYears(Number(e.target.value))}
+                    className="bg-gray-800 border border-gray-700 rounded px-2 py-1 text-white text-xs focus:outline-none focus:border-purple-500">
+                    <option value={0.5}>6 luni</option>
+                    <option value={1}>1 an</option>
+                    <option value={2}>2 ani</option>
+                  </select>
+                </div>
+                <button
+                  onClick={() => {
+                    setMc(null); setMcError(''); setMcLoading(true);
+                    analysisService.getMonteCarlo(selectedId, mcSimulations, Math.round(mcYears * 252))
+                      .then(res => setMc(res.data))
+                      .catch(err => setMcError(err?.response?.data?.detail || 'Eroare Monte Carlo'))
+                      .finally(() => setMcLoading(false));
+                  }}
+                  disabled={mcLoading || !selectedId}
+                  className="bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white text-xs px-3 py-1.5 rounded-lg transition">
+                  {mcLoading ? 'Se calculeaza...' : '▶ Ruleaza'}
+                </button>
+              </div>
             </div>
-            <p className="text-gray-500 text-xs mt-1">
-              Re-esantionare bootstrap din randamente istorice reale — distribuie valoarea portofoliului pe {mc?.days ?? 252} zile de tranzactionare
+            <p className="text-gray-500 text-xs mt-2">
+              Re-esantionare bootstrap din randamente istorice reale
             </p>
           </div>
 
@@ -485,12 +522,49 @@ export default function Analysis() {
         {/* ── MARKOWITZ ──────────────────────────────────── */}
         <div className="bg-gray-900 rounded-2xl border border-gray-800 mb-6 overflow-hidden">
           <div className="px-6 py-5 border-b border-gray-800">
-            <div className="flex items-center gap-3">
-              <div className="w-2 h-2 rounded-full bg-blue-400" />
-              <h2 className="text-lg font-semibold text-white">Markowitz — Frontiera Eficienta</h2>
+            <div className="flex items-center justify-between flex-wrap gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-2 h-2 rounded-full bg-blue-400" />
+                <h2 className="text-lg font-semibold text-white">Markowitz — Frontiera Eficienta</h2>
+              </div>
+              <div className="flex items-center gap-3 flex-wrap">
+                <div className="flex items-center gap-2">
+                  <label className="text-gray-400 text-xs">Max/activ:</label>
+                  <select value={mkwMaxWeight} onChange={e => setMkwMaxWeight(Number(e.target.value))}
+                    className="bg-gray-800 border border-gray-700 rounded px-2 py-1 text-white text-xs focus:outline-none focus:border-blue-500">
+                    <option value={100}>Fara limita</option>
+                    <option value={50}>Max 50%</option>
+                    <option value={40}>Max 40%</option>
+                    <option value={30}>Max 30%</option>
+                    <option value={25}>Max 25%</option>
+                  </select>
+                </div>
+                <div className="flex items-center gap-2">
+                  <label className="text-gray-400 text-xs">Min/activ:</label>
+                  <select value={mkwMinWeight} onChange={e => setMkwMinWeight(Number(e.target.value))}
+                    className="bg-gray-800 border border-gray-700 rounded px-2 py-1 text-white text-xs focus:outline-none focus:border-blue-500">
+                    <option value={0}>Fara minim</option>
+                    <option value={5}>Min 5%</option>
+                    <option value={10}>Min 10%</option>
+                    <option value={15}>Min 15%</option>
+                  </select>
+                </div>
+                <button
+                  onClick={() => {
+                    setMkw(null); setMkwError(''); setMkwLoading(true);
+                    analysisService.getMarkowitz(selectedId, mkwMaxWeight, mkwMinWeight)
+                      .then(res => setMkw(res.data))
+                      .catch(err => setMkwError(err?.response?.data?.detail || 'Eroare Markowitz'))
+                      .finally(() => setMkwLoading(false));
+                  }}
+                  disabled={mkwLoading || !selectedId}
+                  className="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs px-3 py-1.5 rounded-lg transition">
+                  {mkwLoading ? 'Se calculeaza...' : '▶ Optimizeaza'}
+                </button>
+              </div>
             </div>
-            <p className="text-gray-500 text-xs mt-1">
-              Optimizare Modern Portfolio Theory · fiecare punct = un portofoliu posibil din aceleasi active
+            <p className="text-gray-500 text-xs mt-2">
+              Modern Portfolio Theory · fiecare punct = un portofoliu posibil din aceleasi active
             </p>
           </div>
 

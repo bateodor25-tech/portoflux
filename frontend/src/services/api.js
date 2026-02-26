@@ -54,8 +54,8 @@ export const portfolioService = {
 
 export const analysisService = {
   getStatistics:  (portfolioId) => api.get(`/analysis/${portfolioId}/statistics`),
-  getMonteCarlo:  (portfolioId, simulations = 500) => api.get(`/analysis/${portfolioId}/monte-carlo?simulations=${simulations}`),
-  getMarkowitz:   (portfolioId) => api.get(`/analysis/${portfolioId}/markowitz`),
+  getMonteCarlo:  (portfolioId, simulations = 500, days = 252) => api.get(`/analysis/${portfolioId}/monte-carlo?simulations=${simulations}&days=${days}`),
+  getMarkowitz:   (portfolioId, maxWeight = 100, minWeight = 0) => api.get(`/analysis/${portfolioId}/markowitz?max_weight=${maxWeight}&min_weight=${minWeight}`),
 };
 
 export const stockService = {

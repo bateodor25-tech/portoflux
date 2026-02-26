@@ -378,6 +378,8 @@ def get_monte_carlo(
 def get_markowitz(
     portfolio_id: int,
     n_portfolios: int = Query(default=2000, ge=500, le=5000),
+    max_weight: int = Query(default=100, ge=10, le=100),
+    min_weight: int = Query(default=0,   ge=0,  le=50),
     db: Session = Depends(get_db),
     current_user: models.User = Depends(auth.get_current_user)
 ):
@@ -449,8 +451,25 @@ def get_markowitz(
     results = []
     weights_list = []
 
-    for _ in range(n_portfolios):
+    max_w = max_weight / 100.0
+    min_w = min_weight / 100.0
+
+    # Validate constraints feasibility
+    if min_w * n > 1.0:
+        min_w = 0.0  # fallback daca minimul e prea mare
+
+    attempts = 0
+    while len(results) < n_portfolios and attempts < n_portfolios * 10:
+        attempts += 1
         w = np.random.dirichlet(np.ones(n))
+        # Aplica constrángeri: clip la max, ridica la min, renormalizeaza
+        w = np.clip(w, min_w, max_w)
+        if w.sum() == 0:
+            continue
+        w = w / w.sum()
+        # Verifica ca totul e in limite dupa normalizare
+        if np.any(w > max_w + 0.01) or np.any(w < min_w - 0.01):
+            continue
         ret, vol, sharpe = portfolio_stats(w)
         results.append({"return": round(ret * 100, 3), "volatility": round(vol * 100, 3), "sharpe": round(sharpe, 3)})
         weights_list.append(w.tolist())
