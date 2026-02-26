@@ -53,7 +53,9 @@ export const portfolioService = {
 };
 
 export const analysisService = {
-  getStatistics: (portfolioId) => api.get(`/analysis/${portfolioId}/statistics`),
+  getStatistics:  (portfolioId) => api.get(`/analysis/${portfolioId}/statistics`),
+  getMonteCarlo:  (portfolioId, simulations = 500) => api.get(`/analysis/${portfolioId}/monte-carlo?simulations=${simulations}`),
+  getMarkowitz:   (portfolioId) => api.get(`/analysis/${portfolioId}/markowitz`),
 };
 
 export const stockService = {
