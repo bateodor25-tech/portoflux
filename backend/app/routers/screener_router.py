@@ -91,14 +91,15 @@ _sf_last = 0.0
 
 async def sf_get(client: httpx.AsyncClient, path: str, params: dict) -> dict | list:
     global _sf_last
-    params = {**params, "api-key": SIMFIN_KEY}
+    # SimFin v3 foloseste Authorization header, NU query param
+    headers = {"Authorization": f"api-key {SIMFIN_KEY}"} if SIMFIN_KEY else {}
     async with _sf_sem:
         now = time.monotonic()
         wait = 0.05 - (now - _sf_last)
         if wait > 0: await asyncio.sleep(wait)
         _sf_last = time.monotonic()
         try:
-            r = await client.get(f"{SIMFIN_BASE}{path}", params=params, timeout=25)
+            r = await client.get(f"{SIMFIN_BASE}{path}", params=params, headers=headers, timeout=25)
             if r.status_code == 200:
                 return r.json()
             msg = f"SimFin {path} status {r.status_code}: {r.text[:150]}"
@@ -159,7 +160,10 @@ async def sf_get_all_companies() -> List[dict]:
     """Returneaza lista de companii US din SimFin cu timeout strict + fallback S&P500."""
     print("[SCREENER] Calling SimFin /companies/list...", flush=True)
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=10.0)) as client:
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(30.0, connect=10.0),
+            headers={"Authorization": f"api-key {SIMFIN_KEY}"} if SIMFIN_KEY else {}
+        ) as client:
             data = await sf_get(client, "/companies/list", {"market": "us"})
     except Exception as e:
         print(f"[SCREENER] SimFin companies/list FAILED: {e} — using S&P 500 fallback", flush=True)
