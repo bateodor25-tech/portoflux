@@ -324,90 +324,118 @@ async def do_refresh():
     global _refresh_running, _refresh_started_at
     _refresh_running = True
     _refresh_started_at = time.time()
+    t0 = time.time()
     logger.info("Screener refresh started")
 
+    def elapsed(): return f"{time.time()-t0:.0f}s"
+
     try:
-        # 1. Get all US companies from SimFin (1 call)
+        # ── STEP 1: Companii US din SimFin (1 call) ──
         companies = await sf_get_all_companies()
         if not companies:
-            logger.error("No companies returned from SimFin")
+            logger.error("No companies from SimFin")
             return
-
-        logger.info(f"Processing {len(companies)} companies")
         tickers_map = {c["ticker"]: c["name"] for c in companies}
         tickers = list(tickers_map.keys())
+        logger.info(f"[{elapsed()}] {len(tickers)} companies from SimFin")
 
-        # 2. Fetch ratios AND prices in parallel — batch size 200, semaphore 8
-        BATCH = 200
-        CONCURRENCY = 8
-        sem = asyncio.Semaphore(CONCURRENCY)
-        all_ratios: dict = {}
-        all_prices: dict = {}
+        # ── STEP 2: Incearca BULK fara ticker (SimFin Start suporta) ──
+        all_ratios = {}
+        all_prices = {}
 
-        async def fetch_ratios_batch(client, batch):
-            async with sem:
-                return await sf_get_ratios_batch(client, batch)
-
-        async def fetch_prices_batch(client, batch):
-            async with sem:
-                return await sf_get_prices_batch(client, batch)
-
-        batches = [tickers[i:i+BATCH] for i in range(0, len(tickers), BATCH)]
-        logger.info(f"Fetching {len(batches)} batches x {BATCH} tickers in parallel")
-
-        async with httpx.AsyncClient(timeout=60) as client:
-            # Ratios + prices concurrently in the same client session
-            ratio_tasks = [fetch_ratios_batch(client, b) for b in batches]
-            price_tasks = [fetch_prices_batch(client, b) for b in batches]
-
-            ratio_results, price_results = await asyncio.gather(
-                asyncio.gather(*ratio_tasks, return_exceptions=True),
-                asyncio.gather(*price_tasks, return_exceptions=True),
+        async with httpx.AsyncClient(timeout=90) as client:
+            bulk_r, bulk_p = await asyncio.gather(
+                sf_get(client, "/companies/ratios/compact", {"market": "us"}),
+                sf_get(client, "/companies/shares/compact", {"market": "us"}),
+                return_exceptions=True
             )
 
-        for res in ratio_results:
-            if isinstance(res, dict):
-                all_ratios.update(res)
+        # Proceseaza bulk ratios daca a mers
+        if isinstance(bulk_r, list) and len(bulk_r) > 10:
+            for item in bulk_r:
+                t = item.get("ticker") or item.get("Ticker")
+                cols = item.get("columns", [])
+                rows = item.get("data", [])
+                if t and cols and rows:
+                    all_ratios[t] = dict(zip(cols, rows[-1]))
+            logger.info(f"[{elapsed()}] BULK ratios OK: {len(all_ratios)} companies")
+        else:
+            logger.info(f"[{elapsed()}] Bulk ratios not available, using batch mode")
 
-        for res in price_results:
-            if isinstance(res, dict):
-                all_prices.update(res)
+        # Proceseaza bulk prices daca a mers
+        if isinstance(bulk_p, list) and len(bulk_p) > 10:
+            for item in bulk_p:
+                t = item.get("ticker") or item.get("Ticker")
+                cols = item.get("columns", [])
+                rows = item.get("data", [])
+                if t and cols and rows:
+                    d = dict(zip(cols, rows[-1]))
+                    p = safe(d.get("Close") or d.get("close") or d.get("Last Close"))
+                    if p and p > 0:
+                        all_prices[t] = p
+            logger.info(f"[{elapsed()}] BULK prices OK: {len(all_prices)} companies")
+        else:
+            logger.info(f"[{elapsed()}] Bulk prices not available, using batch mode")
 
-        logger.info(f"Ratios: {len(all_ratios)}, Prices from SimFin: {len(all_prices)} | elapsed: {time.time()-_refresh_started_at:.0f}s")
+        # ── STEP 3: Fallback batch daca bulk n-a mers ──
+        BATCH = 500
+        CONC  = 10
+        sem   = asyncio.Semaphore(CONC)
 
-        # 3. Pentru tickerii cu ratios dar fara pret SimFin, fetch Finnhub in paralel
-        missing = [t for t in all_ratios if t not in all_prices]
-        logger.info(f"Fetching Finnhub prices for {len(missing)} tickers missing price")
+        async def fetch_r(client, batch):
+            async with sem: return await sf_get_ratios_batch(client, batch)
 
-        FH_BATCH = 50
-        fh_sem = asyncio.Semaphore(10)  # mai multi pentru ca Finnhub e mai rapid per call
+        async def fetch_p(client, batch):
+            async with sem: return await sf_get_prices_batch(client, batch)
 
-        async def fh_quote_batch(client, tickers_batch):
-            results = {}
-            async with fh_sem:
-                tasks = [fh_get(client, "/quote", {"symbol": t}) for t in tickers_batch]
-                quotes = await asyncio.gather(*tasks, return_exceptions=True)
-                for t, q in zip(tickers_batch, quotes):
-                    if isinstance(q, dict):
-                        p = safe(q.get("c"))
-                        if p and p > 0:
-                            results[t] = p
-            return results
+        batches = [tickers[i:i+BATCH] for i in range(0, len(tickers), BATCH)]
 
-        if missing:
-            async with httpx.AsyncClient(timeout=30) as client:
-                fh_batches = [missing[i:i+FH_BATCH] for i in range(0, len(missing), FH_BATCH)]
-                fh_results = await asyncio.gather(
-                    *[fh_quote_batch(client, b) for b in fh_batches],
+        # Ratios batch daca nu am din bulk
+        if not all_ratios:
+            async with httpx.AsyncClient(timeout=90) as client:
+                results = await asyncio.gather(
+                    *[fetch_r(client, b) for b in batches],
                     return_exceptions=True
                 )
-                for res in fh_results:
-                    if isinstance(res, dict):
-                        all_prices.update(res)
+            for res in results:
+                if isinstance(res, dict): all_ratios.update(res)
+            logger.info(f"[{elapsed()}] Batch ratios: {len(all_ratios)} companies")
 
-        logger.info(f"Total prices: {len(all_prices)} | elapsed: {time.time()-_refresh_started_at:.0f}s")
+        # Prices batch daca nu am din bulk
+        if not all_prices:
+            async with httpx.AsyncClient(timeout=90) as client:
+                results = await asyncio.gather(
+                    *[fetch_p(client, b) for b in batches],
+                    return_exceptions=True
+                )
+            for res in results:
+                if isinstance(res, dict): all_prices.update(res)
+            logger.info(f"[{elapsed()}] Batch prices: {len(all_prices)} companies")
 
-        # 4. Build rows and bulk upsert
+        # ── STEP 4: Finnhub DOAR pentru cei cu ratios dar fara pret ──
+        # Limitam la max 500 pentru a nu depasi 2min
+        missing = [t for t in all_ratios if t not in all_prices][:500]
+        if missing:
+            logger.info(f"[{elapsed()}] Finnhub fallback for {len(missing)} tickers")
+            # Paralel masiv — semaphore 30, fara sleep intre
+            fh_sem = asyncio.Semaphore(30)
+            async def fh_one(client, ticker):
+                async with fh_sem:
+                    q = await fh_get(client, "/quote", {"symbol": ticker})
+                    p = safe(q.get("c")) if isinstance(q, dict) else None
+                    return (ticker, p)
+
+            async with httpx.AsyncClient(timeout=20) as client:
+                fh_results = await asyncio.gather(
+                    *[fh_one(client, t) for t in missing],
+                    return_exceptions=True
+                )
+            for res in fh_results:
+                if isinstance(res, tuple) and res[1] and res[1] > 0:
+                    all_prices[res[0]] = res[1]
+            logger.info(f"[{elapsed()}] After Finnhub: {len(all_prices)} prices total")
+
+        # ── STEP 5: Upsert in DB ──
         db = SessionLocal()
         try:
             rows_batch = []
@@ -422,12 +450,10 @@ async def do_refresh():
                         upsert_screener_rows(db, rows_batch)
                         total_saved += len(rows_batch)
                         rows_batch = []
-
             if rows_batch:
                 upsert_screener_rows(db, rows_batch)
                 total_saved += len(rows_batch)
-
-            logger.info(f"Refresh complete: {total_saved} companies in {time.time()-_refresh_started_at:.0f}s")
+            logger.info(f"[{elapsed()}] DONE: {total_saved} companies saved")
         finally:
             db.close()
 
