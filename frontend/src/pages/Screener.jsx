@@ -353,6 +353,7 @@ export default function Screener() {
                         <th className="px-3 py-3 text-left text-xs font-medium text-gray-400 uppercase tracking-wider sticky left-0 bg-gray-800/80 backdrop-blur z-10 whitespace-nowrap">
                           Ticker
                         </th>
+                        <THCol col="price"         label="Pret" />
                         <THCol col="market_cap"    label="Mkt Cap" />
                         <THCol col="pe"            label="P/E" />
                         <THCol col="pb"            label="P/B" />
@@ -386,6 +387,7 @@ export default function Screener() {
                               <p className="text-blue-400/70 text-xs">{s.sector}</p>
                             </div>
                           </td>
+                          <td className="px-3 py-3 text-white font-medium text-sm whitespace-nowrap">${fmt(s.price)}</td>
                           <td className="px-3 py-3 text-gray-300 text-sm whitespace-nowrap">{fmtCap(s.market_cap)}</td>
                           <td className="px-3 py-3 text-sm whitespace-nowrap">
                             <span className={s.pe != null && s.pe < 20 ? 'text-green-400' : s.pe != null && s.pe > 40 ? 'text-red-400' : 'text-gray-300'}>
