@@ -416,26 +416,31 @@ def get_screener_stocks(
     """
     count = db.query(models.ScreenerData).count()
 
-    # Auto-trigger refresh daca DB e goala
-    if count == 0 and not _refresh_running and background_tasks:
+    # Auto-trigger refresh daca DB e goala sau datele sunt mai vechi de 24h
+    latest = db.query(models.ScreenerData.updated_at).order_by(
+        models.ScreenerData.updated_at.desc()
+    ).first()
+
+    age_hours = 999
+    if latest and latest[0]:
+        age_hours = (datetime.now(timezone.utc) - latest[0].replace(tzinfo=timezone.utc)).total_seconds() / 3600
+
+    is_stale = age_hours > 24
+    should_refresh = (count == 0 or is_stale) and not _refresh_running
+
+    if count == 0 and should_refresh and background_tasks:
         background_tasks.add_task(do_refresh)
         return {
             "stocks": [],
             "count": 0,
             "cached": False,
             "refreshing": True,
-            "message": "Baza de date e goala. Refresh pornit in background (~5-10 min). Incearca din nou in cateva minute."
+            "message": "Baza de date e goala. Refresh pornit automat in background (~2-3 min)."
         }
 
-    # Check data freshness
-    latest = db.query(models.ScreenerData.updated_at).order_by(
-        models.ScreenerData.updated_at.desc()
-    ).first()
-
-    is_stale = False
-    if latest and latest[0]:
-        age_hours = (datetime.now(timezone.utc) - latest[0].replace(tzinfo=timezone.utc)).total_seconds() / 3600
-        is_stale = age_hours > 24
+    # Daca datele sunt stale, refresh in background dar returneaza datele vechi imediat
+    if should_refresh and background_tasks:
+        background_tasks.add_task(do_refresh)
 
     rows = db.query(models.ScreenerData).order_by(
         models.ScreenerData.market_cap.desc().nullslast()
@@ -486,6 +491,47 @@ def get_screener_stocks(
         "updated_at": latest[0].isoformat() if latest and latest[0] else None,
     }
 
+
+
+@router.get("/prices-live")
+async def get_live_prices(
+    tickers: str,  # comma-separated: "AAPL,MSFT,NVDA"
+    current_user: models.User = Depends(auth.get_current_user)
+):
+    """
+    Returneaza preturile live din Finnhub pentru o lista de tickers.
+    Apelat de frontend la fiecare page load pentru a overlay preturile din DB.
+    Max 50 tickers per request (rate limit Finnhub free: 60/min).
+    """
+    FINNHUB_KEY = os.getenv("FINNHUB_API_KEY", "")
+    ticker_list = [t.strip().upper() for t in tickers.split(",") if t.strip()][:50]
+
+    prices = {}
+    async with httpx.AsyncClient(timeout=10) as client:
+        tasks = [
+            client.get(
+                "https://finnhub.io/api/v1/quote",
+                params={"symbol": t, "token": FINNHUB_KEY},
+            )
+            for t in ticker_list
+        ]
+        results = await asyncio.gather(*tasks, return_exceptions=True)
+
+    for ticker, res in zip(ticker_list, results):
+        if isinstance(res, Exception):
+            continue
+        if res.status_code == 200:
+            data = res.json()
+            c = data.get("c")  # current price
+            pc = data.get("pc")  # previous close
+            if c and c > 0:
+                prices[ticker] = {
+                    "price": round(c, 2),
+                    "change_pct": round((c - pc) / pc * 100, 2) if pc and pc > 0 else None,
+                    "prev_close": round(pc, 2) if pc else None,
+                }
+
+    return {"prices": prices, "count": len(prices)}
 
 @router.post("/refresh")
 async def trigger_refresh(

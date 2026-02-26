@@ -6,7 +6,16 @@ import { useTranslation } from '../context/LanguageContext.jsx';
 
 // ─── ALL AVAILABLE COLUMNS DEFINITION ────────────────────────
 const ALL_COLUMNS = [
-  { key: 'price',        label: 'Pret',         fmt: v => v != null ? `$${Number(v).toFixed(2)}` : '—',  sortable: true },
+  { key: 'price',        label: 'Pret',         fmt: (v, row) => {
+    if (v == null) return '—';
+    const chg = row?._change_pct;
+    const chgEl = chg != null ? (
+      <span className={`ml-1 text-xs ${chg >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+        {chg >= 0 ? '+' : ''}{chg.toFixed(2)}%
+      </span>
+    ) : null;
+    return <span>${Number(v).toFixed(2)}{chgEl}</span>;
+  }, sortable: true },
   { key: 'market_cap',   label: 'Mkt Cap',       fmt: fmtCap,                                              sortable: true },
   { key: 'pe',           label: 'P/E',           fmt: v => fmt2(v),   color: v => v < 15 ? 'green' : v > 40 ? 'red' : 'gray', sortable: true },
   { key: 'pb',           label: 'P/B',           fmt: v => fmt2(v),   color: v => v < 2 ? 'green' : v > 8 ? 'red' : 'gray',  sortable: true },
@@ -232,6 +241,9 @@ export default function Screener() {
   const [fluxScores, setFluxScores]   = useState({});
   const [loadingFlux, setLoadingFlux] = useState({});
 
+  // Live prices (Finnhub, fetched on page load)
+  const [livePrices, setLivePrices]   = useState({});
+
   const pickerRef = useRef(null);
 
   // Poll refresh status
@@ -284,6 +296,30 @@ export default function Screener() {
   useEffect(() => {
     localStorage.setItem('screener_cols', JSON.stringify(activeColumns));
   }, [activeColumns]);
+
+  // Fetch live prices din Finnhub dupa ce stocks s-au incarcat
+  // Trimite 50 tickers per batch la /screener/prices-live
+  useEffect(() => {
+    if (stocks.length === 0) return;
+    const tickers = stocks.map(s => s.ticker);
+    const BATCH = 50;
+    const fetchBatch = async (batch) => {
+      try {
+        const token = localStorage.getItem('token');
+        const res = await fetch(
+          `${import.meta.env.VITE_API_URL}/screener/prices-live?tickers=${batch.join(',')}`,
+          { headers: { Authorization: `Bearer ${token}` } }
+        );
+        if (!res.ok) return;
+        const data = await res.json();
+        setLivePrices(prev => ({ ...prev, ...data.prices }));
+      } catch {}
+    };
+    // Fetch in batches de 50, cu 200ms intre batches
+    const batches = [];
+    for (let i = 0; i < tickers.length; i += BATCH) batches.push(tickers.slice(i, i + BATCH));
+    batches.forEach((b, i) => setTimeout(() => fetchBatch(b), i * 200));
+  }, [stocks]);
 
   // Close picker on outside click
   useEffect(() => {
@@ -362,9 +398,22 @@ export default function Screener() {
     return true;
   };
 
+  // Merge live prices in stocks
+  const stocksWithLivePrices = useMemo(() => {
+    if (Object.keys(livePrices).length === 0) return stocks;
+    return stocks.map(s => {
+      const live = livePrices[s.ticker];
+      if (!live) return s;
+      const price = live.price;
+      const pct_from_high = s.week52_high ? Math.round((price / s.week52_high - 1) * 10000) / 100 : s.pct_from_high;
+      const pct_from_low  = s.week52_low  ? Math.round((price / s.week52_low  - 1) * 10000) / 100 : s.pct_from_low;
+      return { ...s, price, pct_from_high, pct_from_low, _change_pct: live.change_pct };
+    });
+  }, [stocks, livePrices]);
+
   const filtered = useMemo(() => {
     const f = filters;
-    return stocks.filter(s => {
+    return stocksWithLivePrices.filter(s => {
       if (f.search) {
         const q = f.search.toUpperCase();
         if (!s.ticker.includes(q) && !s.name?.toLowerCase().includes(f.search.toLowerCase())) return false;
@@ -436,7 +485,12 @@ export default function Screener() {
             <h1 className="text-2xl font-bold text-white">{t('screener.title')}</h1>
             <p className="text-gray-500 text-sm mt-0.5">
               {stocks.length > 0 ? `${stocks.length} ${t('screener.subtitle')}` : 'Se incarca...'}
-              {cached && lastUpdate && (
+              {Object.keys(livePrices).length > 0 && (
+                <span className="text-green-600 ml-2">
+                  · Preturi live ({Object.keys(livePrices).length} actualizate)
+                </span>
+              )}
+              {Object.keys(livePrices).length === 0 && cached && lastUpdate && (
                 <span className="text-yellow-600 ml-2">
                   · Cache {lastUpdate.toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit' })}
                 </span>
@@ -475,11 +529,7 @@ export default function Screener() {
               {t('screener.saveScreener')}
             </button>
 
-            <button onClick={handleRefresh} disabled={loading}
-              className="bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-300 text-sm px-3 py-2 rounded-lg transition disabled:opacity-50 flex items-center gap-1.5">
-              {loading ? <div className="w-3.5 h-3.5 border border-gray-400 border-t-transparent rounded-full animate-spin" /> : '↺'}
-              Actualizeaza
-            </button>
+
           </div>
         </div>
 
