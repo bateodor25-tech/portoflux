@@ -21,13 +21,14 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-from routers import auth_router, portfolio_router, watchlist_router, stocks_router, analysis_router
+from routers import auth_router, portfolio_router, watchlist_router, stocks_router, analysis_router, screener_router
 
 app.include_router(auth_router.router)
 app.include_router(portfolio_router.router)
 app.include_router(watchlist_router.router)
 app.include_router(stocks_router.router)
 app.include_router(analysis_router.router)
+app.include_router(screener_router.router)
 
 @app.get("/")
 def root():

@@ -1,6 +1,5 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext.jsx';
-import { LanguageProvider } from './context/LanguageContext.jsx';
 
 import Login from './pages/Login.jsx';
 import Register from './pages/Register.jsx';
@@ -9,7 +8,7 @@ import Watchlist from './pages/Watchlist.jsx';
 import Stock from './pages/Stock.jsx';
 import Analysis from './pages/Analysis.jsx';
 import Transactions from './pages/Transactions.jsx';
-import Profile from './pages/Profile.jsx';
+import Screener from './pages/Screener.jsx';
 
 const ProtectedRoute = ({ children }) => {
   const { user, loading } = useAuth();
@@ -34,7 +33,7 @@ function AppRoutes() {
       <Route path="/stock/:ticker" element={<ProtectedRoute><Stock /></ProtectedRoute>} />
       <Route path="/analysis" element={<ProtectedRoute><Analysis /></ProtectedRoute>} />
       <Route path="/transactions" element={<ProtectedRoute><Transactions /></ProtectedRoute>} />
-      <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
+      <Route path="/screener" element={<ProtectedRoute><Screener /></ProtectedRoute>} />
     </Routes>
   );
 }
@@ -43,11 +42,9 @@ function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
-        <LanguageProvider>
-          <div className="min-h-screen bg-gray-950 text-white">
-            <AppRoutes />
-          </div>
-        </LanguageProvider>
+        <div className="min-h-screen bg-gray-950 text-white">
+          <AppRoutes />
+        </div>
       </AuthProvider>
     </BrowserRouter>
   );

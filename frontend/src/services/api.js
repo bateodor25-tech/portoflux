@@ -52,6 +52,11 @@ export const portfolioService = {
     api.delete(`/portfolio/${portfolioId}/transactions/${transactionId}`),
 };
 
+export const screenerService = {
+  getStocks: (refresh = false) => api.get(`/screener/stocks${refresh ? '?refresh=true' : ''}`),
+  getSectors: () => api.get('/screener/sectors'),
+};
+
 export const analysisService = {
   getStatistics:  (portfolioId) => api.get(`/analysis/${portfolioId}/statistics`),
   getMonteCarlo:  (portfolioId, simulations = 500, days = 252) => api.get(`/analysis/${portfolioId}/monte-carlo?simulations=${simulations}&days=${days}`),
