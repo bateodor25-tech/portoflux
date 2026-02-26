@@ -101,42 +101,15 @@ def _setup_simfin():
     os.makedirs("/tmp/simfin_data", exist_ok=True)
 
 def _load_simfin_data() -> tuple:
-    """
-    Incarca bulk data din SimFin (3 CSV-uri de pe S3):
-    - companies:          ticker, name, sector, industry
-    - derived_sp:         P/E, P/B, P/S, EV/EBITDA, MCAP, beta (din pretul curent)
-    - derived_annual:     ROE, ROA, margins, debt/equity, current ratio (anual)
-    - shareprices:        Close, 52W High, 52W Low
-
-    Primul download: ~30-60s | Urmatoarele: ~3s din cache /tmp
-    """
+    """Bulk download: companies + shareprices (ambele disponibile pe Start plan)."""
     _setup_simfin()
     print("[SCREENER] Downloading SimFin bulk data...", flush=True)
-
-    RD = 1  # refresh_days
-
+    RD = 1
     companies = sf.load_companies(market='us', refresh_days=RD)
     print(f"[SCREENER] Companies: {len(companies)}", flush=True)
-
-    # derived-shareprices/latest: P/E, P/B, P/S, EV/EBITDA, Market-Cap, beta
-    # Disponibil pe toate planurile — calculat din pretul curent
-    derived_sp = sf.load_derived_shareprices(market='us', refresh_days=RD)
-    print(f"[SCREENER] Derived-shareprices rows: {len(derived_sp)}", flush=True)
-
-    # derived/annual: ROE, ROA, margins, interest coverage, current ratio etc.
-    # Folosim annual (nu ttm) — disponibil pe Start plan
-    try:
-        derived_ann = sf.load_derived(variant='annual', market='us', refresh_days=RD)
-        print(f"[SCREENER] Derived annual rows: {len(derived_ann)}", flush=True)
-    except Exception as e:
-        print(f"[SCREENER] Derived annual failed ({e}), skipping", flush=True)
-        derived_ann = None
-
-    # shareprices/latest: Close price + 52W High/Low
     prices = sf.load_shareprices(variant='latest', market='us', refresh_days=RD)
-    print(f"[SCREENER] Prices rows: {len(prices)}", flush=True)
-
-    return companies, derived_sp, derived_ann, prices
+    print(f"[SCREENER] Prices: {len(prices)} rows", flush=True)
+    return companies, prices
 
 def _build_screener_rows(companies, prices, fundamentals: dict) -> list:
     """Combina bulk prices + v3 fundamentals in rows pentru DB."""
