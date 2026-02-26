@@ -446,6 +446,55 @@ async def trigger_refresh(
     }
 
 
+
+
+@router.get("/debug/simfin")
+async def debug_simfin():
+    """Testeaza ce endpoints SimFin sunt disponibile pe planul curent."""
+    import httpx as _httpx
+    KEY = os.getenv("SIMFIN_API_KEY", "")
+    BASE = "https://prod.simfin.com/api/v3"
+    BULK = "https://prod.simfin.com/api/bulk-download/s3"
+    headers = {"Authorization": f"api-key {KEY}"}
+    results = {}
+
+    async with _httpx.AsyncClient(timeout=15) as client:
+        # Test v3 API endpoints cu parametri diferiti
+        tests = [
+            ("v3_prices", f"{BASE}/companies/prices/compact",
+             {"ticker": "AAPL", "start": "2025-01-01"}),
+            ("v3_stmt_FY", f"{BASE}/companies/statements/compact",
+             {"ticker": "AAPL", "statements": "derived", "period": "FY"}),
+            ("v3_stmt_TTM", f"{BASE}/companies/statements/compact",
+             {"ticker": "AAPL", "statements": "derived", "period": "TTM"}),
+            ("v3_stmt_Q4", f"{BASE}/companies/statements/compact",
+             {"ticker": "AAPL", "statements": "derived", "period": "Q4"}),
+            ("bulk_companies", BULK, {"dataset": "companies", "market": "us"}),
+            ("bulk_derived_annual", BULK, {"dataset": "derived", "variant": "annual", "market": "us"}),
+            ("bulk_derived_sp", BULK, {"dataset": "derived-shareprices", "variant": "latest", "market": "us"}),
+            ("bulk_shareprices", BULK, {"dataset": "shareprices", "variant": "latest", "market": "us"}),
+        ]
+        for name, url, params in tests:
+            try:
+                r = await client.get(url, params=params, headers=headers)
+                body = r.text[:120]
+                # Daca e 200 si e JSON, arata primele coloane
+                if r.status_code == 200:
+                    try:
+                        data = r.json()
+                        if isinstance(data, list) and data:
+                            item = data[0]
+                            cols = item.get("columns", list(item.keys())[:5]) if isinstance(item, dict) else []
+                            body = f"OK rows={len(data)} cols={cols[:8]}"
+                        else:
+                            body = f"OK size={len(r.content)//1024}KB"
+                    except: body = f"OK size={len(r.content)//1024}KB"
+                results[name] = {"status": r.status_code, "info": body}
+            except Exception as e:
+                results[name] = {"status": "error", "info": str(e)[:80]}
+
+    return results
+
 @router.get("/refresh/ping")
 def refresh_ping():
     """Status public fara autentificare — pentru debugging."""
