@@ -1,5 +1,6 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext.jsx';
+import { LanguageProvider } from './context/LanguageContext.jsx';
 
 import Login from './pages/Login.jsx';
 import Register from './pages/Register.jsx';
@@ -42,9 +43,11 @@ function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
-        <div className="min-h-screen bg-gray-950 text-white">
-          <AppRoutes />
-        </div>
+        <LanguageProvider>
+          <div className="min-h-screen bg-gray-950 text-white">
+            <AppRoutes />
+          </div>
+        </LanguageProvider>
       </AuthProvider>
     </BrowserRouter>
   );
