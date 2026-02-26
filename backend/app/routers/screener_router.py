@@ -100,65 +100,75 @@ def _setup_simfin():
     sf.set_data_dir("/tmp/simfin_data")
     os.makedirs("/tmp/simfin_data", exist_ok=True)
 
-def _load_simfin_data() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+def _load_simfin_data() -> tuple:
     """
-    Incarca bulk data din SimFin:
-    - companies: ticker, name, sector
-    - derived TTM: P/E, P/B, ROE, margins etc.
-    - shareprices latest: pretul curent
-    
-    Primul download: ~30-60s (bulk CSV de la S3)
-    Urmatoarele: instant din cache local (30 zile)
+    Incarca bulk data din SimFin (3 CSV-uri de pe S3):
+    - companies:          ticker, name, sector, industry
+    - derived_sp:         P/E, P/B, P/S, EV/EBITDA, MCAP, beta (din pretul curent)
+    - derived_annual:     ROE, ROA, margins, debt/equity, current ratio (anual)
+    - shareprices:        Close, 52W High, 52W Low
+
+    Primul download: ~30-60s | Urmatoarele: ~3s din cache /tmp
     """
     _setup_simfin()
-    
-    print("[SCREENER] Downloading SimFin bulk data (may take 30-60s on first run)...", flush=True)
-    
-    # Companies list cu sector info
-    companies = sf.load_companies(market='us', refresh_days=1)
-    print(f"[SCREENER] Companies: {len(companies)}", flush=True)
-    
-    # Derived ratios TTM (P/E, P/B, ROE, margins etc.)
-    # refresh_days=1 = re-descarca daca fisierul e mai vechi de 1 zi
-    derived = sf.load_derived(variant='ttm', market='us', refresh_days=1)
-    print(f"[SCREENER] Derived TTM rows: {len(derived)}", flush=True)
-    
-    # Share prices - ultima zi disponibila
-    prices = sf.load_shareprices(variant='latest', market='us', refresh_days=1)
-    print(f"[SCREENER] Prices rows: {len(prices)}", flush=True)
-    
-    return companies, derived, prices
+    print("[SCREENER] Downloading SimFin bulk data...", flush=True)
 
-def _build_screener_rows(companies: pd.DataFrame, derived: pd.DataFrame, prices: pd.DataFrame) -> list[dict]:
+    RD = 1  # refresh_days
+
+    companies = sf.load_companies(market='us', refresh_days=RD)
+    print(f"[SCREENER] Companies: {len(companies)}", flush=True)
+
+    # derived-shareprices/latest: P/E, P/B, P/S, EV/EBITDA, Market-Cap, beta
+    # Disponibil pe toate planurile — calculat din pretul curent
+    derived_sp = sf.load_derived_shareprices(market='us', refresh_days=RD)
+    print(f"[SCREENER] Derived-shareprices rows: {len(derived_sp)}", flush=True)
+
+    # derived/annual: ROE, ROA, margins, interest coverage, current ratio etc.
+    # Folosim annual (nu ttm) — disponibil pe Start plan
+    try:
+        derived_ann = sf.load_derived(variant='annual', market='us', refresh_days=RD)
+        print(f"[SCREENER] Derived annual rows: {len(derived_ann)}", flush=True)
+    except Exception as e:
+        print(f"[SCREENER] Derived annual failed ({e}), skipping", flush=True)
+        derived_ann = None
+
+    # shareprices/latest: Close price + 52W High/Low
+    prices = sf.load_shareprices(variant='latest', market='us', refresh_days=RD)
+    print(f"[SCREENER] Prices rows: {len(prices)}", flush=True)
+
+    return companies, derived_sp, derived_ann, prices
+
+def _build_screener_rows(companies: pd.DataFrame, derived_sp: pd.DataFrame, derived_ann, prices: pd.DataFrame) -> list[dict]:
     """Combina datele in rows pentru screener_data table."""
     
     rows = []
-    
-    # Get latest derived per ticker (unii au mai multe randuri TTM)
-    if isinstance(derived.index, pd.MultiIndex):
-        # Index e (Ticker, Report Date) - ia cel mai recent per ticker
-        derived_latest = derived.groupby(level='Ticker').last()
-    else:
-        derived_latest = derived
-    
-    # Get latest price per ticker
-    if isinstance(prices.index, pd.MultiIndex):
-        prices_latest = prices.groupby(level='Ticker').last()
-    else:
-        prices_latest = prices
-    
-    # Company info
-    for ticker in derived_latest.index:
+
+    # derived-shareprices/latest are deja doar ultimul rand per ticker
+    # Index poate fi (Ticker, Date) sau doar Ticker
+    def get_latest(df):
+        if df is None: return None
+        if isinstance(df.index, pd.MultiIndex):
+            return df.groupby(level=0).last()
+        return df
+
+    sp_latest  = get_latest(derived_sp)   # P/E, P/B, P/S, MCAP, beta
+    ann_latest = get_latest(derived_ann)  # ROE, ROA, margins (poate fi None)
+    px_latest  = get_latest(prices)       # Close, 52W High, 52W Low
+
+    # Toate tickerii cu date de pret
+    all_tickers = set(sp_latest.index) if sp_latest is not None else set()
+    all_tickers |= set(px_latest.index) if px_latest is not None else set()
+
+    for ticker in all_tickers:
         try:
-            row_d = derived_latest.loc[ticker]
-            
-            # Pret
-            price = None
-            if ticker in prices_latest.index:
-                p = prices_latest.loc[ticker]
-                close_col = next((c for c in ['Close', 'Last Close', 'Adj. Close'] if c in p.index), None)
-                if close_col:
-                    price = safe(p[close_col])
+            # Row din derived-shareprices
+            row_sp  = sp_latest.loc[ticker]  if (sp_latest  is not None and ticker in sp_latest.index)  else pd.Series(dtype=float)
+            # Row din derived-annual
+            row_ann = ann_latest.loc[ticker] if (ann_latest is not None and ticker in ann_latest.index) else pd.Series(dtype=float)
+            # Row din shareprices
+            row_px  = px_latest.loc[ticker]  if (px_latest  is not None and ticker in px_latest.index)  else pd.Series(dtype=float)
+
+            row_d = row_sp  # alias pentru cod de mai jos (g() cauta in sp + ann)
             
             # Company info
             name = ticker
@@ -170,41 +180,51 @@ def _build_screener_rows(companies: pd.DataFrame, derived: pd.DataFrame, prices:
                 # Normalizeaza sector
                 sector = SECTOR_NORMALIZE.get(sector, sector)
             
-            def g(col_options):
-                """Get first available column value."""
-                for col in col_options:
-                    if col in row_d.index:
-                        v = safe(row_d[col])
-                        if v is not None:
-                            return v
+            def g(col_options, prefer_annual=False):
+                """Get first available column value, din derived_sp sau derived_ann."""
+                sources = [row_ann, row_sp] if prefer_annual else [row_sp, row_ann]
+                for src in sources:
+                    if src is None or len(src) == 0: continue
+                    for col in col_options:
+                        if col in src.index:
+                            v = safe(src[col])
+                            if v is not None:
+                                return v
                 return None
             
-            # SimFin derived TTM column names
-            pe        = g(['P/E', 'Price to Earnings Ratio (ttm)'])
-            pb        = g(['P/B', 'Price to Book Value'])
-            ps        = g(['P/S', 'Price to Sales Ratio'])
+            # Coloane exacte din SimFin names_extra.py
+            # derived-shareprices: P/E, P/B, P/S, EV/EBITDA, Market-Cap, beta
+            pe        = g(['P/E', 'Price to Earnings Ratio (quarterly)', 'Price to Earnings Ratio (ttm)'])
+            pb        = g(['Price to Book Value', 'P/B'])
+            ps        = g(['P/Sales', 'Price to Sales Ratio (quarterly)', 'Price to Sales Ratio (ttm)'])
             ev_ebitda = g(['EV/EBITDA'])
-            eps       = g(['EPS', 'Earnings Per Share (Diluted)'])
+            eps       = g(['Earnings Per Share, Basic', 'Earnings Per Share, Diluted', 'EPS'])
+            market_cap= g(['Market-Cap', 'Market Capitalization'])
             
-            rev_growth = pct(g(['Revenue Growth (YoY)', 'Revenue Growth']))
-            eps_g1     = pct(g(['EPS Growth (YoY)', 'EPS Diluted Growth']))
-            eps_g5     = pct(g(['EPS Growth (5Y)', 'EPS Diluted Growth (5Y)']))
-            roe        = pct(g(['Return on Equity', 'Return on Equity (ttm)']))
-            roa        = pct(g(['Return on Assets', 'Return on Assets (ttm)']))
-            roic       = pct(g(['Return on Inv. Capital', 'ROIC']))
-            gross_m    = pct(g(['Gross Profit Margin', 'Gross Margin']))
-            net_m      = pct(g(['Net Profit Margin', 'Profit Margin']))
-            ebitda_m   = pct(g(['EBITDA Margin']))
-            div_yield  = g(['Dividend Yield', 'Dividend Yield %'])
+            # derived-annual: ROE, ROA, margins, ratios
+            roe       = pct(g(['Return on Equity'], prefer_annual=True))
+            roa       = pct(g(['Return on Assets'], prefer_annual=True))
+            roic      = pct(g(['Return on Inv. Capital', 'ROIC'], prefer_annual=True))
+            gross_m   = pct(g(['Gross Profit Margin'], prefer_annual=True))
+            net_m     = pct(g(['Net Profit Margin'], prefer_annual=True))
+            ebitda_m  = pct(g(['EBITDA Margin', 'Operating Margin'], prefer_annual=True))
+            div_yield = g(['Dividend Yield'])
             if div_yield and abs(div_yield) <= 1:
                 div_yield = round(div_yield * 100, 3)
-            debt_eq    = g(['Debt to Equity', 'D/E Ratio'])
-            cur_ratio  = g(['Current Ratio'])
-            int_cover  = g(['Interest Coverage'])
-            market_cap = g(['Market Capitalisation', 'Market Cap'])
-            beta       = g(['Beta (5Y Monthly)'])
-            w52h       = g(['52 Week High'])
-            w52l       = g(['52 Week Low'])
+            debt_eq   = g(['Liabilities to Equity Ratio', 'Debt Ratio'], prefer_annual=True)
+            cur_ratio = g(['Current Ratio'], prefer_annual=True)
+            int_cover = g(['Interest Coverage'], prefer_annual=True)
+            beta      = g(['Beta', 'beta'])
+            
+            # Growth din derived-annual
+            rev_growth = pct(g(['Sales Growth YOY', 'Sales Growth', 'Earnings Growth YOY'], prefer_annual=True))
+            eps_g1     = pct(g(['Earnings Growth YOY', 'Earnings Growth'], prefer_annual=True))
+            eps_g5     = None  # nu exista in SimFin bulk
+
+            # Pret si 52W din shareprices
+            price = safe(row_px.get('Close') or row_px.get('Adj. Close') or row_px.get('Last Close')) if len(row_px) > 0 else None
+            w52h  = safe(row_px.get('52 Week High'))  if len(row_px) > 0 else None
+            w52l  = safe(row_px.get('52 Week Low'))   if len(row_px) > 0 else None
             
             # PEG
             peg = None
@@ -286,16 +306,16 @@ async def do_refresh():
         loop = asyncio.get_event_loop()
         
         print("[SCREENER] Step 1: SimFin bulk download...", flush=True)
-        companies, derived, prices = await loop.run_in_executor(
+        companies, derived_sp, derived_ann, prices = await loop.run_in_executor(
             None, _load_simfin_data
         )
         print(f"[SCREENER] Bulk download complete | {elapsed()}", flush=True)
-        
+
         # Build rows
         print("[SCREENER] Step 2: Building screener rows...", flush=True)
-        rows = await loop.run_in_executor(
-            None, _build_screener_rows, companies, derived, prices
-        )
+        from functools import partial as _partial
+        build_fn = _partial(_build_screener_rows, companies, derived_sp, derived_ann, prices)
+        rows = await loop.run_in_executor(None, build_fn)
         print(f"[SCREENER] Built {len(rows)} rows | {elapsed()}", flush=True)
         
         # Upsert in DB
