@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, BackgroundTasks, H
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from sqlalchemy import text
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 import httpx
 import asyncio
 import os
@@ -277,24 +278,42 @@ def build_row(ticker: str, name: str, ratios: dict, price: Optional[float]) -> O
 
 # ─── UPSERT INTO DB ──────────────────────────────────────────
 def upsert_screener_rows(db: Session, rows: List[dict]):
-    """Upsert rows in screener_data table."""
+    """
+    Bulk upsert folosind INSERT ... ON CONFLICT DO UPDATE (PostgreSQL).
+    Mult mai rapid decat SELECT + UPDATE per row.
+    """
+    if not rows:
+        return
+
     now = datetime.now(timezone.utc)
+
+    # Coloanele disponibile pe model (exclude id, updated_at)
+    model_cols = {
+        c.key for c in models.ScreenerData.__table__.columns
+        if c.key not in ("id",)
+    }
+
+    stmt = pg_insert(models.ScreenerData.__table__)
+
+    values = []
     for row in rows:
-        existing = db.query(models.ScreenerData).filter(
-            models.ScreenerData.ticker == row["ticker"]
-        ).first()
+        val = {k: v for k, v in row.items() if k in model_cols}
+        val["updated_at"] = now
+        values.append(val)
 
-        if existing:
-            for k, v in row.items():
-                if k != "ticker" and hasattr(existing, k):
-                    setattr(existing, k, v)
-            existing.updated_at = now
-        else:
-            obj = models.ScreenerData(updated_at=now, **{
-                k: v for k, v in row.items() if hasattr(models.ScreenerData, k)
-            })
-            db.add(obj)
+    # ON CONFLICT (ticker) DO UPDATE SET toate coloanele
+    update_cols = {
+        col: stmt.excluded[col]
+        for col in model_cols
+        if col != "ticker"
+    }
 
+    stmt = stmt.on_conflict_do_update(
+        index_elements=["ticker"],
+        set_=update_cols
+    )
+
+    db.execute(stmt, values)
     db.commit()
 
 # ─── BACKGROUND REFRESH ──────────────────────────────────────
@@ -305,7 +324,7 @@ async def do_refresh():
     logger.info("Screener refresh started")
 
     try:
-        # 1. Get all US companies from SimFin
+        # 1. Get all US companies from SimFin (1 call)
         companies = await sf_get_all_companies()
         if not companies:
             logger.error("No companies returned from SimFin")
@@ -315,33 +334,45 @@ async def do_refresh():
         tickers_map = {c["ticker"]: c["name"] for c in companies}
         tickers = list(tickers_map.keys())
 
-        # 2. Fetch ratios in batches of 50
-        all_ratios = {}
-        BATCH = 50
-        async with httpx.AsyncClient() as client:
-            for i in range(0, len(tickers), BATCH):
-                batch = tickers[i:i+BATCH]
-                batch_ratios = await sf_get_ratios_batch(client, batch)
-                all_ratios.update(batch_ratios)
-                if i % 500 == 0:
-                    logger.info(f"Ratios: {i}/{len(tickers)} processed")
-                await asyncio.sleep(0.1)  # small pause between batches
+        # 2. Fetch ratios AND prices in parallel — batch size 200, semaphore 8
+        BATCH = 200
+        CONCURRENCY = 8
+        sem = asyncio.Semaphore(CONCURRENCY)
+        all_ratios: dict = {}
+        all_prices: dict = {}
 
-        logger.info(f"Got ratios for {len(all_ratios)} tickers")
+        async def fetch_ratios_batch(client, batch):
+            async with sem:
+                return await sf_get_ratios_batch(client, batch)
 
-        # 3. Fetch prices from SimFin first (bulk), then Finnhub for missing
-        all_prices = {}
-        async with httpx.AsyncClient() as client:
-            for i in range(0, len(tickers), BATCH):
-                batch = tickers[i:i+BATCH]
-                batch_prices = await sf_get_prices_batch(client, batch)
-                all_prices.update(batch_prices)
-                await asyncio.sleep(0.05)
+        async def fetch_prices_batch(client, batch):
+            async with sem:
+                return await sf_get_prices_batch(client, batch)
 
-        logger.info(f"Got SimFin prices for {len(all_prices)} tickers")
+        batches = [tickers[i:i+BATCH] for i in range(0, len(tickers), BATCH)]
+        logger.info(f"Fetching {len(batches)} batches x {BATCH} tickers in parallel")
 
-        # 4. Build rows and upsert to DB in chunks (doar companiile cu pret din SimFin)
-        logger.info(f"SimFin prices available for {len(all_prices)} tickers — skip Finnhub fallback")
+        async with httpx.AsyncClient(timeout=60) as client:
+            # Ratios + prices concurrently in the same client session
+            ratio_tasks = [fetch_ratios_batch(client, b) for b in batches]
+            price_tasks = [fetch_prices_batch(client, b) for b in batches]
+
+            ratio_results, price_results = await asyncio.gather(
+                asyncio.gather(*ratio_tasks, return_exceptions=True),
+                asyncio.gather(*price_tasks, return_exceptions=True),
+            )
+
+        for res in ratio_results:
+            if isinstance(res, dict):
+                all_ratios.update(res)
+
+        for res in price_results:
+            if isinstance(res, dict):
+                all_prices.update(res)
+
+        logger.info(f"Ratios: {len(all_ratios)}, Prices: {len(all_prices)} | elapsed: {time.time()-_refresh_started_at:.0f}s")
+
+        # 3. Build rows and bulk upsert
         db = SessionLocal()
         try:
             rows_batch = []
@@ -352,17 +383,16 @@ async def do_refresh():
                 row   = build_row(ticker, name, ratios, price)
                 if row:
                     rows_batch.append(row)
-                    if len(rows_batch) >= 200:
+                    if len(rows_batch) >= 500:
                         upsert_screener_rows(db, rows_batch)
                         total_saved += len(rows_batch)
-                        logger.info(f"Saved {total_saved} rows to DB")
                         rows_batch = []
 
             if rows_batch:
                 upsert_screener_rows(db, rows_batch)
                 total_saved += len(rows_batch)
 
-            logger.info(f"Refresh complete: {total_saved} companies saved to DB")
+            logger.info(f"Refresh complete: {total_saved} companies in {time.time()-_refresh_started_at:.0f}s")
         finally:
             db.close()
 
