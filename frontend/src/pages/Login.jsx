@@ -18,7 +18,7 @@ export default function Login() {
       await login(email, password);
       navigate('/dashboard');
     } catch (err) {
-      setError(err.response?.data?.detail || 'Email sau parola incorecta');
+      setError(err.response?.data?.detail || 'Email sau parola incorecte');
     } finally {
       setLoading(false);
     }
@@ -27,13 +27,17 @@ export default function Login() {
   return (
     <div className="min-h-screen bg-gray-950 flex items-center justify-center px-4">
       <div className="w-full max-w-md">
-        {/* Logo */}
+
+        {/* ── Logo + Nume ── */}
         <div className="text-center mb-8">
-          <h1 className="text-3xl font-bold text-white">📈 FinancePortfolio</h1>
-          <p className="text-gray-400 mt-2">Gestioneaza-ti investitiile inteligent</p>
+          <div className="flex items-center justify-center gap-3 mb-3">
+            <img src="/LOGO.png" alt="PortoFlux" className="w-10 h-10 object-contain" />
+            <span className="text-3xl font-bold text-white tracking-tight">PortoFlux</span>
+          </div>
+          <p className="text-gray-400 text-sm">Bine ai revenit</p>
         </div>
 
-        {/* Card */}
+        {/* ── Card ── */}
         <div className="bg-gray-900 rounded-2xl p-8 border border-gray-800">
           <h2 className="text-xl font-semibold text-white mb-6">Autentificare</h2>
 
@@ -53,6 +57,7 @@ export default function Login() {
                 className="w-full bg-gray-800 border border-gray-700 rounded-lg px-4 py-3 text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 transition"
                 placeholder="email@exemplu.com"
                 required
+                autoFocus
               />
             </div>
 
@@ -73,14 +78,14 @@ export default function Login() {
               disabled={loading}
               className="w-full bg-blue-600 hover:bg-blue-700 disabled:bg-blue-800 disabled:cursor-not-allowed text-white font-semibold py-3 rounded-lg transition mt-2"
             >
-              {loading ? 'Se autentifica...' : 'Autentificare'}
+              {loading ? 'Se autentifica...' : 'Autentifica-te'}
             </button>
           </form>
 
           <p className="text-center text-gray-500 text-sm mt-6">
             Nu ai cont?{' '}
             <Link to="/register" className="text-blue-400 hover:text-blue-300 transition">
-              Inregistreaza-te
+              Inregistreaza-te gratuit
             </Link>
           </p>
         </div>

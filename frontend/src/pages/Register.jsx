@@ -29,7 +29,6 @@ export default function Register() {
     setLoading(true);
     try {
       await register(email, username, password);
-      // Autologin dupa register
       await login(email, password);
       navigate('/dashboard');
     } catch (err) {
@@ -42,13 +41,17 @@ export default function Register() {
   return (
     <div className="min-h-screen bg-gray-950 flex items-center justify-center px-4">
       <div className="w-full max-w-md">
-        {/* Logo */}
+
+        {/* ── Logo + Nume ── */}
         <div className="text-center mb-8">
-          <h1 className="text-3xl font-bold text-white">📈 FinancePortfolio</h1>
-          <p className="text-gray-400 mt-2">Creeaza-ti contul gratuit</p>
+          <div className="flex items-center justify-center gap-3 mb-3">
+            <img src="/LOGO.png" alt="PortoFlux" className="w-10 h-10 object-contain" />
+            <span className="text-3xl font-bold text-white tracking-tight">PortoFlux</span>
+          </div>
+          <p className="text-gray-400 text-sm">Creeaza-ti contul gratuit</p>
         </div>
 
-        {/* Card */}
+        {/* ── Card ── */}
         <div className="bg-gray-900 rounded-2xl p-8 border border-gray-800">
           <h2 className="text-xl font-semibold text-white mb-6">Inregistrare</h2>
 
