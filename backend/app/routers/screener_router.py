@@ -36,7 +36,7 @@ logger = logging.getLogger(__name__)
 FINNHUB_KEY  = os.getenv("FINNHUB_API_KEY", "")
 SIMFIN_KEY   = os.getenv("SIMFIN_API_KEY", "")
 FINNHUB_BASE = "https://finnhub.io/api/v1"
-SIMFIN_BASE  = "https://backend.simfin.com/api/v3"
+SIMFIN_BASE  = "https://prod.simfin.com/api/v3"
 
 # Refresh ruleaza in background — flag pentru a evita rulari simultane
 _refresh_running = False
@@ -214,10 +214,13 @@ SECTOR_NORMALIZE = {
 }
 
 async def sf_get_ratios_batch(client: httpx.AsyncClient, tickers: List[str]) -> dict:
-    """Fetch ratios pentru un batch de tickers. Returneaza {ticker: ratios_dict}."""
+    """Fetch derived ratios + statements TTM pentru un batch. Returneaza {ticker: metrics_dict}."""
     ticker_str = ",".join(tickers)
-    data = await sf_get(client, "/companies/ratios/compact", {
+
+    # /companies/statements cu statements=derived returneaza P/E, P/B, ROE etc.
+    data = await sf_get(client, "/companies/statements", {
         "ticker": ticker_str,
+        "statements": "derived",
         "period": "ttm",
     })
 
@@ -226,21 +229,25 @@ async def sf_get_ratios_batch(client: httpx.AsyncClient, tickers: List[str]) -> 
         for item in data:
             if not isinstance(item, dict): continue
             t = item.get("ticker") or item.get("Ticker")
-            cols = item.get("columns", [])
-            rows = item.get("data", [])
-            if t and cols and rows:
-                # Ia cel mai recent rand
-                latest = dict(zip(cols, rows[-1]))
-                result[t] = latest
+            stmts = item.get("statements", [])
+            if not t or not stmts:
+                continue
+            # Ia cel mai recent statement
+            latest_stmt = stmts[-1] if stmts else {}
+            cols = latest_stmt.get("columns", [])
+            rows = latest_stmt.get("data", [])
+            if cols and rows:
+                result[t] = dict(zip(cols, rows[-1]))
     return result
 
 # ─── SIMFIN: GET PRICES BATCH ────────────────────────────────
 async def sf_get_prices_batch(client: httpx.AsyncClient, tickers: List[str]) -> dict:
-    """Fetch share prices din SimFin (mai putine Finnhub calls)."""
+    """Fetch share prices din SimFin."""
     ticker_str = ",".join(tickers)
-    data = await sf_get(client, "/companies/shares/compact", {
+    data = await sf_get(client, "/companies/shareprices", {
         "ticker": ticker_str,
-        "ratios": "false",
+        "start": "2025-01-01",   # limiteaza la date recente - mai rapid
+        "columns": "Date,Close",
     })
     result = {}
     if isinstance(data, list):
@@ -250,7 +257,7 @@ async def sf_get_prices_batch(client: httpx.AsyncClient, tickers: List[str]) -> 
             rows = item.get("data", [])
             if t and cols and rows:
                 d = dict(zip(cols, rows[-1]))
-                price = safe(d.get("Close") or d.get("close") or d.get("Price"))
+                price = safe(d.get("Close") or d.get("close") or d.get("Last"))
                 if price and price > 0:
                     result[t] = price
     return result
@@ -270,32 +277,32 @@ def build_row(ticker: str, name: str, ratios: dict, price: Optional[float]) -> O
             if v is not None: return v
         return None
 
-    # Mapare chei SimFin
-    pe         = r("P/E", "PE Ratio", "Price to Earnings Ratio")
-    pb         = r("P/B", "PB Ratio", "Price to Book Ratio")
-    ps         = r("P/S", "PS Ratio", "Price to Sales Ratio")
-    ev_ebitda  = r("EV/EBITDA")
-    eps        = r("EPS", "Earnings Per Share")
-    rev_growth = pct(r("Revenue Growth (YoY)", "Revenue Growth"))
-    eps_g1     = pct(r("EPS Growth (YoY)", "EPS Growth"))
-    eps_g5     = pct(r("EPS Growth (5Y)"))
-    roe        = pct(r("Return on Equity", "ROE"))
-    roa        = pct(r("Return on Assets", "ROA"))
-    roic       = pct(r("Return on Invested Capital", "ROIC"))
-    gross_m    = pct(r("Gross Margin", "Gross Profit Margin"))
-    net_m      = pct(r("Net Profit Margin", "Net Margin"))
-    ebitda_m   = pct(r("EBITDA Margin"))
-    div_yield  = r("Dividend Yield", "Dividend Yield (%)") or r("Dividend Yield Indicated Annual")
-    # Daca div_yield e fractie (0.02 = 2%)
+    # Mapare chei SimFin /companies/statements?statements=derived
+    # Ref: https://simfin.readme.io/reference/companies-statements
+    pe         = r("priceToEarningsRatioTTM", "P/E", "PE Ratio")
+    pb         = r("priceToBookRatioQuarterly", "P/B", "PB Ratio")
+    ps         = r("priceToSalesRatioTTM", "P/S", "PS Ratio")
+    ev_ebitda  = r("enterpriseValueToEBITDATTM", "EV/EBITDA")
+    eps        = r("earningsPerShareTTM", "EPS", "Earnings Per Share")
+    rev_growth = pct(r("revenueGrowthYoYTTM", "Revenue Growth (YoY)", "Revenue Growth"))
+    eps_g1     = pct(r("epsGrowthYoYTTM", "EPS Growth (YoY)", "EPS Growth"))
+    eps_g5     = pct(r("epsGrowthAvg5Years", "EPS Growth (5Y)"))
+    roe        = pct(r("returnOnEquityTTM", "Return on Equity", "ROE"))
+    roa        = pct(r("returnOnAssetsTTM", "Return on Assets", "ROA"))
+    roic       = pct(r("returnOnInvestedCapitalTTM", "Return on Invested Capital", "ROIC"))
+    gross_m    = pct(r("grossMarginTTM", "Gross Margin", "Gross Profit Margin"))
+    net_m      = pct(r("netProfitMarginTTM", "Net Profit Margin", "Net Margin"))
+    ebitda_m   = pct(r("ebitdaMarginTTM", "EBITDA Margin"))
+    div_yield  = r("dividendYieldIndicatedAnnual", "Dividend Yield", "Dividend Yield (%)")
     if div_yield and abs(div_yield) <= 1:
         div_yield = round(div_yield * 100, 3)
-    debt_eq    = r("Debt/Equity Ratio", "Debt to Equity Ratio")
-    cur_ratio  = r("Current Ratio")
-    int_cover  = r("Interest Coverage Ratio")
-    market_cap = r("Market Capitalization", "Market Cap")
-    beta       = r("Beta")
-    w52h       = r("52 Week High", "52W High")
-    w52l       = r("52 Week Low", "52W Low")
+    debt_eq    = r("debtToEquityRatioQuarterly", "Debt/Equity Ratio", "Debt to Equity Ratio")
+    cur_ratio  = r("currentRatioQuarterly", "Current Ratio")
+    int_cover  = r("interestCoverageRatioTTM", "Interest Coverage Ratio")
+    market_cap = r("marketCapitalization", "Market Capitalization", "Market Cap")
+    beta       = r("beta", "Beta")
+    w52h       = r("fiftyTwoWeekHigh", "52 Week High", "52W High")
+    w52l       = r("fiftyTwoWeekLow", "52 Week Low", "52W Low")
 
     # PEG
     peg = None
@@ -412,8 +419,8 @@ async def do_refresh():
 
         async with httpx.AsyncClient(timeout=90) as client:
             bulk_r, bulk_p = await asyncio.gather(
-                sf_get(client, "/companies/ratios/compact", {"market": "us"}),
-                sf_get(client, "/companies/shares/compact", {"market": "us"}),
+                sf_get(client, "/companies/statements", {"market": "us", "statements": "derived", "period": "ttm"}),
+                sf_get(client, "/companies/shareprices", {"market": "us", "start": "2025-01-01", "columns": "Date,Close"}),
                 return_exceptions=True
             )
 
