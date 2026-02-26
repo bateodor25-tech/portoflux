@@ -87,6 +87,48 @@ async def fh_get(client: httpx.AsyncClient, path: str, params: dict) -> dict:
 
 # ─── SIMFIN BULK DOWNLOAD ────────────────────────────────────
 import simfin as sf
+
+# S&P 500 tickers (503 companii) — actualizat Q1 2025
+SP500_TICKERS = [
+    "MMM","AOS","ABT","ABBV","ACN","ADBE","AMD","AES","AFL","A","APD","ABNB","AKAM",
+    "ALB","ARE","ALGN","ALLE","LNT","ALL","GOOGL","GOOG","MO","AMZN","AMCR","AEE",
+    "AAL","AEP","AXP","AIG","AMT","AWK","AMP","AME","AMGN","APH","ADI","ANSS","AON",
+    "APA","AAPL","AMAT","APTV","ACGL","ADM","ANET","AJG","AIZ","T","ATO","ADSK",
+    "ADP","AZO","AVB","AVY","AXON","BKR","BALL","BAC","BK","BBWI","BAX","BDX","BBY",
+    "BIO","BIIB","BLK","BX","BA","BSX","BMY","AVGO","BR","BRO","BLDR","BG","CDNS",
+    "CPT","CPB","COF","CAH","KMX","CCL","CARR","CAT","CBOE","CBRE","CDW","CE","COR",
+    "CNC","CF","CRL","SCHW","CHTR","CVX","CMG","CB","CHD","CI","CINF","CTAS","CSCO",
+    "C","CFG","CLX","CME","CMS","KO","CTSH","CL","CMCSA","CAG","COP","ED","STZ",
+    "CEG","COO","CPRT","GLW","CPAY","CTVA","COST","CTRA","CCI","CSX","CMI","CVS",
+    "DHR","DRI","DVA","DE","DELL","DAL","DVN","DXCM","FANG","DLR","DFS","DG","DLTR",
+    "D","DPZ","DOV","DOW","DHI","DTE","DUK","DD","EMN","ETN","EBAY","ECL","EIX","EW",
+    "EA","ELV","LLY","EMR","ENPH","ETR","EOG","EPAM","EQT","EFX","EQIX","EQR","ESS",
+    "EL","ETSY","EG","ES","EXC","EXPE","EXPD","EXR","XOM","FFIV","FDS","FICO","FAST",
+    "FRT","FDX","FIS","FITB","FSLR","FE","FI","FMC","F","FTNT","FTV","FOXA","FOX",
+    "BEN","FCX","GRMN","IT","GE","GEHC","GEV","GEN","GNRC","GD","GIS","GM","GPC",
+    "GILD","GS","HAL","HIG","HAS","HCA","HSIC","HSY","HES","HPE","HLT","HOLX","HD",
+    "HON","HRL","HST","HWM","HPQ","HUBB","HUM","HBAN","HII","IBM","IEX","IDXX","ITW",
+    "INCY","IR","PODD","INTC","ICE","IFF","IP","IPG","INTU","ISRG","IVZ","INVH","IQV",
+    "IRM","JKHY","J","JBL","K","KVUE","KDP","KEY","KEYS","KMB","KIM","KMI","KLAC",
+    "KHC","KR","LHX","LH","LRCX","LW","LVS","LDOS","LEN","LIN","LYV","LKQ","LMT",
+    "L","LOW","LULU","LYB","MTB","MRO","MPC","MKTX","MAR","MMC","MLM","MAS","MA",
+    "MTCH","MKC","MCD","MCK","MDT","MRK","META","MET","MTD","MGM","MCHP","MU","MSFT",
+    "MAA","MRNA","MHK","MOH","TAP","MDLZ","MPWR","MNST","MCO","MS","MOS","MSI","MSCI",
+    "NDAQ","NTAP","NFLX","NEM","NWSA","NWS","NEE","NKE","NI","NDSN","NSC","NTRS",
+    "NOC","NCLH","NRG","NUE","NVDA","NVR","NXPI","ORLY","OXY","ODFL","OMC","ON",
+    "OKE","ORCL","OTIS","PCAR","PKG","PLTR","PANW","PARA","PH","PAYX","PAYC","PYPL",
+    "PNR","PEP","PFE","PCG","PM","PSX","PNW","PNC","POOL","PPG","PPL","PFG","PG",
+    "PGR","PLD","PRU","PEG","PTC","PSA","PHM","PWR","QCOM","DGX","RL","RJF","RTX",
+    "O","REG","REGN","RF","RSG","RMD","ROK","ROL","ROP","ROST","RCL","SPGI","CRM",
+    "SBAC","SLB","STX","SRE","NOW","SHW","SPG","SWKS","SJM","SNA","SOLV","SO","LUV",
+    "SWK","SBUX","STT","STLD","STE","SYK","SYF","SNPS","SYY","TMUS","TROW","TTWO",
+    "TPR","TRGP","TGT","TEL","TDY","TFX","TER","TSLA","TMO","TJX","TSCO","TT","TDG",
+    "TRV","TRMB","TFC","TYL","TSN","USB","UBER","UDR","ULTA","UNP","UAL","UPS","URI",
+    "UNH","UHS","VLO","VTR","VRSN","VRSK","VZ","VTRS","VLTO","V","VST","VFC","VICI",
+    "VRTX","VIAV","VMC","WRB","GWW","WAB","WBA","WMT","DIS","WBD","WM","WAT","WEC",
+    "WELL","WST","WDC","WHR","WRK","WY","WYNN","XEL","XYL","YUM","ZBRA","ZBH","ZTS",
+]
+
 import pandas as pd
 import os
 
@@ -159,33 +201,36 @@ async def _fetch_fundamentals_batch(client: httpx.AsyncClient, tickers: list, se
     return result
 
 
-async def _fetch_all_fundamentals(tickers: list) -> dict:
-    """Fetch fundamentals pentru toti tickerii in batches paralele de 200."""
-    BATCH = 5   # Start plan limita — testeaza cu 5
-    sem   = asyncio.Semaphore(5)
-    batches = [tickers[i:i+BATCH] for i in range(0, len(tickers), BATCH)]
-    print(f"[SCREENER] Fetching fundamentals: {len(tickers)} tickers, {len(batches)} batches...", flush=True)
+async def _fetch_all_fundamentals(_unused: list) -> dict:
+    """
+    Fetch fundamentals DOAR pentru S&P 500 (~503 tickers) via v3 API.
+    - 1 ticker per request (Start plan limita)
+    - 10 concurrent (conservativ, evita quota burnout)
+    - ~503 requests / 10 = ~60s
+    """
+    tickers = SP500_TICKERS
+    sem     = asyncio.Semaphore(10)
+    print(f"[SCREENER] Fetching fundamentals for {len(tickers)} S&P 500 tickers...", flush=True)
 
     all_data: dict = {}
+    errors = 0
     async with httpx.AsyncClient(timeout=30) as client:
         results = await asyncio.gather(
-            *[_fetch_fundamentals_batch(client, b, sem) for b in batches],
-            return_exceptions=True
+            *[_fetch_fundamentals_batch(client, [t], sem) for t in tickers],
+            return_exceptions=True,
         )
     for i, res in enumerate(results):
         if isinstance(res, Exception):
-            print(f"[SCREENER] batch {i} exception: {res}", flush=True)
+            errors += 1
         elif isinstance(res, dict):
-            if i == 0:
-                print(f"[SCREENER] batch 0 returned {len(res)} tickers: {list(res.keys())[:3]}", flush=True)
             all_data.update(res)
 
-    print(f"[SCREENER] Fundamentals fetched for {len(all_data)} tickers", flush=True)
+    print(f"[SCREENER] Fundamentals: {len(all_data)}/{len(tickers)} ok, {errors} errors", flush=True)
     return all_data
 
 
 def _build_screener_rows(companies, prices, fundamentals: dict) -> list:
-    """Combina bulk prices + v3 fundamentals in rows pentru DB."""
+    """Construieste rows DOAR pentru S&P 500. Pret din bulk, fundamentale din v3 API."""
     rows = []
 
     def get_latest(df):
@@ -195,7 +240,8 @@ def _build_screener_rows(companies, prices, fundamentals: dict) -> list:
         return df
 
     px = get_latest(prices)
-    all_tickers = set(px.index) | set(fundamentals.keys())
+    # Doar S&P 500 — date de calitate garantata
+    all_tickers = set(SP500_TICKERS)
 
     for ticker in all_tickers:
         try:
@@ -326,8 +372,7 @@ async def do_refresh():
 
         # Step 2: v3 API fundamentals in batches paralele
         print("[SCREENER] Step 2: Fetching fundamentals via v3 API...", flush=True)
-        tickers = list(companies.index)
-        fundamentals = await _fetch_all_fundamentals(tickers)
+        fundamentals = await _fetch_all_fundamentals([])  # SP500_TICKERS folosit intern
         print(f"[SCREENER] Fundamentals complete | {elapsed()}", flush=True)
 
         # Step 3: Build rows
