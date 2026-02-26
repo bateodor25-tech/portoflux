@@ -487,12 +487,12 @@ export default function Screener() {
               {stocks.length > 0 ? `${stocks.length} ${t('screener.subtitle')}` : 'Se incarca...'}
               {Object.keys(livePrices).length > 0 && (
                 <span className="text-green-600 ml-2">
-                  · Preturi live ({Object.keys(livePrices).length} actualizate)
+                  · {t('screener.livePrices', { count: Object.keys(livePrices).length })}
                 </span>
               )}
               {Object.keys(livePrices).length === 0 && cached && lastUpdate && (
                 <span className="text-yellow-600 ml-2">
-                  · Cache {lastUpdate.toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit' })}
+                  · {t('screener.cacheTime')} {lastUpdate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                 </span>
               )}
             </p>

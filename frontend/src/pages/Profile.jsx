@@ -39,7 +39,7 @@ function ProfileSection({ user, onUpdate }) {
         </div>
       </div>
       {success && <div className="bg-green-500/10 border border-green-500/30 text-green-400 px-3 py-2 rounded-lg mb-4 text-sm">{success}</div>}
-      {error && <div className="bg-red-500/10 border border-red-500/30 text-red-400 px-3 py-2 rounded-lg mb-4 text-sm">{error}</div>}
+      {error   && <div className="bg-red-500/10 border border-red-500/30 text-red-400 px-3 py-2 rounded-lg mb-4 text-sm">{error}</div>}
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
           <label className="block text-sm text-gray-400 mb-1">{t('profile.fullName')}</label>
@@ -60,8 +60,9 @@ function ProfileSection({ user, onUpdate }) {
         </div>
         <div>
           <label className="block text-sm text-gray-400 mb-1">{t('profile.createdAt')}</label>
-          <input type="text" value={new Date(user.created_at).toLocaleDateString('ro-RO', { day: '2-digit', month: 'long', year: 'numeric' })} disabled
-            className="w-full bg-gray-800/50 border border-gray-700 rounded-lg px-4 py-2.5 text-gray-500 cursor-not-allowed" />
+          <input type="text"
+            value={new Date(user.created_at).toLocaleDateString('ro-RO', { day: '2-digit', month: 'long', year: 'numeric' })}
+            disabled className="w-full bg-gray-800/50 border border-gray-700 rounded-lg px-4 py-2.5 text-gray-500 cursor-not-allowed" />
         </div>
         <button type="submit" disabled={loading}
           className="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white px-5 py-2.5 rounded-lg transition text-sm font-medium">
@@ -98,7 +99,7 @@ function PreferencesSection({ user, onUpdate }) {
     <div className="bg-gray-900 rounded-2xl p-6 border border-gray-800">
       <h2 className="text-lg font-semibold text-white mb-5">{t('profile.tabPreferences')}</h2>
       {success && <div className="bg-green-500/10 border border-green-500/30 text-green-400 px-3 py-2 rounded-lg mb-4 text-sm">{success}</div>}
-      {error && <div className="bg-red-500/10 border border-red-500/30 text-red-400 px-3 py-2 rounded-lg mb-4 text-sm">{error}</div>}
+      {error   && <div className="bg-red-500/10 border border-red-500/30 text-red-400 px-3 py-2 rounded-lg mb-4 text-sm">{error}</div>}
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
           <label className="block text-sm text-gray-400 mb-1">{t('profile.language')}</label>
@@ -156,7 +157,7 @@ function ChangePasswordSection() {
     <div className="bg-gray-900 rounded-2xl p-6 border border-gray-800">
       <h2 className="text-lg font-semibold text-white mb-5">{t('profile.securityTitle')}</h2>
       {success && <div className="bg-green-500/10 border border-green-500/30 text-green-400 px-3 py-2 rounded-lg mb-4 text-sm">{success}</div>}
-      {error && <div className="bg-red-500/10 border border-red-500/30 text-red-400 px-3 py-2 rounded-lg mb-4 text-sm">{error}</div>}
+      {error   && <div className="bg-red-500/10 border border-red-500/30 text-red-400 px-3 py-2 rounded-lg mb-4 text-sm">{error}</div>}
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
           <label className="block text-sm text-gray-400 mb-1">{t('profile.currentPassword')}</label>
@@ -205,17 +206,35 @@ function DangerZoneSection({ onLogout }) {
 }
 
 export default function Profile() {
-  const { user, updateUser, logout } = useAuth();
+  const { user, loading, updateUser, logout } = useAuth();
   const navigate = useNavigate();
   const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState('profile');
 
   const handleLogout = () => { logout(); navigate('/login'); };
 
+  // Guard: asteapta sa se incarce user-ul
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-gray-950">
+        <Navbar />
+        <div className="flex items-center justify-center h-64">
+          <div className="w-8 h-8 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
+        </div>
+      </div>
+    );
+  }
+
+  // Guard: redirect daca nu e autentificat
+  if (!user) {
+    navigate('/login');
+    return null;
+  }
+
   const tabs = [
-    { id: 'profile', label: t('profile.tabProfile') },
+    { id: 'profile',     label: t('profile.tabProfile') },
     { id: 'preferences', label: t('profile.tabPreferences') },
-    { id: 'security', label: t('profile.tabSecurity') },
+    { id: 'security',    label: t('profile.tabSecurity') },
   ];
 
   return (
@@ -234,9 +253,9 @@ export default function Profile() {
           ))}
         </div>
         <div className="space-y-4">
-          {activeTab === 'profile' && (<><ProfileSection user={user} onUpdate={updateUser} /><DangerZoneSection onLogout={handleLogout} /></>)}
+          {activeTab === 'profile'     && (<><ProfileSection user={user} onUpdate={updateUser} /><DangerZoneSection onLogout={handleLogout} /></>)}
           {activeTab === 'preferences' && <PreferencesSection user={user} onUpdate={updateUser} />}
-          {activeTab === 'security' && <ChangePasswordSection />}
+          {activeTab === 'security'    && <ChangePasswordSection />}
         </div>
       </div>
     </div>

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { useTranslation } from '../context/LanguageContext';
 
 export default function Register() {
   const [email, setEmail] = useState('');
@@ -10,6 +11,7 @@ export default function Register() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const { register, login } = useAuth();
+  const { t } = useTranslation();
   const navigate = useNavigate();
 
   const handleSubmit = async (e) => {
@@ -17,12 +19,11 @@ export default function Register() {
     setError('');
 
     if (password !== confirmPassword) {
-      setError('Parolele nu coincid');
+      setError(t('auth.errorPasswordMatch'));
       return;
     }
-
     if (password.length < 6) {
-      setError('Parola trebuie sa aiba minim 6 caractere');
+      setError(t('auth.errorPasswordShort'));
       return;
     }
 
@@ -32,7 +33,7 @@ export default function Register() {
       await login(email, password);
       navigate('/dashboard');
     } catch (err) {
-      setError(err.response?.data?.detail || 'Eroare la inregistrare');
+      setError(err.response?.data?.detail || t('auth.errorRegister'));
     } finally {
       setLoading(false);
     }
@@ -48,12 +49,12 @@ export default function Register() {
             <img src="/LOGO.png" alt="PortoFlux" className="w-10 h-10 object-contain" />
             <span className="text-3xl font-bold text-white tracking-tight">PortoFlux</span>
           </div>
-          <p className="text-gray-400 text-sm">Creeaza-ti contul gratuit</p>
+          <p className="text-gray-400 text-sm">{t('auth.registerSubtitle')}</p>
         </div>
 
         {/* ── Card ── */}
         <div className="bg-gray-900 rounded-2xl p-8 border border-gray-800">
-          <h2 className="text-xl font-semibold text-white mb-6">Inregistrare</h2>
+          <h2 className="text-xl font-semibold text-white mb-6">{t('auth.registerTitle')}</h2>
 
           {error && (
             <div className="bg-red-500/10 border border-red-500/30 text-red-400 px-4 py-3 rounded-lg mb-4 text-sm">
@@ -63,7 +64,7 @@ export default function Register() {
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-sm text-gray-400 mb-1">Email</label>
+              <label className="block text-sm text-gray-400 mb-1">{t('auth.email')}</label>
               <input
                 type="email"
                 value={email}
@@ -75,7 +76,7 @@ export default function Register() {
             </div>
 
             <div>
-              <label className="block text-sm text-gray-400 mb-1">Username</label>
+              <label className="block text-sm text-gray-400 mb-1">{t('auth.username')}</label>
               <input
                 type="text"
                 value={username}
@@ -87,25 +88,25 @@ export default function Register() {
             </div>
 
             <div>
-              <label className="block text-sm text-gray-400 mb-1">Parola</label>
+              <label className="block text-sm text-gray-400 mb-1">{t('auth.password')}</label>
               <input
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className="w-full bg-gray-800 border border-gray-700 rounded-lg px-4 py-3 text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 transition"
-                placeholder="minim 6 caractere"
+                placeholder={t('auth.passwordMin')}
                 required
               />
             </div>
 
             <div>
-              <label className="block text-sm text-gray-400 mb-1">Confirma Parola</label>
+              <label className="block text-sm text-gray-400 mb-1">{t('auth.confirmPassword')}</label>
               <input
                 type="password"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 className="w-full bg-gray-800 border border-gray-700 rounded-lg px-4 py-3 text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 transition"
-                placeholder="••••••••"
+                placeholder={t('auth.passwordDots')}
                 required
               />
             </div>
@@ -115,14 +116,14 @@ export default function Register() {
               disabled={loading}
               className="w-full bg-blue-600 hover:bg-blue-700 disabled:bg-blue-800 disabled:cursor-not-allowed text-white font-semibold py-3 rounded-lg transition mt-2"
             >
-              {loading ? 'Se inregistreaza...' : 'Creeaza cont'}
+              {loading ? t('auth.registerLoading') : t('auth.registerBtn')}
             </button>
           </form>
 
           <p className="text-center text-gray-500 text-sm mt-6">
-            Ai deja cont?{' '}
+            {t('auth.toLogin')}{' '}
             <Link to="/login" className="text-blue-400 hover:text-blue-300 transition">
-              Autentifica-te
+              {t('auth.toLoginLink')}
             </Link>
           </p>
         </div>

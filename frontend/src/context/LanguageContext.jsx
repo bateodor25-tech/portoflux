@@ -15,13 +15,18 @@ export function LanguageProvider({ children }) {
     if (user?.language) setLang(user.language);
   }, [user?.language]);
 
-  const t = (key) => {
+  // Suporta interpolari de tip {{variable}}
+  const t = (key, vars = {}) => {
     const keys = key.split('.');
     let val = translations[lang];
     for (const k of keys) {
       val = val?.[k];
     }
-    return val || key;
+    if (!val) return key;
+    if (typeof val === 'string' && Object.keys(vars).length > 0) {
+      return val.replace(/\{\{(\w+)\}\}/g, (_, k) => vars[k] ?? `{{${k}}}`);
+    }
+    return val;
   };
 
   const changeLanguage = (newLang) => setLang(newLang);

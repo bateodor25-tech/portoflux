@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { useTranslation } from '../context/LanguageContext';
 
 export default function Login() {
   const [email, setEmail] = useState('');
@@ -8,6 +9,7 @@ export default function Login() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const { login } = useAuth();
+  const { t } = useTranslation();
   const navigate = useNavigate();
 
   const handleSubmit = async (e) => {
@@ -18,7 +20,7 @@ export default function Login() {
       await login(email, password);
       navigate('/dashboard');
     } catch (err) {
-      setError(err.response?.data?.detail || 'Email sau parola incorecte');
+      setError(err.response?.data?.detail || t('auth.errorLogin'));
     } finally {
       setLoading(false);
     }
@@ -34,12 +36,12 @@ export default function Login() {
             <img src="/LOGO.png" alt="PortoFlux" className="w-10 h-10 object-contain" />
             <span className="text-3xl font-bold text-white tracking-tight">PortoFlux</span>
           </div>
-          <p className="text-gray-400 text-sm">Bine ai revenit</p>
+          <p className="text-gray-400 text-sm">{t('auth.loginSubtitle')}</p>
         </div>
 
         {/* ── Card ── */}
         <div className="bg-gray-900 rounded-2xl p-8 border border-gray-800">
-          <h2 className="text-xl font-semibold text-white mb-6">Autentificare</h2>
+          <h2 className="text-xl font-semibold text-white mb-6">{t('auth.loginTitle')}</h2>
 
           {error && (
             <div className="bg-red-500/10 border border-red-500/30 text-red-400 px-4 py-3 rounded-lg mb-4 text-sm">
@@ -49,7 +51,7 @@ export default function Login() {
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-sm text-gray-400 mb-1">Email</label>
+              <label className="block text-sm text-gray-400 mb-1">{t('auth.email')}</label>
               <input
                 type="email"
                 value={email}
@@ -62,7 +64,7 @@ export default function Login() {
             </div>
 
             <div>
-              <label className="block text-sm text-gray-400 mb-1">Parola</label>
+              <label className="block text-sm text-gray-400 mb-1">{t('auth.password')}</label>
               <input
                 type="password"
                 value={password}
@@ -78,14 +80,14 @@ export default function Login() {
               disabled={loading}
               className="w-full bg-blue-600 hover:bg-blue-700 disabled:bg-blue-800 disabled:cursor-not-allowed text-white font-semibold py-3 rounded-lg transition mt-2"
             >
-              {loading ? 'Se autentifica...' : 'Autentifica-te'}
+              {loading ? t('auth.loginLoading') : t('auth.loginBtn')}
             </button>
           </form>
 
           <p className="text-center text-gray-500 text-sm mt-6">
-            Nu ai cont?{' '}
+            {t('auth.toRegister')}{' '}
             <Link to="/register" className="text-blue-400 hover:text-blue-300 transition">
-              Inregistreaza-te gratuit
+              {t('auth.toRegisterLink')}
             </Link>
           </p>
         </div>

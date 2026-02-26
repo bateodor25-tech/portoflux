@@ -20,7 +20,6 @@ export const AuthProvider = ({ children }) => {
     const response = await authService.login({ email, password });
     const { access_token } = response.data;
     localStorage.setItem('token', access_token);
-
     const userResponse = await authService.getMe();
     const userData = userResponse.data;
     localStorage.setItem('user', JSON.stringify(userData));
@@ -39,16 +38,17 @@ export const AuthProvider = ({ children }) => {
     setUser(null);
   };
 
+  // Actualizeaza datele userului (profil + preferinte)
   const updateUser = async (data) => {
     const response = await userService.updateProfile(data);
-    const updatedUser = response.data;
-    localStorage.setItem('user', JSON.stringify(updatedUser));
-    setUser(updatedUser);
-    return updatedUser;
+    const updated = { ...user, ...response.data };
+    localStorage.setItem('user', JSON.stringify(updated));
+    setUser(updated);
+    return updated;
   };
 
   return (
-    <AuthContext.Provider value={{ user, login, register, logout, updateUser, loading }}>
+    <AuthContext.Provider value={{ user, login, register, logout, loading, updateUser }}>
       {children}
     </AuthContext.Provider>
   );
