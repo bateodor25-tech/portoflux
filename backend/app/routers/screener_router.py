@@ -325,12 +325,15 @@ async def do_refresh():
     _refresh_running = True
     _refresh_started_at = time.time()
     t0 = time.time()
+    # Print merge direct in stdout/stderr — vizibil in Cloud Run logs
+    print(f"[SCREENER] Refresh STARTED at {datetime.now(timezone.utc).isoformat()}", flush=True)
     logger.info("Screener refresh started")
 
     def elapsed(): return f"{time.time()-t0:.0f}s"
 
     try:
         # ── STEP 1: Companii US din SimFin (1 call) ──
+        print(f"[SCREENER] Step 1: Fetching companies list from SimFin...", flush=True)
         companies = await sf_get_all_companies()
         if not companies:
             logger.error("No companies from SimFin")
@@ -338,6 +341,7 @@ async def do_refresh():
         tickers_map = {c["ticker"]: c["name"] for c in companies}
         tickers = list(tickers_map.keys())
         logger.info(f"[{elapsed()}] {len(tickers)} companies from SimFin")
+        print(f"[SCREENER] {len(tickers)} companies found | {elapsed()}", flush=True)
 
         # ── STEP 2: Incearca BULK fara ticker (SimFin Start suporta) ──
         all_ratios = {}
@@ -359,8 +363,10 @@ async def do_refresh():
                 if t and cols and rows:
                     all_ratios[t] = dict(zip(cols, rows[-1]))
             logger.info(f"[{elapsed()}] BULK ratios OK: {len(all_ratios)} companies")
+            print(f"[SCREENER] BULK ratios OK: {len(all_ratios)} | {elapsed()}", flush=True)
         else:
             logger.info(f"[{elapsed()}] Bulk ratios not available, using batch mode")
+            print(f"[SCREENER] Bulk ratios not available, falling back to batch | {elapsed()}", flush=True)
 
         # Proceseaza bulk prices daca a mers
         if isinstance(bulk_p, list) and len(bulk_p) > 10:
@@ -374,6 +380,7 @@ async def do_refresh():
                     if p and p > 0:
                         all_prices[t] = p
             logger.info(f"[{elapsed()}] BULK prices OK: {len(all_prices)} companies")
+            print(f"[SCREENER] BULK prices OK: {len(all_prices)} | {elapsed()}", flush=True)
         else:
             logger.info(f"[{elapsed()}] Bulk prices not available, using batch mode")
 
@@ -434,6 +441,7 @@ async def do_refresh():
                 if isinstance(res, tuple) and res[1] and res[1] > 0:
                     all_prices[res[0]] = res[1]
             logger.info(f"[{elapsed()}] After Finnhub: {len(all_prices)} prices total")
+            print(f"[SCREENER] After Finnhub fallback: {len(all_prices)} prices | {elapsed()}", flush=True)
 
         # ── STEP 5: Upsert in DB ──
         db = SessionLocal()
@@ -454,11 +462,13 @@ async def do_refresh():
                 upsert_screener_rows(db, rows_batch)
                 total_saved += len(rows_batch)
             logger.info(f"[{elapsed()}] DONE: {total_saved} companies saved")
+            print(f"[SCREENER] DONE: {total_saved} companies saved in DB | {elapsed()}", flush=True)
         finally:
             db.close()
 
     except Exception as e:
         logger.error(f"Refresh error: {e}", exc_info=True)
+        print(f"[SCREENER] ERROR: {e}", flush=True)
     finally:
         _refresh_running = False
         _refresh_started_at = None
@@ -577,9 +587,15 @@ def refresh_status(
 ):
     """Verifica statusul refresh-ului curent."""
     db_count = 0
+    latest_updated = None
     try:
         db = SessionLocal()
         db_count = db.query(models.ScreenerData).count()
+        latest = db.query(models.ScreenerData.updated_at).order_by(
+            models.ScreenerData.updated_at.desc()
+        ).first()
+        if latest and latest[0]:
+            latest_updated = latest[0].isoformat()
         db.close()
     except: pass
 
@@ -587,6 +603,10 @@ def refresh_status(
         "running":          _refresh_running,
         "elapsed_seconds":  round(time.time() - _refresh_started_at) if _refresh_running and _refresh_started_at else None,
         "companies_in_db":  db_count,
+        "last_updated":     latest_updated,
+        "status_message":   "In curs de sincronizare..." if _refresh_running else (
+                                f"{db_count} companii in DB" if db_count > 0 else "DB goala - apasa Refresh"
+                            ),
     }
 
 
