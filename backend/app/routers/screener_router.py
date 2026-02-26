@@ -218,7 +218,7 @@ async def sf_get_ratios_batch(client: httpx.AsyncClient, tickers: List[str]) -> 
     ticker_str = ",".join(tickers)
 
     # /companies/statements cu statements=derived returneaza P/E, P/B, ROE etc.
-    data = await sf_get(client, "/companies/statements", {
+    data = await sf_get(client, "/companies/statements/compact", {
         "ticker": ticker_str,
         "statements": "derived",
         "period": "ttm",
@@ -244,7 +244,7 @@ async def sf_get_ratios_batch(client: httpx.AsyncClient, tickers: List[str]) -> 
 async def sf_get_prices_batch(client: httpx.AsyncClient, tickers: List[str]) -> dict:
     """Fetch share prices din SimFin."""
     ticker_str = ",".join(tickers)
-    data = await sf_get(client, "/companies/shareprices", {
+    data = await sf_get(client, "/companies/prices/compact", {
         "ticker": ticker_str,
         "start": "2025-01-01",   # limiteaza la date recente - mai rapid
         "columns": "Date,Close",
@@ -419,8 +419,8 @@ async def do_refresh():
 
         async with httpx.AsyncClient(timeout=90) as client:
             bulk_r, bulk_p = await asyncio.gather(
-                sf_get(client, "/companies/statements", {"market": "us", "statements": "derived", "period": "ttm"}),
-                sf_get(client, "/companies/shareprices", {"market": "us", "start": "2025-01-01", "columns": "Date,Close"}),
+                sf_get(client, "/companies/statements/compact", {"market": "us", "statements": "derived", "period": "ttm"}),
+                sf_get(client, "/companies/prices/compact", {"market": "us", "start": "2025-01-01", "columns": "Date,Close"}),
                 return_exceptions=True
             )
 
