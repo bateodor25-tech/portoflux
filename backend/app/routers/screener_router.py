@@ -98,38 +98,97 @@ async def sf_get(client: httpx.AsyncClient, path: str, params: dict) -> dict | l
         if wait > 0: await asyncio.sleep(wait)
         _sf_last = time.monotonic()
         try:
-            r = await client.get(f"{SIMFIN_BASE}{path}", params=params, timeout=20)
+            r = await client.get(f"{SIMFIN_BASE}{path}", params=params, timeout=25)
             if r.status_code == 200:
                 return r.json()
-            logger.warning(f"SimFin {path} status {r.status_code}: {r.text[:100]}")
+            msg = f"SimFin {path} status {r.status_code}: {r.text[:150]}"
+            logger.warning(msg)
+            print(f"[SCREENER] {msg}", flush=True)
+            # Returneaza dict cu error ca sa putem detecta
+            try: return r.json()
+            except: return {"error": f"status_{r.status_code}"}
         except Exception as e:
-            logger.error(f"SimFin {path} error: {e}")
+            msg = f"SimFin {path} exception: {type(e).__name__}: {e}"
+            logger.error(msg)
+            print(f"[SCREENER] {msg}", flush=True)
     return {}
 
 # ─── SIMFIN: GET ALL US COMPANIES ────────────────────────────
+# ─── S&P 500 FALLBACK (503 companii hardcodate) ──────────────
+import json as _json
+import httpx as _httpx
+
+SP500_FALLBACK = None  # lazy loaded din GitHub
+
+async def _load_sp500_fallback() -> List[dict]:
+    """Fallback: S&P 500 din GitHub dataset (503 companii)."""
+    global SP500_FALLBACK
+    if SP500_FALLBACK:
+        return SP500_FALLBACK
+    try:
+        async with _httpx.AsyncClient(timeout=15) as c:
+            r = await c.get(
+                "https://raw.githubusercontent.com/datasets/s-and-p-500-companies/main/data/constituents.csv"
+            )
+        if r.status_code != 200:
+            return []
+        SECTOR_TR = {
+            "Information Technology": "Technology", "Health Care": "Healthcare",
+            "Consumer Discretionary": "Consumer Cyclical", "Consumer Staples": "Consumer Defensive",
+            "Financials": "Financials", "Industrials": "Industrials", "Energy": "Energy",
+            "Real Estate": "Real Estate", "Materials": "Basic Materials",
+            "Communication Services": "Communication Services", "Utilities": "Utilities",
+        }
+        import csv, io
+        reader = csv.DictReader(io.StringIO(r.text))
+        companies = []
+        for row in reader:
+            t = row["Symbol"].strip().replace(".", "-")
+            n = row["Security"].strip()
+            s = SECTOR_TR.get(row["GICS Sector"].strip(), row["GICS Sector"].strip())
+            companies.append({"ticker": t, "name": n, "sector": s})
+        SP500_FALLBACK = companies
+        print(f"[SCREENER] S&P 500 fallback loaded: {len(companies)} companies", flush=True)
+        return companies
+    except Exception as e:
+        print(f"[SCREENER] S&P 500 fallback failed: {e}", flush=True)
+        return []
+
+
 async def sf_get_all_companies() -> List[dict]:
-    """Returneaza lista completa de companii US din SimFin."""
-    async with httpx.AsyncClient() as client:
-        data = await sf_get(client, "/companies/list", {"market": "us"})
+    """Returneaza lista de companii US din SimFin cu timeout strict + fallback S&P500."""
+    print("[SCREENER] Calling SimFin /companies/list...", flush=True)
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=10.0)) as client:
+            data = await sf_get(client, "/companies/list", {"market": "us"})
+    except Exception as e:
+        print(f"[SCREENER] SimFin companies/list FAILED: {e} — using S&P 500 fallback", flush=True)
+        return await _load_sp500_fallback()
 
     companies = []
     if isinstance(data, list):
         for c in data:
             t = c.get("ticker") or c.get("Ticker")
             n = c.get("companyName") or c.get("Company Name") or c.get("name") or t
-            sid = c.get("simFinId") or c.get("SimFin ID")
             if t and 1 <= len(t) <= 6:
-                companies.append({"ticker": t, "name": n or t, "simfin_id": sid})
+                companies.append({"ticker": t, "name": n or t})
     elif isinstance(data, dict) and "data" in data:
         cols = data.get("columns", [])
         for row in data.get("data", []):
             d = dict(zip(cols, row))
             t = d.get("Ticker") or d.get("ticker")
             n = d.get("Company Name") or d.get("companyName") or t
-            sid = d.get("SimFin ID") or d.get("simFinId")
             if t and 1 <= len(t) <= 6:
-                companies.append({"ticker": t, "name": n or t, "simfin_id": sid})
+                companies.append({"ticker": t, "name": n or t})
+    elif isinstance(data, dict) and "error" in data:
+        print(f"[SCREENER] SimFin error: {data['error']} — using S&P 500 fallback", flush=True)
+        return await _load_sp500_fallback()
 
+    if not companies:
+        print("[SCREENER] SimFin returned 0 companies — using S&P 500 fallback", flush=True)
+        return await _load_sp500_fallback()
+
+    print(f"[SCREENER] SimFin returned {len(companies)} companies", flush=True)
     logger.info(f"SimFin returned {len(companies)} US companies")
     return companies
 
@@ -578,6 +637,25 @@ async def trigger_refresh(
     return {
         "status": "started",
         "message": "Refresh pornit. Va dura 5-15 minute pentru 3000+ companii. Pagina se va actualiza automat."
+    }
+
+
+@router.get("/refresh/ping")
+def refresh_ping():
+    """Status public fara autentificare — pentru debugging."""
+    db_count = 0
+    try:
+        db = SessionLocal()
+        db_count = db.query(models.ScreenerData).count()
+        db.close()
+    except Exception as e:
+        return {"error": str(e), "running": _refresh_running}
+
+    return {
+        "running":         _refresh_running,
+        "elapsed_seconds": round(time.time() - _refresh_started_at) if _refresh_running and _refresh_started_at else None,
+        "companies_in_db": db_count,
+        "status":          "syncing" if _refresh_running else ("ready" if db_count > 0 else "empty"),
     }
 
 
