@@ -244,3 +244,265 @@ def get_portfolio_statistics(
             "var_95": f"Probabilitate de 95% ca pierderea zilnica sa nu depaseasca {abs(round(var_95 * 100, 2))}%"
         }
     }
+# ─── MONTE CARLO SIMULATION ──────────────────────────────────
+
+@router.get("/{portfolio_id}/monte-carlo")
+def get_monte_carlo(
+    portfolio_id: int,
+    simulations: int = Query(default=500, ge=100, le=2000),
+    days: int = Query(default=252, ge=30, le=504),
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.get_current_user)
+):
+    portfolio = db.query(models.Portfolio).filter(
+        models.Portfolio.id == portfolio_id,
+        models.Portfolio.user_id == current_user.id
+    ).first()
+    if not portfolio:
+        raise HTTPException(status_code=404, detail="Portofoliu negasit")
+
+    holdings = get_portfolio_holdings(portfolio_id, db)
+    if not holdings:
+        raise HTTPException(status_code=400, detail="Portofoliul nu are holdings")
+
+    tickers = list(holdings.keys())
+
+    # Fetch preturi istorice (2 ani pentru date suficiente)
+    price_series = {}
+    for ticker in tickers:
+        try:
+            series = simfin_prices(ticker, days=730)
+            if not series.empty:
+                price_series[ticker] = series
+        except Exception:
+            pass
+
+    if not price_series:
+        raise HTTPException(status_code=500, detail="Nu s-au putut obtine date de pret")
+
+    prices_df = pd.DataFrame(price_series).dropna(how="all")
+    returns = prices_df.pct_change().dropna()
+
+    # Calculeaza valoarea curenta si ponderile
+    current_prices = {ticker: finnhub_quote(ticker) for ticker in tickers}
+    portfolio_values = {}
+    total_value = 0
+    for ticker, data in holdings.items():
+        price = current_prices.get(ticker)
+        if price:
+            val = data["shares"] * price
+            portfolio_values[ticker] = val
+            total_value += val
+
+    if total_value == 0:
+        raise HTTPException(status_code=400, detail="Nu s-au putut obtine preturi curente")
+
+    available = [t for t in tickers if t in returns.columns]
+    if not available:
+        raise HTTPException(status_code=400, detail="Date insuficiente")
+
+    weights = np.array([portfolio_values.get(t, 0) / total_value for t in available])
+    weights = weights / weights.sum()  # Normalizeaza
+
+    # Returneaza portofoliu zilnic ponderat
+    port_returns = returns[available].values @ weights
+
+    mean_return = np.mean(port_returns)
+    std_return = np.std(port_returns)
+
+    # Bootstrap Monte Carlo (re-esantionare din randamente istorice reale)
+    # Mai realist decat GBM pentru ca pastreaza distributia reala
+    np.random.seed(42)
+    sim_paths = np.zeros((simulations, days + 1))
+    sim_paths[:, 0] = total_value
+
+    for i in range(simulations):
+        sampled_returns = np.random.choice(port_returns, size=days, replace=True)
+        cumulative = total_value * np.cumprod(1 + sampled_returns)
+        sim_paths[i, 1:] = cumulative
+
+    # Calculeaza percentile la fiecare zi
+    percentiles = [5, 25, 50, 75, 95]
+    pct_paths = {}
+    for p in percentiles:
+        pct_paths[f"p{p}"] = np.percentile(sim_paths, p, axis=0).tolist()
+
+    # Valori finale pentru histograma
+    final_values = sim_paths[:, -1]
+
+    # Statistici finale
+    stats_final = {
+        "initial_value": round(total_value, 2),
+        "expected_value": round(float(np.mean(final_values)), 2),
+        "median_value": round(float(np.median(final_values)), 2),
+        "p5_value": round(float(np.percentile(final_values, 5)), 2),
+        "p95_value": round(float(np.percentile(final_values, 95)), 2),
+        "prob_profit": round(float(np.mean(final_values > total_value) * 100), 1),
+        "prob_loss_10pct": round(float(np.mean(final_values < total_value * 0.9) * 100), 1),
+        "expected_return_pct": round(float((np.mean(final_values) / total_value - 1) * 100), 2),
+        "var_95_pct": round(float((np.percentile(final_values, 5) / total_value - 1) * 100), 2),
+    }
+
+    # Histograma valori finale (20 bins)
+    hist_counts, hist_edges = np.histogram(final_values, bins=20)
+    histogram = [
+        {
+            "range_low": round(float(hist_edges[i]), 0),
+            "range_high": round(float(hist_edges[i+1]), 0),
+            "count": int(hist_counts[i]),
+            "pct": round(float(hist_counts[i] / simulations * 100), 1)
+        }
+        for i in range(len(hist_counts))
+    ]
+
+    # Paths pentru grafic (subsampled la 50 de zile pentru performanta)
+    step = max(1, days // 50)
+    time_axis = list(range(0, days + 1, step))
+    chart_paths = {k: [v[i] for i in time_axis] for k, v in pct_paths.items()}
+
+    return {
+        "portfolio_id": portfolio_id,
+        "simulations": simulations,
+        "days": days,
+        "initial_value": round(total_value, 2),
+        "stats": stats_final,
+        "paths": chart_paths,
+        "time_axis": time_axis,
+        "histogram": histogram,
+    }
+
+
+# ─── MARKOWITZ OPTIMIZATION ──────────────────────────────────
+
+@router.get("/{portfolio_id}/markowitz")
+def get_markowitz(
+    portfolio_id: int,
+    n_portfolios: int = Query(default=2000, ge=500, le=5000),
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.get_current_user)
+):
+    portfolio = db.query(models.Portfolio).filter(
+        models.Portfolio.id == portfolio_id,
+        models.Portfolio.user_id == current_user.id
+    ).first()
+    if not portfolio:
+        raise HTTPException(status_code=404, detail="Portofoliu negasit")
+
+    holdings = get_portfolio_holdings(portfolio_id, db)
+    if not holdings:
+        raise HTTPException(status_code=400, detail="Portofoliul nu are holdings")
+
+    tickers = list(holdings.keys())
+    if len(tickers) < 2:
+        raise HTTPException(status_code=400, detail="Markowitz necesita minim 2 active")
+
+    # Fetch preturi
+    price_series = {}
+    for ticker in tickers:
+        try:
+            series = simfin_prices(ticker, days=730)
+            if not series.empty:
+                price_series[ticker] = series
+        except Exception:
+            pass
+
+    if len(price_series) < 2:
+        raise HTTPException(status_code=400, detail="Date insuficiente pentru optimizare")
+
+    prices_df = pd.DataFrame(price_series).dropna(how="all").dropna(axis=1, how="any")
+    available = list(prices_df.columns)
+
+    if len(available) < 2:
+        raise HTTPException(status_code=400, detail="Date insuficiente dupa curatare")
+
+    returns = prices_df.pct_change().dropna()
+    trading_days = 252
+    risk_free = 0.05 / trading_days
+
+    mean_returns = returns.mean() * trading_days
+    cov_matrix = returns.cov() * trading_days
+    n = len(available)
+
+    # Portofoliu curent
+    current_prices = {ticker: finnhub_quote(ticker) for ticker in available}
+    portfolio_values = {}
+    total_value = 0
+    for ticker in available:
+        price = current_prices.get(ticker)
+        data = holdings.get(ticker)
+        if price and data:
+            val = data["shares"] * price
+            portfolio_values[ticker] = val
+            total_value += val
+
+    current_weights = np.array([portfolio_values.get(t, 0) / total_value if total_value > 0 else 1/n for t in available])
+    current_weights = current_weights / current_weights.sum()
+
+    def portfolio_stats(weights):
+        ret = float(np.dot(weights, mean_returns))
+        vol = float(np.sqrt(weights @ cov_matrix.values @ weights))
+        sharpe = (ret - 0.05) / vol if vol > 0 else 0
+        return ret, vol, sharpe
+
+    # Genereaza portofolii random (Monte Carlo pe ponderi)
+    np.random.seed(42)
+    results = []
+    weights_list = []
+
+    for _ in range(n_portfolios):
+        w = np.random.dirichlet(np.ones(n))
+        ret, vol, sharpe = portfolio_stats(w)
+        results.append({"return": round(ret * 100, 3), "volatility": round(vol * 100, 3), "sharpe": round(sharpe, 3)})
+        weights_list.append(w.tolist())
+
+    results_df = pd.DataFrame(results)
+    results_df["weights"] = weights_list
+
+    # Identifica portofoliile optime
+    max_sharpe_idx = results_df["sharpe"].idxmax()
+    min_vol_idx = results_df["volatility"].idxmin()
+
+    max_sharpe = results_df.iloc[max_sharpe_idx]
+    min_vol = results_df.iloc[min_vol_idx]
+
+    # Portofoliu curent stats
+    curr_ret, curr_vol, curr_sharpe = portfolio_stats(current_weights)
+
+    # Frontier eficienta - extrage punctele de pe frontier (max return per nivel de risc)
+    vol_bins = np.linspace(results_df["volatility"].min(), results_df["volatility"].max(), 30)
+    frontier_points = []
+    for i in range(len(vol_bins) - 1):
+        mask = (results_df["volatility"] >= vol_bins[i]) & (results_df["volatility"] < vol_bins[i+1])
+        subset = results_df[mask]
+        if not subset.empty:
+            best = subset.loc[subset["return"].idxmax()]
+            frontier_points.append({"volatility": round(float(best["volatility"]), 3), "return": round(float(best["return"]), 3)})
+
+    # Subsampling scatter (max 500 puncte pentru frontend)
+    scatter_sample = results_df.sample(min(500, len(results_df)), random_state=42)
+    scatter_data = scatter_sample[["return", "volatility", "sharpe"]].round(3).to_dict(orient="records")
+
+    return {
+        "portfolio_id": portfolio_id,
+        "tickers": available,
+        "scatter": scatter_data,
+        "frontier": frontier_points,
+        "current_portfolio": {
+            "return": round(curr_ret * 100, 3),
+            "volatility": round(curr_vol * 100, 3),
+            "sharpe": round(curr_sharpe, 3),
+            "weights": {t: round(float(w) * 100, 1) for t, w in zip(available, current_weights)},
+        },
+        "max_sharpe_portfolio": {
+            "return": round(float(max_sharpe["return"]), 3),
+            "volatility": round(float(max_sharpe["volatility"]), 3),
+            "sharpe": round(float(max_sharpe["sharpe"]), 3),
+            "weights": {t: round(float(w) * 100, 1) for t, w in zip(available, max_sharpe["weights"])},
+        },
+        "min_vol_portfolio": {
+            "return": round(float(min_vol["return"]), 3),
+            "volatility": round(float(min_vol["volatility"]), 3),
+            "sharpe": round(float(min_vol["sharpe"]), 3),
+            "weights": {t: round(float(w) * 100, 1) for t, w in zip(available, min_vol["weights"])},
+        },
+    }
