@@ -228,14 +228,14 @@ def _compute_screener_metrics(data: dict) -> list:
     ])
 
     # Coloane corecte verificate din CSV real SimFin
-    bal = prep(balance, [
-        'Total Equity', 'Total Assets', 'Total Liabilities',
-        'Total Current Assets',      # ← NU "Current Assets"
-        'Total Current Liabilities', # ← NU "Current Liabilities"
-        'Long Term Debt', 'Short Term Debt',
-        'Cash & Cash Equivalents', 'Cash, Cash Equivalents & Short Term Investments',
-        'Shares (Basic)', 'Shares (Diluted)',
-    ])
+    # Expand search to include alternate column names
+    bal_cols = ['Total Equity', 'Total Assets', 'Total Liabilities',
+                'Total Current Assets', 'Current Assets',
+                'Total Current Liabilities', 'Current Liabilities',
+                'Long Term Debt', 'Short Term Debt',
+                'Cash & Cash Equivalents', 'Cash, Cash Equivalents & Short Term Investments',
+                'Shares (Basic)', 'Shares (Diluted)']
+    bal = prep(balance, bal_cols)
 
     cf = prep(cashflow, [
         'Net Cash from Operating Activities',
@@ -268,18 +268,26 @@ def _compute_screener_metrics(data: dict) -> list:
     equity_col = first_col(['Total Equity',              'b_Total Equity'])
     assets_col = first_col(['Total Assets',               'b_Total Assets'])
     liab_col   = first_col(['Total Liabilities',          'b_Total Liabilities'])
-    cur_a_col  = first_col(['Total Current Assets',       'b_Total Current Assets'])
-    cur_l_col  = first_col(['Total Current Liabilities',  'b_Total Current Liabilities'])
+    # Expand current assets/liabilities to include both naming variants
+    cur_a_col  = first_col(['Total Current Assets', 'Current Assets',
+                            'b_Total Current Assets', 'b_Current Assets'])
+    cur_l_col  = first_col(['Total Current Liabilities', 'Current Liabilities',
+                            'b_Total Current Liabilities', 'b_Current Liabilities'])
     lt_debt_col = first_col(['Long Term Debt',            'b_Long Term Debt'])
     st_debt_col = first_col(['Short Term Debt',           'b_Short Term Debt'])
     cash_col   = first_col(['Cash & Cash Equivalents',    'b_Cash & Cash Equivalents',
                             'Cash, Cash Equivalents & Short Term Investments',
                             'b_Cash, Cash Equivalents & Short Term Investments'])
-    ebit_col   = first_col(['Operating Income (Loss)', 'EBIT'])
-    int_col    = first_col(['Interest Expense, Net'])
+    # EBIT/Operating Income - try multiple variants
+    ebit_col   = first_col(['Operating Income (Loss)', 'EBIT', 'Operating Income', 
+                            'Operating Profit', 'Income from Operations'])
+    # Interest Expense - try multiple variants
+    int_col    = first_col(['Interest Expense, Net', 'Interest Expense', 
+                            'Interest Income/Expense, Net', 'Net Interest Expense'])
 
     print(f"[SCREENER] Cols: shares={shares_col} equity={equity_col} "
-          f"cur_a={cur_a_col} cur_l={cur_l_col} cash={cash_col} lt_debt={lt_debt_col}", flush=True)
+          f"cur_a={cur_a_col} cur_l={cur_l_col} cash={cash_col} lt_debt={lt_debt_col} "
+          f"ebit={ebit_col} int={int_col}", flush=True)
 
     # Price col cauta in prices.columns
     price_col = first_col(['Adj. Close', 'Close', 'Last Closing Price'], search_df=prices)
@@ -309,44 +317,71 @@ def _compute_screener_metrics(data: dict) -> list:
     df['ttm_FCF'] = ocf.fillna(0) + cap.fillna(0)
 
     # EBITDA TTM (aproximativ: EBIT + Interest Expense sau Operating Income + Interest)
-    if ebit_col and int_col:
-        ebit_vals = df[ebit_col]
-        int_vals = df[int_col].fillna(0)
-        # EBITDA ≈ EBIT + Depreciation (nu avem D&A separat, folosim Interest ca proxy aproximativ)
-        # Sau mai bine: Operating Income + Interest Expense (deoarece Interest e deja scazut din EBIT)
-        df['ttm_EBITDA_calc'] = df.groupby('Ticker').apply(
-            lambda x: x[ebit_col].rolling(4, min_periods=4).sum()
-        ).reset_index(0, drop=True)
+    # FIX: Use transform for proper alignment and add depreciation proxy
+    if ebit_col:
+        # TTM EBIT
+        df['ttm_EBIT_calc'] = df.groupby('Ticker')[ebit_col].transform(
+            lambda x: x.rolling(4, min_periods=4).sum()
+        )
         
-        # Adaugam Interest Expense inapoi pentru EBITDA (deoarece EBIT = Operating Income - Interest)
-        # Dar atentie: daca ebit_col e Operating Income, atunci EBITDA = Operating Income + D&A
-        # Daca nu avem D&A, folosim proxy: Operating Income + Interest Expense (aproximativ)
-        int_ttm = df.groupby('Ticker')[int_col].transform(lambda x: x.rolling(4, min_periods=4).sum())
-        df['ttm_EBITDA_calc'] = df['ttm_EBITDA_calc'] + int_ttm.abs()
+        # TTM Interest Expense (for adding back to get EBITDA)
+        if int_col:
+            df['ttm_Int_calc'] = df.groupby('Ticker')[int_col].transform(
+                lambda x: x.rolling(4, min_periods=4).sum()
+            ).fillna(0).abs()
+        else:
+            df['ttm_Int_calc'] = 0
+        
+        # EBITDA ≈ EBIT + Interest (approximation for Depreciation & Amortization)
+        # This works because: EBIT = Operating Income - Interest
+        # And we're adding Interest back to approximate EBITDA
+        df['ttm_EBITDA_calc'] = df['ttm_EBIT_calc'] + df['ttm_Int_calc']
+        
+        ebitda_count = df['ttm_EBITDA_calc'].notna().sum()
+        print(f"[SCREENER] EBITDA TTM calculated: {ebitda_count} rows with data", flush=True)
+    else:
+        print("[SCREENER] WARNING: No EBIT column found, EBITDA will be None", flush=True)
 
     # EPS TTM calculat din NI/Shares
     if shares_col and 'Net Income' in df.columns:
         sh = df[shares_col].replace(0, np.nan)
         ni = df['Net Income']
 
-        # Varianta A: NI_M / shares_M  (NI=milioane, shares=raw → /1e6)
-        eps_a = ni / (sh / 1_000_000)
-        # Varianta B: NI_raw / shares_raw (ambele raw)
-        eps_b = ni / sh
+        # Validate shares are in reasonable range
+        # If shares > 50B, they might be already in millions or there's a data error
+        sh_fixed = sh.copy()
+        high_shares = sh > 50_000_000_000  # 50B
+        if high_shares.any():
+            # Try to fix by dividing by 1M (might be reported in actual units)
+            sh_fixed = np.where(high_shares, sh / 1_000_000, sh)
 
-        # Alegem varianta cu valori rezonabile (EPS intre -1000 si +1000 $/share)
-        eps_a_ok = (eps_a.abs() <= 1000) & (eps_a.abs() > 0)
-        df['_eps_q'] = np.where(sh > 0,
-            np.where(eps_a_ok, eps_a, eps_b),
-            np.nan
-        )
+        # EPS = Net Income (millions) / Shares (millions) = $ per share
+        # shares_M = shares_raw / 1e6, so EPS = NI_M / shares_M = NI_M / (shares_raw/1e6)
+        # But we need to be careful about units
+        
+        # Approach: calculate both ways and pick the reasonable one
+        # If NI is in millions and shares are actual, then EPS = NI * 1e6 / shares
+        # If NI is in millions and shares are in millions, then EPS = NI / shares
+        
+        eps_per_share = ni * 1_000_000 / sh_fixed  # NI_M * 1M = NI_raw; / shares_raw
+        
+        # Sanity check: EPS should typically be between -1000 and +1000
+        # If outside this range, try alternative calculation
+        insane_eps = (eps_per_share.abs() > 1000) | (eps_per_share.abs() < 0.0001)
+        if insane_eps.any():
+            # Alternative: maybe shares are already in millions
+            eps_alt = ni / sh_fixed
+            use_alt = insane_eps & (eps_alt.abs() <= 1000) & (eps_alt.abs() > 0.0001)
+            eps_per_share = np.where(use_alt, eps_alt, eps_per_share)
+
+        df['_eps_q'] = eps_per_share
 
         df['ttm_EPS_calc'] = (
             df.groupby('Ticker')['_eps_q']
               .transform(lambda x: x.rolling(4, min_periods=4).sum())
         )
 
-        print("[SCREENER] EPS TTM calculated", flush=True)
+        print(f"[SCREENER] EPS TTM calculated (sample: {df['ttm_EPS_calc'].dropna().head(3).tolist()})", flush=True)
 
     # ── Growth rates ──────────────────────────────────────────────────────────
     if 'ttm_Revenue' in df.columns:
@@ -361,11 +396,20 @@ def _compute_screener_metrics(data: dict) -> list:
     if 'ttm_EPS_calc' in df.columns:
         e4  = df.groupby('Ticker')['ttm_EPS_calc'].shift(4)
         e20 = df.groupby('Ticker')['ttm_EPS_calc'].shift(20)
-        df['eps_g1'] = np.where(e4.abs()  > 0.001, df['ttm_EPS_calc'] / e4.abs()  - 1, np.nan)
+        # EPS growth 1 year ( YoY )
+        df['eps_g1'] = np.where(
+            (e4.abs() > 0.001) & df['ttm_EPS_calc'].notna(),
+            df['ttm_EPS_calc'] / e4.abs() - 1,
+            np.nan
+        )
+        # EPS growth 5 year (annualized)
         df['eps_g5'] = np.where(
             (e20.abs() > 0.001) & (df['ttm_EPS_calc'] > 0),
-            (df['ttm_EPS_calc'] / e20.abs()) ** (1/5) - 1, np.nan
+            (df['ttm_EPS_calc'] / e20.abs()) ** (1/5) - 1,
+            np.nan
         )
+        eps_growth_count = df['eps_g1'].notna().sum()
+        print(f"[SCREENER] EPS growth calculated: {eps_growth_count} rows with data", flush=True)
 
     # ── Latest snapshot ───────────────────────────────────────────────────────
     latest = df.groupby('Ticker').last().reset_index()
@@ -442,8 +486,9 @@ def _compute_screener_metrics(data: dict) -> list:
         liab_M   = fv(row.get(liab_col)   if liab_col   else None)
         cur_a_M  = fv(row.get(cur_a_col)  if cur_a_col  else None)
         cur_l_M  = fv(row.get(cur_l_col)  if cur_l_col  else None)
-        ebit_M   = fv(row.get(ebit_col)   if ebit_col   else None)
-        int_M    = fv(row.get(int_col)    if int_col    else None)
+        # Use TTM EBIT if available, otherwise fall back to latest quarter
+        ebit_M   = fv(row.get('ttm_EBIT_calc')) if 'ttm_EBIT_calc' in row else fv(row.get(ebit_col) if ebit_col else None)
+        int_M    = fv(row.get('ttm_Int_calc')) if 'ttm_Int_calc' in row else fv(row.get(int_col) if int_col else None)
         lt_debt_M = fv(row.get(lt_debt_col) if lt_debt_col else None)
         st_debt_M = fv(row.get(st_debt_col) if st_debt_col else None)
         cash_M   = fv(row.get(cash_col)   if cash_col   else None)
@@ -477,9 +522,14 @@ def _compute_screener_metrics(data: dict) -> list:
         ev_ebitda = None
         if ebitda_M and ebitda_M > 0:
             # Enterprise Value = Market Cap + Total Debt - Cash
-            total_debt = (lt_debt_M or 0) + (st_debt_M or 0)
-            ev = mktcap + (total_debt * 1_000_000) - ((cash_M or 0) * 1_000_000)
-            ev_ebitda = sv(ev / (ebitda_M * 1_000_000), -100, 1000)
+            # Note: ebitda_M is in millions, mktcap is in dollars
+            total_debt_M = (lt_debt_M or 0) + (st_debt_M or 0)  # in millions
+            cash_M_val = cash_M or 0  # in millions
+            # EV in dollars = mktcap + debt_dollars - cash_dollars
+            ev = mktcap + (total_debt_M * 1_000_000) - (cash_M_val * 1_000_000)
+            # EBITDA in dollars = ebitda_M * 1_000_000
+            ev_ebitda_val = ev / (ebitda_M * 1_000_000)
+            ev_ebitda = sv(ev_ebitda_val, -100, 1000)
 
         # PEG
         peg = None
@@ -508,7 +558,8 @@ def _compute_screener_metrics(data: dict) -> list:
         roa     = ratio(ni_M,   assets_M, -2,  2)
         gross_m = ratio(gp_M,   rev_M,    -1,  1)
         net_m   = ratio(ni_M,   rev_M,    -2,  1)
-        ebit_m  = ratio(ebit_M, rev_M,    -2,  1) if ebit_M else None
+        # EBITDA Margin = EBITDA / Revenue
+        ebit_m  = ratio(ebitda_M, rev_M, -2, 1) if ebitda_M else None
 
         def pct100(v): return round(v * 100, 4) if v is not None else None
         roe, roa, gross_m, net_m, ebit_m = (
@@ -516,21 +567,25 @@ def _compute_screener_metrics(data: dict) -> list:
             pct100(net_m), pct100(ebit_m)
         )
 
-        # ROIC = EBIT / (Equity + Debt - Cash) sau EBIT / (Equity + LT Debt)
+        # ROIC = EBIT / Invested Capital
+        # Invested Capital = Equity + Total Debt - Cash
         roic = None
-        if ebit_M and equity_M:
-            invested_cap = equity_M + (lt_debt_M or 0)
+        if ebit_M and equity_M and equity_M > 0:
+            total_debt_M = (lt_debt_M or 0) + (st_debt_M or 0)
+            invested_cap = equity_M + total_debt_M
             if cash_M:
-                invested_cap = invested_cap - cash_M  # Strict: Invested Capital = Equity + Debt - Cash
+                invested_cap = invested_cap - cash_M
             if invested_cap > 0:
                 roic_val = (ebit_M / invested_cap) * 100
                 roic = sv(roic_val, -100, 100)
 
-        # Interest coverage
+        # Interest coverage = EBIT / Interest Expense
         int_cov = None
-        if ebit_M is not None and int_M:
+        if ebit_M is not None and int_M and int_M != 0:
+            # Interest expense is often negative in financial statements
             ie = abs(int_M)
-            if ie > 0: int_cov = sv(ebit_M / ie, -1000, 1000)
+            if ie > 0: 
+                int_cov = sv(ebit_M / ie, -1000, 1000)
 
         # Current ratio
         cur_ratio = None
@@ -598,6 +653,22 @@ def _compute_screener_metrics(data: dict) -> list:
 
     total = len(rows)
     print(f"[SCREENER] Built {total} rows | skipped={skipped}", flush=True)
+    
+    # Report metric coverage
+    if total > 0:
+        metric_coverage = {}
+        for r in rows:
+            for k, v in r.items():
+                if v is not None:
+                    metric_coverage[k] = metric_coverage.get(k, 0) + 1
+        
+        print("[SCREENER] Metric coverage (% with data):", flush=True)
+        key_metrics = ['ev_ebitda', 'peg', 'roic', 'interest_cover', 'current_ratio', 
+                       'eps_growth1', 'eps_growth5', 'ebitda_margin']
+        for m in key_metrics:
+            count = metric_coverage.get(m, 0)
+            pct = count / total * 100
+            print(f"  {m}: {count}/{total} ({pct:.1f}%)", flush=True)
 
     # Sanity check top 10
     top10 = sorted(rows, key=lambda r: r['market_cap'] or 0, reverse=True)[:10]
