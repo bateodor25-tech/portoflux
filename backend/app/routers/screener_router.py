@@ -55,7 +55,6 @@ def pct(val) -> Optional[float]:
     v = safe(val)
     if v is None: return None
     result = round(v * 100, 3) if abs(v) <= 10 else round(v, 3)
-    # Cap la +/-1000% pentru a evita outliers
     return result if abs(result) < 1000 else None
 
 def cap_val(v, lo=-1e9, hi=1e9) -> Optional[float]:
@@ -138,12 +137,11 @@ def _setup_simfin():
     if not key:
         raise ValueError("SIMFIN_API_KEY not set")
     sf.set_api_key(key)
-    # Folosim /tmp pentru cache — persistent pe durata containerului
     sf.set_data_dir("/tmp/simfin_data")
     os.makedirs("/tmp/simfin_data", exist_ok=True)
 
 def _load_simfin_data() -> tuple:
-    """Bulk download: companies + shareprices (ambele disponibile pe Start plan)."""
+    """Bulk download: companies + shareprices."""
     _setup_simfin()
     print("[SCREENER] Downloading SimFin bulk data...", flush=True)
     RD = 1
@@ -154,7 +152,7 @@ def _load_simfin_data() -> tuple:
     return companies, prices
 
 async def _fetch_fundamentals_batch(client: httpx.AsyncClient, tickers: list, sem: asyncio.Semaphore) -> dict:
-    """Fetch derived FY pentru un batch de tickers. Returneaza {ticker: {col: val}}."""
+    """Fetch derived FY pentru un batch de tickers."""
     async with sem:
         headers = {"Authorization": f"api-key {os.getenv('SIMFIN_API_KEY','')}"}
         try:
@@ -177,9 +175,8 @@ async def _fetch_fundamentals_batch(client: httpx.AsyncClient, tickers: list, se
 
     result = {}
     if not isinstance(data, list):
-        print(f"[SCREENER] batch unexpected type: {type(data)}, val: {str(data)[:100]}", flush=True)
         return result
-    
+
     for item in data:
         if not isinstance(item, dict):
             continue
@@ -189,7 +186,6 @@ async def _fetch_fundamentals_batch(client: httpx.AsyncClient, tickers: list, se
         stmts = item.get("statements", [])
         if not stmts:
             continue
-        # statements e o lista de dicts cu keys: statement, columns, data
         for stmt in stmts:
             if not isinstance(stmt, dict):
                 continue
@@ -197,17 +193,12 @@ async def _fetch_fundamentals_batch(client: httpx.AsyncClient, tickers: list, se
             rows = stmt.get("data", [])
             if cols and rows:
                 result[t] = dict(zip(cols, rows[-1]))
-                break  # primul statement valid e de ajuns
+                break
     return result
 
 
 async def _fetch_all_fundamentals(_unused: list) -> dict:
-    """
-    Fetch fundamentals DOAR pentru S&P 500 (~503 tickers) via v3 API.
-    - 1 ticker per request (Start plan limita)
-    - 10 concurrent (conservativ, evita quota burnout)
-    - ~503 requests / 10 = ~60s
-    """
+    """Fetch fundamentals pentru S&P 500 via v3 API."""
     tickers = SP500_TICKERS
     sem     = asyncio.Semaphore(10)
     print(f"[SCREENER] Fetching fundamentals for {len(tickers)} S&P 500 tickers...", flush=True)
@@ -219,7 +210,7 @@ async def _fetch_all_fundamentals(_unused: list) -> dict:
             *[_fetch_fundamentals_batch(client, [t], sem) for t in tickers],
             return_exceptions=True,
         )
-    for i, res in enumerate(results):
+    for res in results:
         if isinstance(res, Exception):
             errors += 1
         elif isinstance(res, dict):
@@ -230,7 +221,7 @@ async def _fetch_all_fundamentals(_unused: list) -> dict:
 
 
 def _build_screener_rows(companies, prices, fundamentals: dict) -> list:
-    """Construieste rows DOAR pentru S&P 500. Pret din bulk, fundamentale din v3 API."""
+    """Construieste rows pentru S&P 500."""
     rows = []
 
     def get_latest(df):
@@ -240,7 +231,6 @@ def _build_screener_rows(companies, prices, fundamentals: dict) -> list:
         return df
 
     px = get_latest(prices)
-    # Doar S&P 500 — date de calitate garantata
     all_tickers = set(SP500_TICKERS)
 
     for ticker in all_tickers:
@@ -351,6 +341,24 @@ SECTOR_NORMALIZE = {
     "Utilities": "Utilities",
 }
 
+# ─── UPSERT HELPER ───────────────────────────────────────────
+def upsert_screener_rows(db: Session, rows: list):
+    """Upsert o lista de rows in screener_data folosind ON CONFLICT DO UPDATE."""
+    if not rows:
+        return
+    stmt = pg_insert(models.ScreenerData).values(rows)
+    update_cols = {
+        c.name: c
+        for c in stmt.excluded
+        if c.name not in ("id", "ticker")
+    }
+    stmt = stmt.on_conflict_do_update(
+        index_elements=["ticker"],
+        set_=update_cols,
+    )
+    db.execute(stmt)
+    db.commit()
+
 # ─── BACKGROUND REFRESH ──────────────────────────────────────
 async def do_refresh():
     global _refresh_running, _refresh_started_at
@@ -365,24 +373,20 @@ async def do_refresh():
     try:
         loop = asyncio.get_event_loop()
 
-        # Step 1: Bulk download companies + shareprices
         print("[SCREENER] Step 1: SimFin bulk download...", flush=True)
         companies, prices = await loop.run_in_executor(None, _load_simfin_data)
         print(f"[SCREENER] Bulk complete | {elapsed()}", flush=True)
 
-        # Step 2: v3 API fundamentals in batches paralele
         print("[SCREENER] Step 2: Fetching fundamentals via v3 API...", flush=True)
-        fundamentals = await _fetch_all_fundamentals([])  # SP500_TICKERS folosit intern
+        fundamentals = await _fetch_all_fundamentals([])
         print(f"[SCREENER] Fundamentals complete | {elapsed()}", flush=True)
 
-        # Step 3: Build rows
         print("[SCREENER] Step 3: Building rows...", flush=True)
         from functools import partial as _partial
         build_fn = _partial(_build_screener_rows, companies, prices, fundamentals)
         rows = await loop.run_in_executor(None, build_fn)
         print(f"[SCREENER] Built {len(rows)} rows | {elapsed()}", flush=True)
-        
-        # Upsert in DB
+
         print("[SCREENER] Step 3: Saving to PostgreSQL...", flush=True)
         db = SessionLocal()
         try:
@@ -410,13 +414,8 @@ def get_screener_stocks(
     background_tasks: BackgroundTasks = None,
     current_user: models.User = Depends(auth.get_current_user)
 ):
-    """
-    Citeste date screener din DB (instant).
-    Daca DB e goala sau datele sunt mai vechi de 24h, porneste refresh automat in background.
-    """
     count = db.query(models.ScreenerData).count()
 
-    # Auto-trigger refresh daca DB e goala sau datele sunt mai vechi de 24h
     latest = db.query(models.ScreenerData.updated_at).order_by(
         models.ScreenerData.updated_at.desc()
     ).first()
@@ -438,7 +437,6 @@ def get_screener_stocks(
             "message": "Baza de date e goala. Refresh pornit automat in background (~2-3 min)."
         }
 
-    # Daca datele sunt stale, refresh in background dar returneaza datele vechi imediat
     if should_refresh and background_tasks:
         background_tasks.add_task(do_refresh)
 
@@ -492,17 +490,11 @@ def get_screener_stocks(
     }
 
 
-
 @router.get("/prices-live")
 async def get_live_prices(
-    tickers: str,  # comma-separated: "AAPL,MSFT,NVDA"
+    tickers: str,
     current_user: models.User = Depends(auth.get_current_user)
 ):
-    """
-    Returneaza preturile live din Finnhub pentru o lista de tickers.
-    Apelat de frontend la fiecare page load pentru a overlay preturile din DB.
-    Max 50 tickers per request (rate limit Finnhub free: 60/min).
-    """
     FINNHUB_KEY = os.getenv("FINNHUB_API_KEY", "")
     ticker_list = [t.strip().upper() for t in tickers.split(",") if t.strip()][:50]
 
@@ -522,8 +514,8 @@ async def get_live_prices(
             continue
         if res.status_code == 200:
             data = res.json()
-            c = data.get("c")  # current price
-            pc = data.get("pc")  # previous close
+            c = data.get("c")
+            pc = data.get("pc")
             if c and c > 0:
                 prices[ticker] = {
                     "price": round(c, 2),
@@ -538,7 +530,6 @@ async def trigger_refresh(
     background_tasks: BackgroundTasks,
     current_user: models.User = Depends(auth.get_current_user)
 ):
-    """Porneste un refresh complet al datelor screener in background."""
     global _refresh_running
 
     if _refresh_running:
@@ -552,15 +543,12 @@ async def trigger_refresh(
     background_tasks.add_task(do_refresh)
     return {
         "status": "started",
-        "message": "Refresh pornit. Va dura 5-15 minute pentru 3000+ companii. Pagina se va actualiza automat."
+        "message": "Refresh pornit. Va dura 5-15 minute. Pagina se va actualiza automat."
     }
-
-
 
 
 @router.get("/debug/simfin")
 async def debug_simfin():
-    """Testeaza ce endpoints SimFin sunt disponibile pe planul curent."""
     import httpx as _httpx
     KEY = os.getenv("SIMFIN_API_KEY", "")
     BASE = "https://prod.simfin.com/api/v3"
@@ -569,7 +557,6 @@ async def debug_simfin():
     results = {}
 
     async with _httpx.AsyncClient(timeout=15) as client:
-        # Test v3 API endpoints cu parametri diferiti
         tests = [
             ("v3_prices", f"{BASE}/companies/prices/compact",
              {"ticker": "AAPL", "start": "2025-01-01"}),
@@ -588,7 +575,6 @@ async def debug_simfin():
             try:
                 r = await client.get(url, params=params, headers=headers)
                 body = r.text[:120]
-                # Daca e 200 si e JSON, arata primele coloane
                 if r.status_code == 200:
                     try:
                         data = r.json()
@@ -608,7 +594,6 @@ async def debug_simfin():
 
 @router.get("/debug/simfin-structure")
 async def debug_simfin_structure():
-    """Arata structura exacta a raspunsului v3 statements pentru AAPL."""
     import httpx as _httpx
     KEY = os.getenv("SIMFIN_API_KEY", "")
     headers = {"Authorization": f"api-key {KEY}"}
@@ -621,17 +606,14 @@ async def debug_simfin_structure():
         )
         if r.status_code != 200:
             return {"status": r.status_code, "body": r.text[:500]}
-        
+
         data = r.json()
-        
-        # Arata structura completa pentru primul item
         if isinstance(data, list) and data:
             item = data[0]
             result = {
                 "top_level_keys": list(item.keys()) if isinstance(item, dict) else type(data).__name__,
                 "raw_first_item": str(item)[:2000],
             }
-            # Cauta recursive unde sunt datele numerice
             if isinstance(item, dict):
                 for k, v in item.items():
                     if isinstance(v, list) and v:
@@ -642,7 +624,6 @@ async def debug_simfin_structure():
 
 @router.get("/refresh/ping")
 def refresh_ping():
-    """Status public fara autentificare — pentru debugging."""
     db_count = 0
     try:
         db = SessionLocal()
@@ -663,7 +644,6 @@ def refresh_ping():
 def refresh_status(
     current_user: models.User = Depends(auth.get_current_user)
 ):
-    """Verifica statusul refresh-ului curent."""
     db_count = 0
     latest_updated = None
     try:
@@ -701,18 +681,11 @@ def get_sectors(
     return {"sectors": sectors}
 
 
-
-
 @router.post("/refresh/cron")
 async def cron_refresh(
     background_tasks: BackgroundTasks,
     x_cron_secret: str = Header(default="", alias="X-Cron-Secret"),
 ):
-    """
-    Endpoint pentru Cloud Scheduler — nu necesita JWT.
-    Securizat cu header X-Cron-Secret care trebuie sa coincida cu
-    env var SCREENER_CRON_SECRET.
-    """
     expected = os.getenv("SCREENER_CRON_SECRET", "")
     if not expected or x_cron_secret != expected:
         raise HTTPException(status_code=401, detail="Invalid cron secret")
