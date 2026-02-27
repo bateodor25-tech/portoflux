@@ -260,9 +260,14 @@ def _compute_screener_metrics(data: dict) -> list:
     print(f"[SCREENER] Merged: {len(df)} rows, {df['Ticker'].nunique()} tickers", flush=True)
 
     # Identify columns
+    print(f"[SCREENER] All columns in merged df: {list(df.columns)}", flush=True)
+    
     def first_col(candidates):
         for c in candidates:
-            if c in df.columns: return c
+            if c in df.columns: 
+                print(f"[SCREENER] Found column: {c}", flush=True)
+                return c
+        print(f"[SCREENER] None of {candidates} found", flush=True)
         return None
 
     shares_col = first_col(['Shares (Basic)', 'Shares (Diluted)', 'b_Shares (Basic)', 'b_Shares (Diluted)'])
@@ -278,7 +283,7 @@ def _compute_screener_metrics(data: dict) -> list:
     int_col = first_col(['Interest Expense, Net'])
 
     price_col = first_col(['Adj. Close', 'Close'])
-    print(f"[SCREENER] Columns: shares={shares_col}, equity={equity_col}, price={price_col}", flush=True)
+    print(f"[SCREENER] Selected columns: shares={shares_col}, equity={equity_col}, price={price_col}", flush=True)
 
     # TTM Calculations
     flow_cols = ['Revenue', 'Net Income', 'Gross Profit', 
@@ -375,11 +380,20 @@ def _compute_screener_metrics(data: dict) -> list:
         # Per-share values
         book_ps = safe_div(equity_M, shares_M)  # Equity_M / shares_M = $/share
         rev_ps = safe_div(rev_M, shares_M)
+        
+        # DEBUG: Check P/B and P/S for sample tickers
+        if ticker in ['AAPL', 'MSFT', 'AMZN', 'NVDA', 'GOOGL']:
+            print(f"[DEBUG_PBS] {ticker}: price={price}, equity_M={equity_M}, shares_M={shares_M}, book_ps={book_ps}, rev_M={rev_M}, rev_ps={rev_ps}", flush=True)
 
         # Valuation ratios
         pe = sv(price / eps_ttm, -500, 5000) if eps_ttm else None
-        pb = sv(price / book_ps, -100, 1000) if book_ps else None
-        ps = sv(price / rev_ps, 0, 1000) if rev_ps else None
+        pb_calc = price / book_ps if book_ps else None
+        ps_calc = price / rev_ps if rev_ps else None
+        pb = sv(pb_calc, -100, 1000)
+        ps = sv(ps_calc, 0, 1000)
+        
+        if ticker in ['AAPL', 'MSFT', 'AMZN', 'NVDA', 'GOOGL']:
+            print(f"[DEBUG_PBS] {ticker}: pb_calc={pb_calc}, pb={pb}, ps_calc={ps_calc}, ps={ps}", flush=True)
 
         # EV/EBITDA
         ev_ebitda = None

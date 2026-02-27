@@ -206,16 +206,16 @@ function FilterRange({ label, min, max, onMin, onMax }) {
 }
 
 // ─── ADMIN REFRESH BUTTON ────────────────────────────────────
-function AdminRefreshButton({ onRefresh, refreshing, dbCount, elapsed }) {
+function AdminRefreshButton({ onRefresh, refreshing, dbCount, elapsed, t }) {
   const [toast, setToast] = useState('');
   const handleClick = async () => {
     if (refreshing) return;
     try {
       await onRefresh();
-      setToast('Refresh pornit!');
+      setToast(t('screener.refreshStarted'));
       setTimeout(() => setToast(''), 3000);
     } catch {
-      setToast('Eroare la refresh.');
+      setToast(t('screener.refreshError'));
       setTimeout(() => setToast(''), 3000);
     }
   };
@@ -231,7 +231,7 @@ function AdminRefreshButton({ onRefresh, refreshing, dbCount, elapsed }) {
           <>
             <div className="w-3.5 h-3.5 border border-orange-400 border-t-transparent rounded-full animate-spin" />
             <span>
-              Sync... {dbCount > 0 ? `${dbCount.toLocaleString()} companii` : ''}
+              {t('screener.syncing')} {dbCount > 0 ? `${dbCount.toLocaleString()} ${t('screener.companies')}` : ''}
               {elapsed ? ` · ${Math.floor(elapsed / 60)}m${elapsed % 60}s` : ''}
             </span>
           </>
@@ -557,7 +557,7 @@ export default function Screener() {
           <div>
             <h1 className="text-2xl font-bold text-white">{t('screener.title')}</h1>
             <p className="text-gray-500 text-sm mt-0.5">
-              {stocks.length > 0 ? `${stocks.length} ${t('screener.subtitle')}` : 'Se incarca...'}
+              {stocks.length > 0 ? `${stocks.length} ${t('screener.subtitle')}` : t('screener.subtitleLoading')}
               {Object.keys(livePrices).length > 0 && (
                 <span className="text-green-600 ml-2">
                   · {Object.keys(livePrices).length} preturi live
@@ -609,6 +609,7 @@ export default function Screener() {
                 refreshing={refreshing}
                 dbCount={dbCount}
                 elapsed={elapsed}
+                t={t}
               />
             )}
           </div>

@@ -264,7 +264,12 @@
   },
   "screener": {
     "title": "Stock Screener",
-    "subtitle": "companies",
+    "subtitle": "S&P 500 companies",
+    "subtitleLoading": "Loading S&P 500 data...",
+    "syncing": "Syncing...",
+    "companies": "companies",
+    "refreshStarted": "Refresh started!",
+    "refreshError": "Error starting refresh",
     "livePrices": "Live prices ({{count}} updated)",
     "cacheTime": "Cache",
     "saved": "Saved",

@@ -264,7 +264,12 @@
   },
   "screener": {
     "title": "Stock Screener",
-    "subtitle": "companii",
+    "subtitle": "companii S&P 500",
+    "subtitleLoading": "Se incarca S&P 500...",
+    "syncing": "Se sincronizeaza...",
+    "companies": "companii",
+    "refreshStarted": "Refresh pornit!",
+    "refreshError": "Eroare la refresh",
     "livePrices": "Preturi live ({{count}} actualizate)",
     "cacheTime": "Cache",
     "saved": "Salvate",
