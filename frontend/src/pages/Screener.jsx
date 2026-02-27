@@ -3,6 +3,9 @@ import { useNavigate } from 'react-router-dom';
 import Navbar from '../components/Navbar.jsx';
 import { screenerService, stockService } from '../services/api.js';
 import { useTranslation } from '../context/LanguageContext.jsx';
+import { useAuth } from '../context/AuthContext.jsx';
+
+const ADMIN_EMAIL = 'gimihex@gmail.com';
 
 // ─── ALL AVAILABLE COLUMNS DEFINITION ────────────────────────
 const ALL_COLUMNS = [
@@ -49,7 +52,7 @@ function fmtCap(v) {
   if (v >= 1000)    return `$${(v / 1000).toFixed(1)}B`;
   return `$${Number(v).toFixed(0)}M`;
 }
-function fmtGraham(v, row) {
+function fmtGraham(v) {
   if (v == null) return '—';
   return (
     <div>
@@ -190,6 +193,58 @@ function FilterRange({ label, min, max, onMin, onMax }) {
   );
 }
 
+// ─── ADMIN REFRESH BUTTON ────────────────────────────────────
+function AdminRefreshButton({ onRefresh, refreshing, dbCount, elapsed }) {
+  const [toast, setToast] = useState('');
+
+  const handleClick = async () => {
+    if (refreshing) return;
+    try {
+      await onRefresh();
+      setToast('Refresh pornit!');
+      setTimeout(() => setToast(''), 3000);
+    } catch {
+      setToast('Eroare la refresh.');
+      setTimeout(() => setToast(''), 3000);
+    }
+  };
+
+  return (
+    <div className="relative">
+      <button
+        onClick={handleClick}
+        disabled={refreshing}
+        className={`flex items-center gap-2 text-sm px-3 py-2 rounded-lg border transition ${
+          refreshing
+            ? 'bg-orange-500/10 border-orange-500/30 text-orange-400 cursor-not-allowed'
+            : 'bg-red-500/10 border-red-500/30 text-red-400 hover:bg-red-500/20 hover:border-red-400/50'
+        }`}
+        title="Admin only — Force refresh date SimFin"
+      >
+        {refreshing ? (
+          <>
+            <div className="w-3.5 h-3.5 border border-orange-400 border-t-transparent rounded-full animate-spin" />
+            <span>
+              Sync... {dbCount > 0 ? `${dbCount.toLocaleString()} companii` : ''}
+              {elapsed ? ` · ${Math.floor(elapsed / 60)}m${elapsed % 60}s` : ''}
+            </span>
+          </>
+        ) : (
+          <>
+            <span>⚡</span>
+            <span>Force Refresh</span>
+          </>
+        )}
+      </button>
+      {toast && (
+        <div className="absolute top-11 right-0 bg-gray-800 border border-gray-700 text-white text-xs px-3 py-1.5 rounded-lg shadow-xl whitespace-nowrap z-50">
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ─── MAIN COMPONENT ──────────────────────────────────────────
 const FILTERS_INITIAL = {
   search: '', sector: '',
@@ -206,6 +261,9 @@ const FILTERS_INITIAL = {
 export default function Screener() {
   const navigate = useNavigate();
   const { t } = useTranslation();
+  const { user } = useAuth();
+
+  const isAdmin = user?.email === ADMIN_EMAIL;
 
   const [stocks, setStocks]         = useState([]);
   const [loading, setLoading]       = useState(true);
@@ -214,6 +272,7 @@ export default function Screener() {
   const [lastUpdate, setLastUpdate] = useState(null);
   const [refreshing, setRefreshing] = useState(false);
   const [dbCount, setDbCount]       = useState(0);
+  const [elapsed, setElapsed]       = useState(null);
   const [isStale, setIsStale]       = useState(false);
   const [updatedAt, setUpdatedAt]   = useState(null);
   const [sectors, setSectors]       = useState([]);
@@ -231,37 +290,40 @@ export default function Screener() {
   const [showSavedList, setShowSavedList]   = useState(false);
 
   // Filters
-  const [filters, setFilters]       = useState(FILTERS_INITIAL);
+  const [filters, setFilters] = useState(FILTERS_INITIAL);
 
   // Sort
-  const [sortCol, setSortCol]       = useState('market_cap');
-  const [sortDir, setSortDir]       = useState('desc');
+  const [sortCol, setSortCol] = useState('market_cap');
+  const [sortDir, setSortDir] = useState('desc');
 
   // Flux scores
   const [fluxScores, setFluxScores]   = useState({});
   const [loadingFlux, setLoadingFlux] = useState({});
 
-  // Live prices (Finnhub, fetched on page load)
-  const [livePrices, setLivePrices]   = useState({});
+  // Live prices
+  const [livePrices, setLivePrices] = useState({});
 
   const pickerRef = useRef(null);
 
-  // Poll refresh status
+  // ── Poll refresh status ───────────────────────────────────
   useEffect(() => {
     if (!refreshing) return;
     const interval = setInterval(async () => {
       try {
         const res = await screenerService.getRefreshStatus();
         const s = res.data;
-        setDbCount(s.companies_in_db);
+        setDbCount(s.companies_in_db || 0);
+        setElapsed(s.elapsed_seconds || null);
         if (!s.running && s.companies_in_db > 0) {
           setRefreshing(false);
+          setElapsed(null);
           clearInterval(interval);
-          // Reload data
+          // Reload stocks
           screenerService.getStocks().then(r => {
-            setStocks(r.data.stocks);
-            setDbCount(r.data.count);
-            setSectors([...new Set(r.data.stocks.map(x => x.sector).filter(Boolean))].sort());
+            setStocks(r.data.stocks || []);
+            setDbCount(r.data.count || 0);
+            setSectors([...new Set((r.data.stocks || []).map(x => x.sector).filter(Boolean))].sort());
+            setUpdatedAt(r.data.updated_at);
           });
         }
       } catch {}
@@ -269,7 +331,7 @@ export default function Screener() {
     return () => clearInterval(interval);
   }, [refreshing]);
 
-  // Load data
+  // ── Load data ─────────────────────────────────────────────
   useEffect(() => {
     setLoading(true);
     screenerService.getStocks()
@@ -292,13 +354,12 @@ export default function Screener() {
       .catch(() => {});
   }, []);
 
-  // Persist columns
+  // ── Persist columns ───────────────────────────────────────
   useEffect(() => {
     localStorage.setItem('screener_cols', JSON.stringify(activeColumns));
   }, [activeColumns]);
 
-  // Fetch live prices din Finnhub dupa ce stocks s-au incarcat
-  // Trimite 50 tickers per batch la /screener/prices-live
+  // ── Fetch live prices (Finnhub) ───────────────────────────
   useEffect(() => {
     if (stocks.length === 0) return;
     const tickers = stocks.map(s => s.ticker);
@@ -315,13 +376,12 @@ export default function Screener() {
         setLivePrices(prev => ({ ...prev, ...data.prices }));
       } catch {}
     };
-    // Fetch in batches de 50, cu 200ms intre batches
     const batches = [];
     for (let i = 0; i < tickers.length; i += BATCH) batches.push(tickers.slice(i, i + BATCH));
     batches.forEach((b, i) => setTimeout(() => fetchBatch(b), i * 200));
   }, [stocks]);
 
-  // Close picker on outside click
+  // ── Close picker on outside click ────────────────────────
   useEffect(() => {
     const handler = e => {
       if (pickerRef.current && !pickerRef.current.contains(e.target))
@@ -331,13 +391,10 @@ export default function Screener() {
     return () => document.removeEventListener('mousedown', handler);
   }, []);
 
+  // ── Handlers ─────────────────────────────────────────────
   const handleRefresh = async () => {
-    try {
-      await screenerService.triggerRefresh();
-      setRefreshing(true);
-    } catch (e) {
-      setError(e?.response?.data?.detail || 'Eroare la pornirea refresh-ului.');
-    }
+    await screenerService.triggerRefresh();
+    setRefreshing(true);
   };
 
   const toggleColumn = (key) => {
@@ -347,7 +404,6 @@ export default function Screener() {
   };
 
   const setFilter = (key, val) => setFilters(f => ({ ...f, [key]: val }));
-
   const resetFilters = () => setFilters(FILTERS_INITIAL);
 
   const calculateFlux = useCallback(async (ticker) => {
@@ -389,7 +445,7 @@ export default function Screener() {
     } catch {}
   };
 
-  // ── FILTER LOGIC ─────────────────────────────────────────
+  // ── Filter logic ──────────────────────────────────────────
   const passRange = (val, min, max) => {
     if (min === '' && max === '') return true;
     if (val == null) return false;
@@ -398,7 +454,6 @@ export default function Screener() {
     return true;
   };
 
-  // Merge live prices in stocks
   const stocksWithLivePrices = useMemo(() => {
     if (Object.keys(livePrices).length === 0) return stocks;
     return stocks.map(s => {
@@ -455,8 +510,6 @@ export default function Screener() {
     return v !== '' && v !== FILTERS_INITIAL[k];
   }).length;
 
-  // Active column definitions in order
-  // Translate column labels
   const visibleCols = ALL_COLUMNS
     .filter(c => activeColumns.includes(c.key))
     .map(c => ({ ...c, label: t(`screener.colLabels.${c.key}`) || c.label }));
@@ -495,6 +548,11 @@ export default function Screener() {
                   · {t('screener.cacheTime')} {lastUpdate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                 </span>
               )}
+              {updatedAt && (
+                <span className="text-gray-600 ml-2">
+                  · Date din {new Date(updatedAt).toLocaleDateString('ro-RO', { day: '2-digit', month: 'short', year: 'numeric' })}
+                </span>
+              )}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -529,7 +587,15 @@ export default function Screener() {
               {t('screener.saveScreener')}
             </button>
 
-
+            {/* Admin only — Force Refresh */}
+            {isAdmin && (
+              <AdminRefreshButton
+                onRefresh={handleRefresh}
+                refreshing={refreshing}
+                dbCount={dbCount}
+                elapsed={elapsed}
+              />
+            )}
           </div>
         </div>
 
@@ -540,8 +606,7 @@ export default function Screener() {
               <div className="flex items-center justify-between mb-4">
                 <h2 className="text-sm font-semibold text-white">{t('screener.filters')}</h2>
                 {activeFiltersCount > 0 && (
-                  <button onClick={resetFilters}
-                    className="text-xs text-red-400 hover:text-red-300">
+                  <button onClick={resetFilters} className="text-xs text-red-400 hover:text-red-300">
                     {t('screener.resetFilters')} ({activeFiltersCount})
                   </button>
                 )}
@@ -631,7 +696,7 @@ export default function Screener() {
 
           {/* ── TABLE ─────────────────────────────── */}
           <div className="flex-1 min-w-0">
-            {/* Column picker button */}
+            {/* Column picker */}
             <div className="flex items-center justify-end mb-3 relative" ref={pickerRef}>
               <button onClick={() => setShowColPicker(p => !p)}
                 className={`flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border transition ${showColPicker ? 'bg-blue-600 border-blue-500 text-white' : 'bg-gray-900 border-gray-700 text-gray-400 hover:text-white hover:border-gray-600'}`}>
@@ -646,13 +711,15 @@ export default function Screener() {
               />
             </div>
 
-            {/* Banner refresh in curs — apare DEASUPRA tabelului, nu in loc */}
+            {/* Banner refresh in curs */}
             {refreshing && (
               <div className="bg-yellow-500/10 border border-yellow-500/20 rounded-xl p-3 mb-3 flex items-center gap-3">
                 <div className="w-4 h-4 border-2 border-yellow-400 border-t-transparent rounded-full animate-spin shrink-0" />
                 <div>
                   <p className="text-yellow-300 text-sm font-medium">
-                    Se sincronizeaza datele... {dbCount > 0 ? `(${dbCount.toLocaleString()} companii salvate)` : ''}
+                    Se sincronizeaza datele...
+                    {dbCount > 0 ? ` (${dbCount.toLocaleString()} companii salvate)` : ''}
+                    {elapsed ? ` · ${Math.floor(elapsed / 60)}m${elapsed % 60}s` : ''}
                   </p>
                   <p className="text-yellow-500/70 text-xs">Pagina se actualizeaza automat la finalizare.</p>
                 </div>
@@ -675,15 +742,12 @@ export default function Screener() {
                   <table className="w-full">
                     <thead className="bg-gray-800/50 border-b border-gray-800">
                       <tr>
-                        {/* Fixed: Ticker */}
                         <th className="px-3 py-3 text-left text-xs font-medium text-gray-400 uppercase tracking-wider sticky left-0 bg-gray-800/80 backdrop-blur z-10 whitespace-nowrap min-w-[140px]">
                           Ticker
                         </th>
-                        {/* Dynamic columns */}
                         {visibleCols.map(col => (
                           <SortTH key={col.key} col={col.key} label={col.label} />
                         ))}
-                        {/* Fixed: Flux Score */}
                         <th className="px-3 py-3 text-left text-xs font-medium text-purple-400 uppercase tracking-wider whitespace-nowrap">
                           {t('screener.fluxScore')}
                         </th>
@@ -701,16 +765,14 @@ export default function Screener() {
                           onClick={() => navigate(`/stock/${s.ticker}`)}
                           className="hover:bg-gray-800/50 cursor-pointer transition group">
 
-                          {/* Ticker cell */}
                           <td className="px-3 py-3 sticky left-0 bg-gray-900 group-hover:bg-gray-800/50 transition z-10 min-w-[140px]">
                             <p className="text-white font-semibold text-sm">{s.ticker}</p>
                             <p className="text-gray-500 text-xs truncate max-w-[130px]">{s.name !== s.ticker ? s.name : ''}</p>
                             <p className="text-blue-400/70 text-xs">{s.sector !== 'Unknown' ? s.sector : ''}</p>
                           </td>
 
-                          {/* Dynamic column cells */}
                           {visibleCols.map(col => {
-                            const val      = s[col.key];
+                            const val       = s[col.key];
                             const formatted = col.fmt(val, s);
                             const colorKey  = col.color ? col.color(val) : 'gray';
                             const cls       = COLOR_CLASS[colorKey] || 'text-gray-300';
@@ -732,12 +794,11 @@ export default function Screener() {
 
                             return (
                               <td key={col.key} className={`px-3 py-3 text-sm whitespace-nowrap ${typeof formatted === 'string' ? cls : ''}`}>
-                                {typeof formatted === 'string' ? formatted : formatted}
+                                {formatted}
                               </td>
                             );
                           })}
 
-                          {/* Flux Score cell */}
                           <td className="px-3 py-3 whitespace-nowrap" onClick={e => e.stopPropagation()}>
                             <FluxCell ticker={s.ticker} fluxScores={fluxScores}
                               loadingFlux={loadingFlux} onCalculate={calculateFlux} t={t} />
