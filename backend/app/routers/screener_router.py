@@ -1,21 +1,25 @@
 """
-Screener Router — DB-backed, SimFin Python package bulk download
+Screener Router — DB-backed, SimFin bulk fundamentals (ALL US companies)
 
 Flow:
-  GET /screener/stocks   → citeste din DB (instant)
-  POST /screener/refresh → declanseaza background refresh
-                           1. sf.load_companies()   — bulk CSV de la SimFin S3
-                           2. sf.load_derived(ttm)  — P/E, P/B, ROE, margins etc.
-                           3. sf.load_shareprices() — pretul curent
-                           4. Upsert in PostgreSQL (batch 500)
+  GET  /screener/stocks   → citeste din DB (instant)
+  POST /screener/refresh  → declanseaza background refresh
 
-DB se populeaza automat la primul request daca e goala.
-SimFin bulk download: ~30-60s prima data, instant din cache dupa.
+Refresh strategy (inspirat din notebooks):
+  1. sf.load_companies() + sf.load_industries() — metadata + sector
+  2. sf.load_income(quarterly)   — Revenue, Net Income, EPS, Gross, EBIT
+  3. sf.load_balance(quarterly)  — Equity, Assets, Liabilities, Shares
+  4. sf.load_cashflow(quarterly) — OCF, Capex → FCF
+  5. sf.load_shareprices(latest) — pret curent, 52w high/low
+  6. Calcul TTM + metrici din raw data
+  7. Filtrare: market cap > $500M + equity > 0 + revenue > 0
+  8. Upsert in PostgreSQL
+
+Universe: ~1500-2000 companii US cu date complete
 """
-from fastapi import APIRouter, Depends, HTTPException, Query, BackgroundTasks, Header
+from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, Header
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
-from sqlalchemy import text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 import httpx
 import asyncio
@@ -24,8 +28,8 @@ import time
 import math
 import json
 import logging
-from typing import Optional, List
-from datetime import datetime, timezone, timedelta
+from typing import Optional
+from datetime import datetime, timezone
 
 import models
 import auth
@@ -35,60 +39,13 @@ router = APIRouter(prefix="/screener", tags=["Screener"])
 logger = logging.getLogger(__name__)
 
 FINNHUB_KEY  = os.getenv("FINNHUB_API_KEY", "")
-SIMFIN_KEY   = os.getenv("SIMFIN_API_KEY", "")
 FINNHUB_BASE = "https://finnhub.io/api/v1"
 
-# Refresh ruleaza in background — flag pentru a evita rulari simultane
-_refresh_running = False
+_refresh_running    = False
 _refresh_started_at: Optional[float] = None
 
-# ─── HELPERS ─────────────────────────────────────────────────
-def safe(val, mult=1.0) -> Optional[float]:
-    if val is None: return None
-    try:
-        f = float(val) * mult
-        return None if (math.isnan(f) or math.isinf(f)) else round(f, 6)
-    except: return None
-
-def pct(val) -> Optional[float]:
-    """Normalizeaza la procente: |val| <= 10 => inmulteste cu 100."""
-    v = safe(val)
-    if v is None: return None
-    result = round(v * 100, 3) if abs(v) <= 10 else round(v, 3)
-    return result if abs(result) < 1000 else None
-
-def cap_val(v, lo=-1e9, hi=1e9) -> Optional[float]:
-    if v is None: return None
-    return v if lo <= v <= hi else None
-
-# ─── RATE LIMITED FINNHUB (doar pentru preturi fallback) ─────
-_fh_sem  = asyncio.Semaphore(5)
-_fh_last = 0.0
-
-async def fh_get(client: httpx.AsyncClient, path: str, params: dict) -> dict:
-    global _fh_last
-    params = {**params, "token": FINNHUB_KEY}
-    for attempt in range(3):
-        async with _fh_sem:
-            now = time.monotonic()
-            wait = 0.15 - (now - _fh_last)
-            if wait > 0: await asyncio.sleep(wait)
-            _fh_last = time.monotonic()
-            try:
-                r = await client.get(f"{FINNHUB_BASE}{path}", params=params, timeout=10)
-                if r.status_code == 429:
-                    await asyncio.sleep(2 ** attempt + 1)
-                    continue
-                if r.status_code == 200:
-                    return r.json()
-            except: pass
-    return {}
-
-# ─── SIMFIN BULK DOWNLOAD ────────────────────────────────────
-import simfin as sf
-
-# S&P 500 tickers (503 companii) — actualizat Q1 2025
-SP500_TICKERS = [
+# S&P 500 — pastrat pentru a marca companiile in DB (camp is_sp500 optional)
+SP500_TICKERS = set([
     "MMM","AOS","ABT","ABBV","ACN","ADBE","AMD","AES","AFL","A","APD","ABNB","AKAM",
     "ALB","ARE","ALGN","ALLE","LNT","ALL","GOOGL","GOOG","MO","AMZN","AMCR","AEE",
     "AAL","AEP","AXP","AIG","AMT","AWK","AMP","AME","AMGN","APH","ADI","ANSS","AON",
@@ -126,13 +83,46 @@ SP500_TICKERS = [
     "UNH","UHS","VLO","VTR","VRSN","VRSK","VZ","VTRS","VLTO","V","VST","VFC","VICI",
     "VRTX","VIAV","VMC","WRB","GWW","WAB","WBA","WMT","DIS","WBD","WM","WAT","WEC",
     "WELL","WST","WDC","WHR","WRK","WY","WYNN","XEL","XYL","YUM","ZBRA","ZBH","ZTS",
-]
+])
 
+# Filtre calitate date (ca in notebook)
+MIN_MARKET_CAP = 500_000_000   # $500M minim
+MIN_FISCAL_YEAR = 2015          # date de la 2015 incolo
+
+SECTOR_NORMALIZE = {
+    "Communication Services": "Communication Services",
+    "Consumer Discretionary": "Consumer Cyclical",
+    "Consumer Staples":       "Consumer Defensive",
+    "Energy":                 "Energy",
+    "Financials":             "Financials",
+    "Financial Services":     "Financials",
+    "Health Care":            "Healthcare",
+    "Healthcare":             "Healthcare",
+    "Industrials":            "Industrials",
+    "Information Technology": "Technology",
+    "Technology":             "Technology",
+    "Materials":              "Basic Materials",
+    "Real Estate":            "Real Estate",
+    "Utilities":              "Utilities",
+}
+
+# ─── HELPERS ─────────────────────────────────────────────────
+def sv(v, lo=-1e12, hi=1e12) -> Optional[float]:
+    if v is None: return None
+    try:
+        f = float(v)
+        if math.isnan(f) or math.isinf(f): return None
+        return round(f, 4) if lo <= f <= hi else None
+    except: return None
+
+
+# ─── SIMFIN BULK LOAD ────────────────────────────────────────
+import simfin as sf
 import pandas as pd
-import os
+import numpy as np
+
 
 def _setup_simfin():
-    """Configureaza simfin cu API key si data dir."""
     key = os.getenv("SIMFIN_API_KEY", "")
     if not key:
         raise ValueError("SIMFIN_API_KEY not set")
@@ -140,210 +130,379 @@ def _setup_simfin():
     sf.set_data_dir("/tmp/simfin_data")
     os.makedirs("/tmp/simfin_data", exist_ok=True)
 
-def _load_simfin_data() -> tuple:
-    """Bulk download: companies + shareprices."""
+
+def _load_all_simfin_data() -> dict:
+    """
+    Descarca toate datele pentru TOATE companiile US — ca Notebook 01.
+    Nu filtram la S&P 500 aici, filtram dupa la calcul.
+    """
     _setup_simfin()
-    print("[SCREENER] Downloading SimFin bulk data...", flush=True)
     RD = 1
-    companies = sf.load_companies(market='us', refresh_days=RD)
-    print(f"[SCREENER] Companies: {len(companies)}", flush=True)
-    prices = sf.load_shareprices(variant='latest', market='us', refresh_days=RD)
-    print(f"[SCREENER] Prices: {len(prices)} rows", flush=True)
-    return companies, prices
 
-async def _fetch_fundamentals_batch(client: httpx.AsyncClient, tickers: list, sem: asyncio.Semaphore) -> dict:
-    """Fetch derived FY pentru un batch de tickers."""
-    async with sem:
-        headers = {"Authorization": f"api-key {os.getenv('SIMFIN_API_KEY','')}"}
-        try:
-            r = await client.get(
-                "https://prod.simfin.com/api/v3/companies/statements/compact",
-                params={"ticker": ",".join(tickers), "statements": "derived", "period": "FY"},
-                headers=headers,
-                timeout=30,
+    print("[SCREENER] Loading companies + industries...", flush=True)
+    companies = sf.load_companies(market='us').reset_index()
+    try:
+        industries = sf.load_industries().reset_index()
+        companies  = companies.merge(industries, on='IndustryId', how='left')
+    except Exception as e:
+        print(f"[SCREENER] Industries skipped: {e}", flush=True)
+    print(f"[SCREENER] Companies total: {len(companies)}", flush=True)
+
+    print("[SCREENER] Loading income (quarterly, all US)...", flush=True)
+    income = sf.load_income(variant='quarterly', market='us', refresh_days=RD).reset_index()
+    print(f"[SCREENER] Income: {len(income):,} rows, {income['Ticker'].nunique():,} companies", flush=True)
+
+    print("[SCREENER] Loading balance (quarterly, all US)...", flush=True)
+    balance = sf.load_balance(variant='quarterly', market='us', refresh_days=RD).reset_index()
+    print(f"[SCREENER] Balance: {len(balance):,} rows", flush=True)
+
+    print("[SCREENER] Loading cashflow (quarterly, all US)...", flush=True)
+    cashflow = sf.load_cashflow(variant='quarterly', market='us', refresh_days=RD).reset_index()
+    print(f"[SCREENER] Cashflow: {len(cashflow):,} rows", flush=True)
+
+    print("[SCREENER] Loading shareprices (latest, all US)...", flush=True)
+    prices = sf.load_shareprices(variant='latest', market='us', refresh_days=RD).reset_index()
+    print(f"[SCREENER] Prices: {len(prices):,} rows", flush=True)
+
+    return {
+        "companies": companies,
+        "income":    income,
+        "balance":   balance,
+        "cashflow":  cashflow,
+        "prices":    prices,
+    }
+
+
+def _compute_screener_metrics(data: dict) -> list:
+    """
+    Calculeaza metrici din raw data pentru TOATE companiile US.
+    Filtreaza la final: market cap > $500M + equity > 0 + revenue > 0.
+    """
+    companies = data["companies"]
+    income    = data["income"]
+    balance   = data["balance"]
+    cashflow  = data["cashflow"]
+    prices    = data["prices"]
+
+    # ── 1. Company info ───────────────────────────────────────
+    name_col   = next((c for c in ["Company Name", "Name"] if c in companies.columns), None)
+    sector_col = "Sector" if "Sector" in companies.columns else None
+
+    cinfo = companies[["Ticker"]].copy()
+    if name_col:   cinfo["comp_name"]   = companies[name_col]
+    if sector_col: cinfo["comp_sector"] = companies[sector_col]
+    # Nu filtram la SP500 — luam toate companiile
+    valid_tickers = set(cinfo["Ticker"].dropna().unique())
+    print(f"[SCREENER] Valid tickers in SimFin: {len(valid_tickers)}", flush=True)
+
+    # ── 2. Prep helper (fara filtru SP500) ───────────────────
+    QUARTERS = ["Q1", "Q2", "Q3", "Q4"]
+    QMAP     = {"Q1": 1, "Q2": 2, "Q3": 3, "Q4": 4}
+
+    def prep(df, needed):
+        base = ["Ticker", "Fiscal Year", "Fiscal Period"]
+        keep = base + [c for c in needed if c in df.columns]
+        out  = df[keep].copy()
+        # Filtrare: doar tickers valide + quarters + de la 2015
+        out  = out[out["Ticker"].isin(valid_tickers)]
+        out  = out[out["Fiscal Period"].isin(QUARTERS)]
+        out  = out[out["Fiscal Year"] >= MIN_FISCAL_YEAR]
+        out["q_num"]      = out["Fiscal Period"].map(QMAP)
+        out["period_key"] = out["Fiscal Year"] * 10 + out["q_num"]
+        return out.drop(columns=["q_num"])
+
+    print("[SCREENER] Prepping income...", flush=True)
+    inc = prep(income, [
+        "Revenue", "Net Income", "Gross Profit",
+        "Operating Income (Loss)", "EBIT",
+        "Interest Expense, Net",
+        "Earnings Per Share, Basic", "Earnings Per Share, Diluted",
+        "Shares (Basic)", "Shares (Diluted)",
+    ])
+    print("[SCREENER] Prepping balance...", flush=True)
+    bal = prep(balance, [
+        "Total Equity", "Total Assets", "Total Liabilities",
+        "Current Assets", "Current Liabilities",
+        "Shares (Basic)", "Shares (Diluted)",
+    ])
+    print("[SCREENER] Prepping cashflow...", flush=True)
+    cf = prep(cashflow, [
+        "Net Cash from Operating Activities",
+        "Change in Fixed Assets & Intangibles",
+    ])
+
+    # ── 3. Merge ──────────────────────────────────────────────
+    merge_key = ["Ticker", "Fiscal Year", "Fiscal Period", "period_key"]
+
+    bal_extra = [c for c in bal.columns if c not in merge_key + list(inc.columns)]
+    df = inc.merge(bal[merge_key + bal_extra], on=merge_key, how="inner")
+
+    cf_extra = [c for c in cf.columns if c not in merge_key + list(df.columns)]
+    df = df.merge(cf[merge_key + cf_extra], on=merge_key, how="left")
+
+    df = df.sort_values(["Ticker", "period_key"]).reset_index(drop=True)
+    print(f"[SCREENER] Merged dataset: {len(df):,} rows, {df['Ticker'].nunique():,} companies", flush=True)
+
+    # ── 4. Shares ─────────────────────────────────────────────
+    shares_col = next(
+        (c for c in ["Shares (Basic)_x", "Shares (Basic)", "Shares (Diluted)_x", "Shares (Diluted)"]
+         if c in df.columns), None
+    )
+    if shares_col:
+        df["shares"] = df[shares_col]
+
+    # ── 5. TTM (rolling 4 quarters sum) ──────────────────────
+    TTM_COLS = [
+        "Revenue", "Net Income", "Gross Profit",
+        "Net Cash from Operating Activities",
+        "Change in Fixed Assets & Intangibles",
+    ]
+    for col in TTM_COLS:
+        if col in df.columns:
+            df[f"ttm_{col}"] = (
+                df.groupby("Ticker")[col]
+                .transform(lambda x: x.rolling(4, min_periods=4).sum())
             )
-            if r.status_code == 429:
-                await asyncio.sleep(5)
-                return {}
-            if r.status_code != 200:
-                print(f"[SCREENER] batch {r.status_code}: {r.text[:120]}", flush=True)
-                return {}
-            data = r.json()
-        except Exception as e:
-            print(f"[SCREENER] batch exception: {type(e).__name__}: {e}", flush=True)
-            return {}
 
-    result = {}
-    if not isinstance(data, list):
-        return result
+    # FCF = OCF + Capex (Capex e negativ in SimFin)
+    ocf_col = "ttm_Net Cash from Operating Activities"
+    cap_col = "ttm_Change in Fixed Assets & Intangibles"
+    df["ttm_FCF"] = df.get(ocf_col, 0) + df.get(cap_col, pd.Series(0, index=df.index)).fillna(0)
 
-    for item in data:
-        if not isinstance(item, dict):
-            continue
-        t = item.get("ticker") or item.get("Ticker")
-        if not t:
-            continue
-        stmts = item.get("statements", [])
-        if not stmts:
-            continue
-        for stmt in stmts:
-            if not isinstance(stmt, dict):
-                continue
-            cols = stmt.get("columns", [])
-            rows = stmt.get("data", [])
-            if cols and rows:
-                result[t] = dict(zip(cols, rows[-1]))
-                break
-    return result
-
-
-async def _fetch_all_fundamentals(_unused: list) -> dict:
-    """Fetch fundamentals pentru S&P 500 via v3 API."""
-    tickers = SP500_TICKERS
-    sem     = asyncio.Semaphore(10)
-    print(f"[SCREENER] Fetching fundamentals for {len(tickers)} S&P 500 tickers...", flush=True)
-
-    all_data: dict = {}
-    errors = 0
-    async with httpx.AsyncClient(timeout=30) as client:
-        results = await asyncio.gather(
-            *[_fetch_fundamentals_batch(client, [t], sem) for t in tickers],
-            return_exceptions=True,
+    # ── 6. EPS TTM ────────────────────────────────────────────
+    eps_src = next(
+        (c for c in ["Earnings Per Share, Basic", "Earnings Per Share, Diluted"] if c in df.columns),
+        None
+    )
+    if eps_src:
+        df["ttm_EPS"] = (
+            df.groupby("Ticker")[eps_src]
+            .transform(lambda x: x.rolling(4, min_periods=4).sum())
         )
-    for res in results:
-        if isinstance(res, Exception):
-            errors += 1
-        elif isinstance(res, dict):
-            all_data.update(res)
 
-    print(f"[SCREENER] Fundamentals: {len(all_data)}/{len(tickers)} ok, {errors} errors", flush=True)
-    return all_data
+    # ── 7. Growth rates ───────────────────────────────────────
+    if "ttm_Revenue" in df.columns:
+        df["ttm_rev_4q_ago"]  = df.groupby("Ticker")["ttm_Revenue"].shift(4)
+        df["rev_growth_yoy"]  = np.where(
+            df["ttm_rev_4q_ago"] > 0,
+            df["ttm_Revenue"] / df["ttm_rev_4q_ago"] - 1,
+            np.nan
+        )
+        df["ttm_rev_12q_ago"] = df.groupby("Ticker")["ttm_Revenue"].shift(12)
+        df["rev_cagr_3y"]     = np.where(
+            (df["ttm_rev_12q_ago"] > 0) & (df["ttm_Revenue"] > 0),
+            (df["ttm_Revenue"] / df["ttm_rev_12q_ago"]) ** (1/3) - 1,
+            np.nan
+        )
 
+    if "ttm_EPS" in df.columns:
+        df["ttm_eps_4q_ago"] = df.groupby("Ticker")["ttm_EPS"].shift(4)
+        df["eps_growth_yoy"] = np.where(
+            df["ttm_eps_4q_ago"].abs() > 0.001,
+            df["ttm_EPS"] / df["ttm_eps_4q_ago"].abs() - 1,
+            np.nan
+        )
 
-def _build_screener_rows(companies, prices, fundamentals: dict) -> list:
-    """Construieste rows pentru S&P 500."""
+    # ── 8. Latest snapshot per ticker ────────────────────────
+    latest = df.groupby("Ticker").last().reset_index()
+    print(f"[SCREENER] Latest snapshot: {len(latest)} companies", flush=True)
+
+    # ── 9. Merge pret curent ──────────────────────────────────
+    price_col = next((c for c in ["Last Closing Price", "Close", "Adj. Close"] if c in prices.columns), None)
+    high_col  = next((c for c in ["52 Week High", "Highest Price"] if c in prices.columns), None)
+    low_col   = next((c for c in ["52 Week Low",  "Lowest Price"]  if c in prices.columns), None)
+
+    px = prices.copy()
+    if "Date" in px.columns:
+        px = px.sort_values("Date")
+    px_latest = px.groupby("Ticker").last().reset_index()
+    px_keep   = ["Ticker"] + [c for c in [price_col, high_col, low_col] if c]
+    px_latest = px_latest[[c for c in px_keep if c in px_latest.columns]]
+    latest    = latest.merge(px_latest, on="Ticker", how="left")
+
+    # ── 10. Merge company info ────────────────────────────────
+    latest = latest.merge(cinfo, on="Ticker", how="left")
+
+    # ── 11. Calcul metrici + filtrare calitate ────────────────
     rows = []
+    skipped = 0
 
-    def get_latest(df):
-        if df is None: return None
-        if isinstance(df.index, pd.MultiIndex):
-            return df.groupby(level=0).last()
-        return df
-
-    px = get_latest(prices)
-    all_tickers = set(SP500_TICKERS)
-
-    for ticker in all_tickers:
-        try:
-            name = ticker
-            sector = "Unknown"
-            if ticker in companies.index:
-                c = companies.loc[ticker]
-                name   = str(c.get('Company Name', ticker) or ticker)
-                sector = str(c.get('Sector', 'Unknown') or 'Unknown')
-                sector = SECTOR_NORMALIZE.get(sector, sector)
-
-            price = w52h = w52l = None
-            if ticker in px.index:
-                row_px = px.loc[ticker]
-                price = safe(row_px.get('Last Closing Price') or row_px.get('Close') or row_px.get('Adj. Close'))
-                w52h  = safe(row_px.get('Highest Price') or row_px.get('52 Week High'))
-                w52l  = safe(row_px.get('Lowest Price')  or row_px.get('52 Week Low'))
-
-            fd = fundamentals.get(ticker, {})
-
-            def g(*keys):
-                for k in keys:
-                    v = safe(fd.get(k))
-                    if v is not None: return v
-                return None
-
-            pe        = g('P/E', 'Price to Earnings Ratio')
-            pb        = g('Price to Book Value', 'P/B')
-            ps        = g('P/Sales', 'Price to Sales Ratio')
-            ev_ebitda = g('EV/EBITDA')
-            eps       = g('Earnings Per Share, Basic', 'Earnings Per Share, Diluted')
-            market_cap= g('Market-Cap', 'Market Capitalization')
-            roe       = pct(g('Return on Equity'))
-            roa       = pct(g('Return on Assets'))
-            roic      = pct(g('Return on Inv. Capital', 'ROIC'))
-            gross_m   = pct(g('Gross Profit Margin'))
-            net_m     = pct(g('Net Profit Margin'))
-            ebitda_m  = pct(g('EBITDA Margin', 'Operating Margin'))
-            div_yield = g('Dividend Yield')
-            if div_yield and abs(div_yield) <= 1:
-                div_yield = round(div_yield * 100, 3)
-            debt_eq   = g('Liabilities to Equity Ratio', 'Debt Ratio')
-            cur_ratio = g('Current Ratio')
-            int_cover = g('Interest Coverage')
-            beta      = g('Beta')
-            rev_growth= pct(g('Sales Growth YOY', 'Sales Growth'))
-            eps_g1    = pct(g('Earnings Growth YOY', 'Earnings Growth'))
-
-            peg = None
-            if pe and eps_g1 and eps_g1 > 0:
-                peg = round(pe / eps_g1, 3)
-
-            graham_iv = graham_upside = None
-            if eps and eps > 0 and price:
-                g_growth = max(0, min(eps_g1 or 5, 50))
-                iv = eps * (8.5 + 2 * g_growth) * (4.4 / 4.5)
-                if iv > 0:
-                    graham_iv     = round(iv, 2)
-                    graham_upside = round((iv - price) / price * 100, 2)
-
-            pct_from_high = round((price / w52h - 1) * 100, 2) if price and w52h and w52h > 0 else None
-            pct_from_low  = round((price / w52l - 1) * 100, 2) if price and w52l and w52l > 0 else None
-
-            rows.append({
-                "ticker": ticker, "name": name, "sector": sector,
-                "price": price, "market_cap": cap_val(market_cap, 0, 1e10),
-                "pe": cap_val(pe, -500, 5000), "pb": cap_val(pb, -100, 1000),
-                "ps": cap_val(ps, 0, 1000), "peg": cap_val(peg, -50, 200),
-                "ev_ebitda": cap_val(ev_ebitda, -100, 1000),
-                "eps": cap_val(eps, -1e6, 1e6),
-                "rev_growth": cap_val(rev_growth, -100, 1000),
-                "eps_growth1": cap_val(eps_g1, -500, 2000),
-                "eps_growth5": None,
-                "roe": cap_val(roe, -1000, 1000), "roa": cap_val(roa, -200, 200),
-                "roic": cap_val(roic, -200, 200),
-                "gross_margin": cap_val(gross_m, -100, 100),
-                "net_margin": cap_val(net_m, -200, 100),
-                "ebitda_margin": cap_val(ebitda_m, -200, 100),
-                "div_yield": cap_val(div_yield, 0, 50),
-                "debt_equity": cap_val(debt_eq, -100, 1000),
-                "current_ratio": cap_val(cur_ratio, 0, 100),
-                "interest_cover": cap_val(int_cover, -1000, 1000),
-                "beta": cap_val(beta, -10, 10),
-                "week52_high": w52h, "week52_low": w52l,
-                "pct_from_high": pct_from_high, "pct_from_low": pct_from_low,
-                "graham_iv": graham_iv,
-                "graham_upside": cap_val(graham_upside, -100, 5000),
-            })
-        except Exception as e:
-            logger.debug(f"Row error {ticker}: {e}")
+    for _, row in latest.iterrows():
+        ticker = row["Ticker"]
+        if not isinstance(ticker, str) or not ticker.strip():
             continue
+
+        # Name & sector
+        name    = str(row.get("comp_name") or ticker)
+        if name == "nan": name = ticker
+        sec_raw = str(row.get("comp_sector") or "Unknown")
+        sector  = SECTOR_NORMALIZE.get(sec_raw, sec_raw) if sec_raw != "nan" else "Unknown"
+
+        # Price
+        price  = sv(row.get(price_col), 0, 1e6)  if price_col else None
+        w52h   = sv(row.get(high_col),  0, 1e6)  if high_col  else None
+        w52l   = sv(row.get(low_col),   0, 1e6)  if low_col   else None
+
+        # Shares & Market Cap
+        shares = sv(row.get("shares"), 0, 1e12)
+        mktcap = (price * shares) if (price and shares) else None
+
+        # Filtrare calitate (ca in notebook)
+        revenue = row.get("ttm_Revenue")
+        equity  = row.get("Total Equity")
+
+        try:
+            rev_ok = revenue and float(revenue) > 0
+            eq_ok  = equity  and float(equity)  > 0
+            cap_ok = mktcap  and float(mktcap)  >= MIN_MARKET_CAP
+        except: rev_ok = eq_ok = cap_ok = False
+
+        if not (rev_ok and eq_ok and cap_ok):
+            skipped += 1
+            continue
+
+        # ── Calcul metrici ────────────────────────────────────
+        ni    = row.get("ttm_Net Income")
+        gp    = row.get("ttm_Gross Profit")
+        assets = row.get("Total Assets")
+        liab   = row.get("Total Liabilities")
+        cur_a  = row.get("Current Assets")
+        cur_l  = row.get("Current Liabilities")
+        eps_ttm = row.get("ttm_EPS")
+
+        def safe_div(a, b, lo, hi):
+            try:
+                v = float(a) / float(b)
+                return sv(v, lo, hi)
+            except: return None
+
+        # Valuation
+        rev_per_share  = safe_div(revenue, shares, 0, 1e8)
+        book_per_share = safe_div(equity,  shares, -1e8, 1e8)
+
+        pb = safe_div(price, book_per_share, -100, 1000)
+        ps = safe_div(price, rev_per_share,  0,   1000)
+        pe = safe_div(price, eps_ttm,        -500, 5000) if eps_ttm else None
+
+        # Graham Formula (exact ca notebook)
+        g_growth_raw = row.get("rev_growth_yoy")
+        g_growth = 0.05
+        try:
+            if g_growth_raw is not None and not math.isnan(float(g_growth_raw)):
+                g_growth = max(-0.5, min(float(g_growth_raw), 1.0))
+        except: pass
+
+        graham_iv = graham_up = None
+        if eps_ttm and price:
+            try:
+                eps_f = float(eps_ttm)
+                if eps_f > 0:
+                    giv = eps_f * (8.5 + 2 * g_growth * 100) * (4.4 / 4.5)
+                    if giv > 0:
+                        graham_iv = sv(giv, -1e6, 1e6)
+                        graham_up = sv((giv - float(price)) / float(price) * 100, -100, 5000)
+            except: pass
+
+        # PEG
+        eps_g_raw = row.get("eps_growth_yoy")
+        peg = None
+        if pe and eps_g_raw:
+            try:
+                eps_g_pct = float(eps_g_raw) * 100
+                if eps_g_pct > 0:
+                    peg = sv(pe / eps_g_pct, -50, 200)
+            except: pass
+
+        # Profitability (%)
+        roe     = safe_div(ni,      equity,  -500,  500)
+        roa     = safe_div(ni,      assets,  -200,  200)
+        gross_m = safe_div(gp,      revenue, -100,  100)
+        net_m   = safe_div(ni,      revenue, -200,  100)
+        if roe:     roe     = sv(roe     * 100, -500,  500)
+        if roa:     roa     = sv(roa     * 100, -200,  200)
+        if gross_m: gross_m = sv(gross_m * 100, -100,  100)
+        if net_m:   net_m   = sv(net_m   * 100, -200,  100)
+
+        ebit_src = next((c for c in ["Operating Income (Loss)", "EBIT"] if c in row.index), None)
+        ebit     = row.get(ebit_src) if ebit_src else None
+        ebit_m   = None
+        if ebit and revenue:
+            try: ebit_m = sv(float(ebit) / float(revenue) * 100, -200, 100)
+            except: pass
+
+        # Interest coverage
+        int_exp = row.get("Interest Expense, Net")
+        int_cov = None
+        if ebit and int_exp:
+            try:
+                ie = abs(float(int_exp))
+                if ie > 0: int_cov = sv(float(ebit) / ie, -1000, 1000)
+            except: pass
+
+        # Liquidity & Leverage
+        cur_ratio = safe_div(cur_a, cur_l,  0, 100)
+        debt_eq   = safe_div(liab,  equity, -100, 1000)
+
+        # Growth (%)
+        def safe_pct(key, lo, hi):
+            v = row.get(key)
+            if v is None: return None
+            try:
+                f = float(v)
+                if math.isnan(f) or math.isinf(f): return None
+                return sv(f * 100, lo, hi)
+            except: return None
+
+        rev_g  = safe_pct("rev_growth_yoy", -100, 1000)
+        eps_g1 = safe_pct("eps_growth_yoy", -500, 2000)
+
+        # % from 52w high/low
+        pfh = pfl = None
+        if price and w52h and w52h > 0:
+            pfh = sv((float(price) / float(w52h) - 1) * 100, -100, 50)
+        if price and w52l and w52l > 0:
+            pfl = sv((float(price) / float(w52l) - 1) * 100, 0, 5000)
+
+        rows.append({
+            "ticker":         ticker,
+            "name":           name,
+            "sector":         sector,
+            "price":          price,
+            "market_cap":     sv(mktcap, 0, 1e14),
+            "pe":             pe,
+            "pb":             pb,
+            "ps":             ps,
+            "peg":            peg,
+            "ev_ebitda":      None,
+            "eps":            sv(eps_ttm, -1e5, 1e5),
+            "rev_growth":     rev_g,
+            "eps_growth1":    eps_g1,
+            "eps_growth5":    None,
+            "roe":            roe,
+            "roa":            roa,
+            "roic":           None,
+            "gross_margin":   gross_m,
+            "net_margin":     net_m,
+            "ebitda_margin":  ebit_m,
+            "div_yield":      None,
+            "debt_equity":    debt_eq,
+            "current_ratio":  cur_ratio,
+            "interest_cover": int_cov,
+            "beta":           None,
+            "week52_high":    w52h,
+            "week52_low":     w52l,
+            "pct_from_high":  pfh,
+            "pct_from_low":   pfl,
+            "graham_iv":      graham_iv,
+            "graham_upside":  graham_up,
+        })
+
+    print(f"[SCREENER] Built {len(rows)} rows ({skipped} skipped - low quality/market cap)", flush=True)
     return rows
 
-SECTOR_NORMALIZE = {
-    "Communication Services": "Communication Services",
-    "Consumer Discretionary": "Consumer Cyclical",
-    "Consumer Staples": "Consumer Defensive",
-    "Energy": "Energy",
-    "Financials": "Financials",
-    "Health Care": "Healthcare",
-    "Healthcare": "Healthcare",
-    "Industrials": "Industrials",
-    "Information Technology": "Technology",
-    "Technology": "Technology",
-    "Materials": "Basic Materials",
-    "Real Estate": "Real Estate",
-    "Utilities": "Utilities",
-}
 
 # ─── UPSERT HELPER ───────────────────────────────────────────
 def upsert_screener_rows(db: Session, rows: list):
-    """Upsert o lista de rows in screener_data folosind ON CONFLICT DO UPDATE."""
     if not rows:
         return
     stmt = pg_insert(models.ScreenerData).values(rows)
@@ -359,10 +518,70 @@ def upsert_screener_rows(db: Session, rows: list):
     db.execute(stmt)
     db.commit()
 
+
+# ─── FINNHUB BETA ENRICHMENT (doar S&P 500 pentru a economisi quota) ──
+_fh_sem  = asyncio.Semaphore(5)
+_fh_last = 0.0
+
+
+async def _fh_get_beta(client: httpx.AsyncClient, ticker: str) -> Optional[float]:
+    global _fh_last
+    async with _fh_sem:
+        now = time.monotonic()
+        wait = 0.15 - (now - _fh_last)
+        if wait > 0: await asyncio.sleep(wait)
+        _fh_last = time.monotonic()
+        try:
+            r = await client.get(
+                f"{FINNHUB_BASE}/stock/metric",
+                params={"symbol": ticker, "metric": "all", "token": FINNHUB_KEY},
+                timeout=8,
+            )
+            if r.status_code == 200:
+                return r.json().get("metric", {}).get("beta")
+        except: pass
+    return None
+
+
+async def _enrich_with_finnhub(rows: list) -> list:
+    """
+    Fetch beta din Finnhub.
+    Pentru a economisi quota Finnhub, facem beta doar pentru S&P 500.
+    Restul companiilor raman cu beta=None.
+    """
+    sp500_rows = [r for r in rows if r["ticker"] in SP500_TICKERS]
+    print(f"[SCREENER] Fetching beta for {len(sp500_rows)} S&P 500 tickers from Finnhub...", flush=True)
+
+    tickers = [r["ticker"] for r in sp500_rows]
+    async with httpx.AsyncClient(timeout=10) as client:
+        results = await asyncio.gather(
+            *[_fh_get_beta(client, t) for t in tickers],
+            return_exceptions=True,
+        )
+
+    # Map ticker → beta
+    beta_map = {}
+    for t, res in zip(tickers, results):
+        if isinstance(res, (int, float)):
+            try:
+                b = float(res)
+                if not math.isnan(b) and not math.isinf(b):
+                    beta_map[t] = round(b, 4)
+            except: pass
+
+    # Aplica beta pe rows
+    for row in rows:
+        if row["ticker"] in beta_map:
+            row["beta"] = beta_map[row["ticker"]]
+
+    print(f"[SCREENER] Beta enriched: {len(beta_map)}/{len(sp500_rows)}", flush=True)
+    return rows
+
+
 # ─── BACKGROUND REFRESH ──────────────────────────────────────
 async def do_refresh():
     global _refresh_running, _refresh_started_at
-    _refresh_running = True
+    _refresh_running    = True
     _refresh_started_at = time.time()
     t0 = time.time()
 
@@ -373,24 +592,26 @@ async def do_refresh():
     try:
         loop = asyncio.get_event_loop()
 
-        print("[SCREENER] Step 1: SimFin bulk download...", flush=True)
-        companies, prices = await loop.run_in_executor(None, _load_simfin_data)
+        # Step 1: Bulk download SimFin (toate companiile US)
+        print("[SCREENER] Step 1: SimFin bulk download (ALL US companies)...", flush=True)
+        data = await loop.run_in_executor(None, _load_all_simfin_data)
         print(f"[SCREENER] Bulk complete | {elapsed()}", flush=True)
 
-        print("[SCREENER] Step 2: Fetching fundamentals via v3 API...", flush=True)
-        fundamentals = await _fetch_all_fundamentals([])
-        print(f"[SCREENER] Fundamentals complete | {elapsed()}", flush=True)
-
-        print("[SCREENER] Step 3: Building rows...", flush=True)
-        from functools import partial as _partial
-        build_fn = _partial(_build_screener_rows, companies, prices, fundamentals)
-        rows = await loop.run_in_executor(None, build_fn)
+        # Step 2: Calcul metrici
+        print("[SCREENER] Step 2: Computing metrics...", flush=True)
+        rows = await loop.run_in_executor(None, lambda: _compute_screener_metrics(data))
         print(f"[SCREENER] Built {len(rows)} rows | {elapsed()}", flush=True)
 
-        print("[SCREENER] Step 3: Saving to PostgreSQL...", flush=True)
+        # Step 3: Enrich beta (S&P 500 only, Finnhub quota)
+        print("[SCREENER] Step 3: Enriching S&P 500 with Finnhub beta...", flush=True)
+        rows = await _enrich_with_finnhub(rows)
+        print(f"[SCREENER] Enrich complete | {elapsed()}", flush=True)
+
+        # Step 4: Upsert in DB
+        print("[SCREENER] Step 4: Saving to PostgreSQL...", flush=True)
         db = SessionLocal()
         try:
-            chunk = 500
+            chunk = 200
             total_saved = 0
             for i in range(0, len(rows), chunk):
                 upsert_screener_rows(db, rows[i:i+chunk])
@@ -403,8 +624,9 @@ async def do_refresh():
         logger.error(f"Refresh error: {e}", exc_info=True)
         print(f"[SCREENER] ERROR: {type(e).__name__}: {e}", flush=True)
     finally:
-        _refresh_running = False
+        _refresh_running    = False
         _refresh_started_at = None
+
 
 # ─── ENDPOINTS ───────────────────────────────────────────────
 
@@ -412,7 +634,7 @@ async def do_refresh():
 def get_screener_stocks(
     db: Session = Depends(get_db),
     background_tasks: BackgroundTasks = None,
-    current_user: models.User = Depends(auth.get_current_user)
+    current_user: models.User = Depends(auth.get_current_user),
 ):
     count = db.query(models.ScreenerData).count()
 
@@ -422,19 +644,19 @@ def get_screener_stocks(
 
     age_hours = 999
     if latest and latest[0]:
-        age_hours = (datetime.now(timezone.utc) - latest[0].replace(tzinfo=timezone.utc)).total_seconds() / 3600
+        age_hours = (
+            datetime.now(timezone.utc) - latest[0].replace(tzinfo=timezone.utc)
+        ).total_seconds() / 3600
 
-    is_stale = age_hours > 24
+    is_stale       = age_hours > 24
     should_refresh = (count == 0 or is_stale) and not _refresh_running
 
     if count == 0 and should_refresh and background_tasks:
         background_tasks.add_task(do_refresh)
         return {
-            "stocks": [],
-            "count": 0,
-            "cached": False,
+            "stocks": [], "count": 0, "cached": False,
             "refreshing": True,
-            "message": "Baza de date e goala. Refresh pornit automat in background (~2-3 min)."
+            "message": "DB goala. Refresh pornit automat (~8-12 min pentru toate companiile US).",
         }
 
     if should_refresh and background_tasks:
@@ -444,48 +666,46 @@ def get_screener_stocks(
         models.ScreenerData.market_cap.desc().nullslast()
     ).all()
 
-    stocks = []
-    for r in rows:
-        stocks.append({
-            "ticker":        r.ticker,
-            "name":          r.name,
-            "sector":        r.sector,
-            "price":         r.price,
-            "market_cap":    r.market_cap,
-            "pe":            r.pe,
-            "pb":            r.pb,
-            "ps":            r.ps,
-            "peg":           r.peg,
-            "ev_ebitda":     r.ev_ebitda,
-            "eps":           r.eps,
-            "eps_growth1":   r.eps_growth1,
-            "eps_growth5":   r.eps_growth5,
-            "rev_growth":    r.rev_growth,
-            "roe":           r.roe,
-            "roa":           r.roa,
-            "roic":          r.roic,
-            "gross_margin":  r.gross_margin,
-            "net_margin":    r.net_margin,
-            "ebitda_margin": r.ebitda_margin,
-            "div_yield":     r.div_yield,
-            "debt_equity":   r.debt_equity,
-            "current_ratio": r.current_ratio,
-            "interest_cover":r.interest_cover,
-            "beta":          r.beta,
-            "week52_high":   r.week52_high,
-            "week52_low":    r.week52_low,
-            "pct_from_high": r.pct_from_high,
-            "pct_from_low":  r.pct_from_low,
-            "graham_iv":     r.graham_iv,
-            "graham_upside": r.graham_upside,
-        })
+    stocks = [{
+        "ticker":         r.ticker,
+        "name":           r.name,
+        "sector":         r.sector,
+        "price":          r.price,
+        "market_cap":     r.market_cap,
+        "pe":             r.pe,
+        "pb":             r.pb,
+        "ps":             r.ps,
+        "peg":            r.peg,
+        "ev_ebitda":      r.ev_ebitda,
+        "eps":            r.eps,
+        "eps_growth1":    r.eps_growth1,
+        "eps_growth5":    r.eps_growth5,
+        "rev_growth":     r.rev_growth,
+        "roe":            r.roe,
+        "roa":            r.roa,
+        "roic":           r.roic,
+        "gross_margin":   r.gross_margin,
+        "net_margin":     r.net_margin,
+        "ebitda_margin":  r.ebitda_margin,
+        "div_yield":      r.div_yield,
+        "debt_equity":    r.debt_equity,
+        "current_ratio":  r.current_ratio,
+        "interest_cover": r.interest_cover,
+        "beta":           r.beta,
+        "week52_high":    r.week52_high,
+        "week52_low":     r.week52_low,
+        "pct_from_high":  r.pct_from_high,
+        "pct_from_low":   r.pct_from_low,
+        "graham_iv":      r.graham_iv,
+        "graham_upside":  r.graham_upside,
+    } for r in rows]
 
     return {
-        "stocks":    stocks,
-        "count":     len(stocks),
-        "cached":    True,
+        "stocks":     stocks,
+        "count":      len(stocks),
+        "cached":     True,
         "refreshing": _refresh_running,
-        "is_stale":  is_stale,
+        "is_stale":   is_stale,
         "updated_at": latest[0].isoformat() if latest and latest[0] else None,
     }
 
@@ -493,134 +713,46 @@ def get_screener_stocks(
 @router.get("/prices-live")
 async def get_live_prices(
     tickers: str,
-    current_user: models.User = Depends(auth.get_current_user)
+    current_user: models.User = Depends(auth.get_current_user),
 ):
-    FINNHUB_KEY = os.getenv("FINNHUB_API_KEY", "")
     ticker_list = [t.strip().upper() for t in tickers.split(",") if t.strip()][:50]
-
     prices = {}
     async with httpx.AsyncClient(timeout=10) as client:
-        tasks = [
-            client.get(
-                "https://finnhub.io/api/v1/quote",
-                params={"symbol": t, "token": FINNHUB_KEY},
-            )
+        results = await asyncio.gather(*[
+            client.get("https://finnhub.io/api/v1/quote",
+                       params={"symbol": t, "token": FINNHUB_KEY})
             for t in ticker_list
-        ]
-        results = await asyncio.gather(*tasks, return_exceptions=True)
+        ], return_exceptions=True)
 
     for ticker, res in zip(ticker_list, results):
-        if isinstance(res, Exception):
-            continue
+        if isinstance(res, Exception): continue
         if res.status_code == 200:
-            data = res.json()
-            c = data.get("c")
-            pc = data.get("pc")
+            d  = res.json()
+            c  = d.get("c")
+            pc = d.get("pc")
             if c and c > 0:
                 prices[ticker] = {
-                    "price": round(c, 2),
+                    "price":      round(c, 2),
                     "change_pct": round((c - pc) / pc * 100, 2) if pc and pc > 0 else None,
                     "prev_close": round(pc, 2) if pc else None,
                 }
-
     return {"prices": prices, "count": len(prices)}
+
 
 @router.post("/refresh")
 async def trigger_refresh(
     background_tasks: BackgroundTasks,
-    current_user: models.User = Depends(auth.get_current_user)
+    current_user: models.User = Depends(auth.get_current_user),
 ):
     global _refresh_running
-
     if _refresh_running:
         elapsed = round(time.time() - (_refresh_started_at or time.time()))
-        return {
-            "status": "already_running",
-            "message": f"Refresh deja in curs ({elapsed}s). Asteapta finalizarea.",
-            "elapsed_seconds": elapsed
-        }
-
+        return {"status": "already_running", "elapsed_seconds": elapsed,
+                "message": f"Refresh in curs ({elapsed}s). Asteapta finalizarea."}
     background_tasks.add_task(do_refresh)
-    return {
-        "status": "started",
-        "message": "Refresh pornit. Va dura 5-15 minute. Pagina se va actualiza automat."
-    }
+    return {"status": "started",
+            "message": "Refresh pornit. Dureaza ~8-12 minute pentru toate companiile US."}
 
-
-@router.get("/debug/simfin")
-async def debug_simfin():
-    import httpx as _httpx
-    KEY = os.getenv("SIMFIN_API_KEY", "")
-    BASE = "https://prod.simfin.com/api/v3"
-    BULK = "https://prod.simfin.com/api/bulk-download/s3"
-    headers = {"Authorization": f"api-key {KEY}"}
-    results = {}
-
-    async with _httpx.AsyncClient(timeout=15) as client:
-        tests = [
-            ("v3_prices", f"{BASE}/companies/prices/compact",
-             {"ticker": "AAPL", "start": "2025-01-01"}),
-            ("v3_stmt_FY", f"{BASE}/companies/statements/compact",
-             {"ticker": "AAPL", "statements": "derived", "period": "FY"}),
-            ("v3_stmt_TTM", f"{BASE}/companies/statements/compact",
-             {"ticker": "AAPL", "statements": "derived", "period": "TTM"}),
-            ("v3_stmt_Q4", f"{BASE}/companies/statements/compact",
-             {"ticker": "AAPL", "statements": "derived", "period": "Q4"}),
-            ("bulk_companies", BULK, {"dataset": "companies", "market": "us"}),
-            ("bulk_derived_annual", BULK, {"dataset": "derived", "variant": "annual", "market": "us"}),
-            ("bulk_derived_sp", BULK, {"dataset": "derived-shareprices", "variant": "latest", "market": "us"}),
-            ("bulk_shareprices", BULK, {"dataset": "shareprices", "variant": "latest", "market": "us"}),
-        ]
-        for name, url, params in tests:
-            try:
-                r = await client.get(url, params=params, headers=headers)
-                body = r.text[:120]
-                if r.status_code == 200:
-                    try:
-                        data = r.json()
-                        if isinstance(data, list) and data:
-                            item = data[0]
-                            cols = item.get("columns", list(item.keys())[:5]) if isinstance(item, dict) else []
-                            body = f"OK rows={len(data)} cols={cols[:8]}"
-                        else:
-                            body = f"OK size={len(r.content)//1024}KB"
-                    except: body = f"OK size={len(r.content)//1024}KB"
-                results[name] = {"status": r.status_code, "info": body}
-            except Exception as e:
-                results[name] = {"status": "error", "info": str(e)[:80]}
-
-    return results
-
-
-@router.get("/debug/simfin-structure")
-async def debug_simfin_structure():
-    import httpx as _httpx
-    KEY = os.getenv("SIMFIN_API_KEY", "")
-    headers = {"Authorization": f"api-key {KEY}"}
-
-    async with _httpx.AsyncClient(timeout=15) as client:
-        r = await client.get(
-            "https://prod.simfin.com/api/v3/companies/statements/compact",
-            params={"ticker": "AAPL", "statements": "derived", "period": "FY"},
-            headers=headers,
-        )
-        if r.status_code != 200:
-            return {"status": r.status_code, "body": r.text[:500]}
-
-        data = r.json()
-        if isinstance(data, list) and data:
-            item = data[0]
-            result = {
-                "top_level_keys": list(item.keys()) if isinstance(item, dict) else type(data).__name__,
-                "raw_first_item": str(item)[:2000],
-            }
-            if isinstance(item, dict):
-                for k, v in item.items():
-                    if isinstance(v, list) and v:
-                        result[f"key_{k}_type"] = str(type(v[0]))
-                        result[f"key_{k}_first"] = str(v[0])[:300]
-            return result
-        return {"data_type": str(type(data)), "raw": str(data)[:500]}
 
 @router.get("/refresh/ping")
 def refresh_ping():
@@ -631,7 +763,6 @@ def refresh_ping():
         db.close()
     except Exception as e:
         return {"error": str(e), "running": _refresh_running}
-
     return {
         "running":         _refresh_running,
         "elapsed_seconds": round(time.time() - _refresh_started_at) if _refresh_running and _refresh_started_at else None,
@@ -641,9 +772,7 @@ def refresh_ping():
 
 
 @router.get("/refresh/status")
-def refresh_status(
-    current_user: models.User = Depends(auth.get_current_user)
-):
+def refresh_status(current_user: models.User = Depends(auth.get_current_user)):
     db_count = 0
     latest_updated = None
     try:
@@ -656,28 +785,24 @@ def refresh_status(
             latest_updated = latest[0].isoformat()
         db.close()
     except: pass
-
     return {
-        "running":          _refresh_running,
-        "elapsed_seconds":  round(time.time() - _refresh_started_at) if _refresh_running and _refresh_started_at else None,
-        "companies_in_db":  db_count,
-        "last_updated":     latest_updated,
-        "status_message":   "In curs de sincronizare..." if _refresh_running else (
-                                f"{db_count} companii in DB" if db_count > 0 else "DB goala - apasa Refresh"
-                            ),
+        "running":         _refresh_running,
+        "elapsed_seconds": round(time.time() - _refresh_started_at) if _refresh_running and _refresh_started_at else None,
+        "companies_in_db": db_count,
+        "last_updated":    latest_updated,
+        "status_message":  "In curs de sincronizare..." if _refresh_running else (
+            f"{db_count} companii in DB" if db_count > 0 else "DB goala - apasa Refresh"
+        ),
     }
 
 
 @router.get("/sectors")
 def get_sectors(
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user)
+    current_user: models.User = Depends(auth.get_current_user),
 ):
     rows = db.query(models.ScreenerData.sector).distinct().all()
-    sectors = sorted(set(
-        r[0] for r in rows
-        if r[0] and r[0] not in ("Unknown", "None", "")
-    ))
+    sectors = sorted(set(r[0] for r in rows if r[0] and r[0] not in ("Unknown", "None", "")))
     return {"sectors": sectors}
 
 
@@ -689,70 +814,61 @@ async def cron_refresh(
     expected = os.getenv("SCREENER_CRON_SECRET", "")
     if not expected or x_cron_secret != expected:
         raise HTTPException(status_code=401, detail="Invalid cron secret")
-
     global _refresh_running
     if _refresh_running:
-        elapsed = round(time.time() - (_refresh_started_at or time.time()))
-        return {"status": "already_running", "elapsed_seconds": elapsed}
-
+        return {"status": "already_running"}
     background_tasks.add_task(do_refresh)
-    logger.info("Cron refresh triggered by Cloud Scheduler")
     return {"status": "started", "triggered_by": "cron"}
 
-# ─── SAVED SCREENERS CRUD ────────────────────────────────────
 
+# ─── SAVED SCREENERS CRUD ────────────────────────────────────
 class ScreenerSaveRequest(BaseModel):
     name: str
     filters: dict
     columns: list
 
+
 @router.get("/saved")
 def get_saved_screeners(
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user)
+    current_user: models.User = Depends(auth.get_current_user),
 ):
     screeners = db.query(models.SavedScreener).filter(
         models.SavedScreener.user_id == current_user.id
     ).order_by(models.SavedScreener.created_at.desc()).all()
-    return [
-        {
-            "id": s.id, "name": s.name,
-            "filters": json.loads(s.filters) if s.filters else {},
-            "columns": json.loads(s.columns) if s.columns else [],
-            "created_at": s.created_at.isoformat() if s.created_at else None,
-        }
-        for s in screeners
-    ]
+    return [{
+        "id": s.id, "name": s.name,
+        "filters":    json.loads(s.filters) if s.filters else {},
+        "columns":    json.loads(s.columns) if s.columns else [],
+        "created_at": s.created_at.isoformat() if s.created_at else None,
+    } for s in screeners]
+
 
 @router.post("/saved")
 def save_screener(
     payload: ScreenerSaveRequest,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user)
+    current_user: models.User = Depends(auth.get_current_user),
 ):
     s = models.SavedScreener(
-        user_id = current_user.id,
-        name    = payload.name,
-        filters = json.dumps(payload.filters),
-        columns = json.dumps(payload.columns),
+        user_id=current_user.id, name=payload.name,
+        filters=json.dumps(payload.filters), columns=json.dumps(payload.columns),
     )
-    db.add(s)
-    db.commit()
-    db.refresh(s)
+    db.add(s); db.commit(); db.refresh(s)
     return {"id": s.id, "name": s.name}
+
 
 @router.delete("/saved/{screener_id}")
 def delete_screener(
     screener_id: int,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user)
+    current_user: models.User = Depends(auth.get_current_user),
 ):
     s = db.query(models.SavedScreener).filter(
         models.SavedScreener.id == screener_id,
-        models.SavedScreener.user_id == current_user.id
+        models.SavedScreener.user_id == current_user.id,
     ).first()
     if not s:
         raise HTTPException(status_code=404, detail="Screener negasit")
-    db.delete(s)
-    db.commit()
+    db.delete(s); db.commit()
     return {"deleted": True}
