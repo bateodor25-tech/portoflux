@@ -520,14 +520,25 @@ def _compute_screener_metrics(data: dict) -> list:
         # Normalizare shares - detectie automata scalare gresita
         original_shares = shares_raw_v
         
+        # Detectam daca shares sunt deja in milioane sau in unitati reale
+        # Apple are ~15B shares = 15,000,000,000 (unitati reale)
+        # Daca vedem 15,000 (adica 15K), probabil e deja in milioane
+        # Daca vedem 15,000,000,000, e in unitati reale
+        
+        # Test: calculam market cap si verificam daca e rezonabil
+        # Daca shares < 1M, probabil e deja in milioane
+        if shares_raw_v < 1_000_000:
+            # Shares par a fi deja in milioane, convertim la unitati reale
+            shares_raw_v = shares_raw_v * 1_000_000
+        
         # Daca shares e absurd de mare (>50B), posibil e deja in alta unitate
         if shares_raw_v > MAX_SHARES_RAW:
-            # Incercam sa impartim la 1M (poate e in unitati de milioane)
+            # Incercam sa impartim la 1M (poate e in unitati de milioane gresit raportat)
             if shares_raw_v > 1_000_000_000_000:  # Peste 1 trilion
                 shares_raw_v = shares_raw_v / 1_000_000
             
             # Daca inca e prea mare, sari peste
-            if shares_raw_v > MAX_SHARES_RAW:
+            if shares_raw_v > MAX_MARKET_CAP / price:  # Max shares based on price and max mktcap
                 skipped['shares_outlier'] += 1
                 print(f"[SKIP_SHARES] {ticker}: original={original_shares:,.0f}, "
                       f"normalized={shares_raw_v:,.0f} (still too high)", flush=True)
@@ -535,13 +546,33 @@ def _compute_screener_metrics(data: dict) -> list:
 
         mktcap   = price * shares_raw_v
         shares_M = shares_raw_v / 1_000_000
+        
+        # Validate shares_M is reasonable
+        if shares_M <= 0 or shares_M > 50_000:  # Max 50B shares (no company has more)
+            skipped['shares_outlier'] += 1
+            print(f"[SKIP_SHARES_M] {ticker}: shares_M={shares_M:.2f} out of range", flush=True)
+            continue
 
-        # Sanity check market cap
-        if mktcap > MAX_MARKET_CAP:
+        # Sanity check market cap - mai strict
+        # Nici o companie reala nu are >$10T market cap
+        if mktcap > MAX_MARKET_CAP or mktcap > 10_000_000_000_000:
             skipped['mktcap_insane'] += 1
             print(f"[SKIP_MKTCAP] {ticker}: mktcap=${mktcap/1e12:.2f}T "
-                  f"(shares={shares_raw_v:,.0f}, price={price})", flush=True)
+                  f"(shares={shares_raw_v:,.0f}, price=${price})", flush=True)
             continue
+        
+        # Additional sanity: check if mktcap is suspiciously high for the ticker
+        # SPACs and small companies shouldn't have >$100B market cap
+        if mktcap > 100_000_000_000:  # $100B
+            # Check if it's a known mega-cap (top 20)
+            known_megacaps = {'AAPL', 'MSFT', 'GOOGL', 'GOOG', 'AMZN', 'NVDA', 'TSLA', 'META', 
+                             'BRK.B', 'BRK-A', 'UNH', 'JPM', 'V', 'JNJ', 'WMT', 'XOM', 'MA', 
+                             'PG', 'HD', 'CVX', 'LLY', 'ABBV', 'MRK', 'PEP', 'KO', 'BAC', 
+                             'AVGO', 'PFE', 'TMO', 'COST', 'DIS', 'CSCO', 'ABT', 'ADBE', 
+                             'WFC', 'ACN', 'VZ', 'CRM', 'TXN', 'DHR', 'PM', 'NEE', 'RTX',
+                             'LIN', 'NKE', 'BMY', 'QCOM', 'UPS', 'T', 'LOW', 'SBUX'}
+            if ticker not in known_megacaps:
+                print(f"[WARN_LARGE_CAP] {ticker}: mktcap=${mktcap/1e9:.1f}B - unusual, keeping but flagged", flush=True)
 
         # Fundamentals (milioane USD)
         ni_M     = fv(row.get('ttm_Net Income'))
@@ -576,8 +607,16 @@ def _compute_screener_metrics(data: dict) -> list:
                     eps_ttm = ni_M / shares_raw_v
 
         # Per-share calculations
+        # Book Value Per Share = Total Equity / Shares Outstanding
+        # Equity is in millions, shares_M is in millions → result is $ per share
         book_ps = ratio(equity_M, shares_M, -1e6, 1e6)
         rev_ps  = ratio(rev_M,    shares_M,     0, 1e6)
+        
+        # Debug pentru P/B si P/S problematice
+        if book_ps is None and equity_M is not None:
+            print(f"[DEBUG_PB] {ticker}: equity_M={equity_M}, shares_M={shares_M}, shares_raw={shares_raw_v}", flush=True)
+        if rev_ps is None and rev_M is not None:
+            print(f"[DEBUG_PS] {ticker}: rev_M={rev_M}, shares_M={shares_M}", flush=True)
 
         # Valuation
         pe  = ratio(price, eps_ttm, -500, 5000) if eps_ttm else None
@@ -742,7 +781,8 @@ def _compute_screener_metrics(data: dict) -> list:
                     metric_coverage[k] = metric_coverage.get(k, 0) + 1
         
         print("[SCREENER] Metric coverage (% with data):", flush=True)
-        key_metrics = ['ev_ebitda', 'peg', 'roic', 'interest_cover', 'current_ratio', 
+        key_metrics = ['pe', 'pb', 'ps', 'ev_ebitda', 'peg', 'roic', 
+                       'interest_cover', 'current_ratio', 
                        'eps_growth1', 'eps_growth5', 'ebitda_margin']
         for m in key_metrics:
             count = metric_coverage.get(m, 0)
@@ -756,7 +796,7 @@ def _compute_screener_metrics(data: dict) -> list:
         mc_str = (f"${mc/1e12:.2f}T" if mc >= 1e12 else
                   f"${mc/1e9:.1f}B"  if mc >= 1e9  else f"${mc/1e6:.0f}M")
         print(f"[TOP] {r['ticker']:<6} mktcap={mc_str:>10} "
-              f"pe={str(r['pe']):<8} pb={str(r['pb']):<7} "
+              f"pe={str(r['pe']):<8} pb={str(r['pb']):<7} ps={str(r['ps']):<7}"
               f"eps={r['eps']} roe={r['roe']} ev_ebitda={r['ev_ebitda']}", flush=True)
 
     return rows
