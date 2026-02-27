@@ -458,7 +458,12 @@ def _compute_screener_metrics(data: dict) -> list:
     # Check P/B and P/S coverage
     pb_count = sum(1 for r in rows if r['pb'] is not None)
     ps_count = sum(1 for r in rows if r['ps'] is not None)
-    print(f"[SCREENER] P/B coverage: {pb_count}/{len(rows)}, P/S coverage: {ps_count}/{len(rows)}", flush=True)
+    pe_count = sum(1 for r in rows if r['pe'] is not None)
+    print(f"[SCREENER] COVERAGE REPORT: PE={pe_count}/{len(rows)}, PB={pb_count}/{len(rows)}, PS={ps_count}/{len(rows)}", flush=True)
+    
+    # Show sample rows with their metrics
+    for r in rows[:5]:
+        print(f"[SCREENER] SAMPLE {r['ticker']}: price={r['price']}, PE={r['pe']}, PB={r['pb']}, PS={r['ps']}, mktcap={r['market_cap']/1e9:.1f}B", flush=True)
     
     return rows
 
