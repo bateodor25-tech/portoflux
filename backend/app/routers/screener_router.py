@@ -170,10 +170,10 @@ def load_sp500_data():
             rev_ttm = t_inc['Revenue'].sum() if 'Revenue' in t_inc.columns else None
             gp_ttm = t_inc['Gross Profit'].sum() if 'Gross Profit' in t_inc.columns else None
             
-            # EPS TTM
+            # EPS TTM - ni_ttm is in actual dollars, shares is actual count
             eps_ttm = None
-            if ni_ttm is not None and shares_M > 0:
-                eps_ttm = ni_ttm / shares_M
+            if ni_ttm is not None and shares > 0:
+                eps_ttm = ni_ttm / shares
             
             # Get latest balance sheet data
             t_bal = balance[balance['Ticker'] == ticker]
@@ -190,9 +190,9 @@ def load_sp500_data():
             st_debt = fv(latest_bal.get('Short Term Debt'))
             cash = fv(latest_bal.get('Cash, Cash Equivalents & Short Term Investments'))
             
-            # Calculate per-share values
-            book_ps = safe_div(equity, shares_M) if equity else None
-            rev_ps = safe_div(rev_ttm, shares_M) if rev_ttm else None
+            # Calculate per-share values (equity and rev_ttm are in actual dollars)
+            book_ps = safe_div(equity, shares) if equity else None
+            rev_ps = safe_div(rev_ttm, shares) if rev_ttm else None
             
             # Calculate ratios
             pe = None
@@ -235,10 +235,14 @@ def load_sp500_data():
                 if total_debt > 0:
                     debt_equity = total_debt / equity
             
-            # Company info
+            # Company info - try different column names
             comp_row = companies[companies['Ticker'] == ticker].iloc[0]
             name = comp_row.get('Company Name') or comp_row.get('Name') or ticker
-            sector = comp_row.get('Sector', 'Unknown')
+            # Try multiple possible sector column names
+            sector = (comp_row.get('Sector') or 
+                     comp_row.get('Industry') or 
+                     comp_row.get('industry') or 
+                     comp_row.get('sector') or 'Unknown')
             
             results.append({
                 'ticker': ticker,
