@@ -64,8 +64,10 @@ MIN_FISCAL_YEAR = 2015
 MAX_SHARES_RAW  = 50_000_000_000  # 50B — elimina outlieri SPAC
 MAX_MARKET_CAP  = 15_000_000_000_000  # 15T — sanity check
 
-# Top 2000 tickere pentru Finnhub enrichment (nu doar S&P 500)
-TOP_N_FINNHUB = 2000
+# Finnhub enrichment - DISABLED by default to avoid rate limits
+# Set ENABLE_FINNHUB=1 in .env to enable (requires paid plan or very small universe)
+TOP_N_FINNHUB = int(os.getenv("TOP_N_FINNHUB", "100"))
+ENABLE_FINNHUB = os.getenv("ENABLE_FINNHUB", "").lower() in ("1", "true", "yes")
 
 SP500_TICKERS = set([
     "MMM","AOS","ABT","ABBV","ACN","ADBE","AMD","AES","AFL","A","APD","ABNB","AKAM",
@@ -155,6 +157,37 @@ def _setup_simfin():
     os.makedirs("/tmp/simfin_data", exist_ok=True)
 
 
+# ─── CSV CACHE ────────────────────────────────────────────────────────────────
+CSV_CACHE_DIR = "/tmp/simfin_csv_cache"
+CSV_CACHE_FILE = os.path.join(CSV_CACHE_DIR, "screener_data.csv")
+os.makedirs(CSV_CACHE_DIR, exist_ok=True)
+
+def _save_to_csv(rows: list):
+    """Save computed metrics to CSV for fast reload."""
+    if not rows:
+        return
+    import pandas as pd
+    df = pd.DataFrame(rows)
+    df.to_csv(CSV_CACHE_FILE, index=False)
+    print(f"[SCREENER] Saved {len(rows)} rows to {CSV_CACHE_FILE}", flush=True)
+
+def _load_from_csv() -> list:
+    """Load metrics from CSV if available."""
+    import pandas as pd
+    if not os.path.exists(CSV_CACHE_FILE):
+        return None
+    try:
+        df = pd.read_csv(CSV_CACHE_FILE)
+        # Convert NaN to None
+        df = df.where(pd.notna(df), None)
+        rows = df.to_dict('records')
+        print(f"[SCREENER] Loaded {len(rows)} rows from CSV cache", flush=True)
+        return rows
+    except Exception as e:
+        print(f"[SCREENER] Failed to load CSV: {e}", flush=True)
+        return None
+
+
 # ─── LOAD DATA ────────────────────────────────────────────────────────────────
 def _load_all_simfin_data() -> dict:
     _setup_simfin()
@@ -177,6 +210,14 @@ def _load_all_simfin_data() -> dict:
 
     print("[SCREENER] Loading shareprices latest...", flush=True)
     prices = sf.load_shareprices(variant='latest', market='us', refresh_days=RD).reset_index()
+    
+    # Also load daily prices for 52-week high/low calculation (SimFin Starter feature)
+    print("[SCREENER] Loading shareprices daily (for 52W high/low)...", flush=True)
+    try:
+        prices_daily = sf.load_shareprices(variant='daily', market='us', refresh_days=RD).reset_index()
+    except Exception as e:
+        print(f"[SCREENER] Could not load daily prices: {e}", flush=True)
+        prices_daily = None
 
     # Log exact coloanele disponibile
     print(f"[SF_COLS] income:   {sorted(income.columns.tolist())}", flush=True)
@@ -185,7 +226,7 @@ def _load_all_simfin_data() -> dict:
     print(f"[SF_COLS] prices:   {sorted(prices.columns.tolist())}", flush=True)
 
     return dict(companies=companies, income=income,
-                balance=balance, cashflow=cashflow, prices=prices)
+                balance=balance, cashflow=cashflow, prices=prices, prices_daily=prices_daily)
 
 
 # ─── COMPUTE METRICS ──────────────────────────────────────────────────────────
@@ -422,6 +463,31 @@ def _compute_screener_metrics(data: dict) -> list:
     keep_px = ['Ticker', price_col] + ([div_col] if div_col else [])
     latest  = latest.merge(px_last[keep_px], on='Ticker', how='left')
     latest  = latest.merge(cinfo, on='Ticker', how='left')
+    
+    # ── Calculate 52-week high/low from daily prices (SimFin) ─────────────────
+    week52_data = {}
+    if prices_daily is not None and len(prices_daily) > 0:
+        print("[SCREENER] Computing 52-week high/low from daily prices...", flush=True)
+        # Filter to last 252 trading days (~1 year)
+        if 'Date' in prices_daily.columns:
+            prices_daily['Date'] = pd.to_datetime(prices_daily['Date'])
+            last_date = prices_daily['Date'].max()
+            one_year_ago = last_date - pd.Timedelta(days=365)
+            recent = prices_daily[prices_daily['Date'] >= one_year_ago]
+        else:
+            recent = prices_daily
+        
+        # Use Adj. Close or Close
+        price_col_daily = 'Adj. Close' if 'Adj. Close' in recent.columns else 'Close'
+        if price_col_daily in recent.columns:
+            for ticker in recent['Ticker'].unique():
+                ticker_data = recent[recent['Ticker'] == ticker][price_col_daily]
+                if len(ticker_data) > 50:  # Need sufficient data
+                    week52_data[ticker] = {
+                        'high': float(ticker_data.max()),
+                        'low': float(ticker_data.min())
+                    }
+            print(f"[SCREENER] Computed 52W data for {len(week52_data)} tickers", flush=True)
 
     # ── Build rows ────────────────────────────────────────────────────────────
     rows    = []
@@ -617,6 +683,19 @@ def _compute_screener_metrics(data: dict) -> list:
                 div_ps    = div_M / shares_M
                 div_yield = sv(div_ps / price * 100, 0, 50)
 
+        # Get 52-week data from SimFin daily prices (if available)
+        w52h = None
+        w52l = None
+        pct_high = None
+        pct_low = None
+        if ticker in week52_data:
+            w52h = week52_data[ticker]['high']
+            w52l = week52_data[ticker]['low']
+            if price and w52h and w52h > 0:
+                pct_high = round((price / w52h - 1) * 100, 2)
+            if price and w52l and w52l > 0:
+                pct_low = round((price / w52l - 1) * 100, 2)
+        
         rows.append({
             "ticker":         ticker,
             "name":           name,
@@ -642,11 +721,11 @@ def _compute_screener_metrics(data: dict) -> list:
             "debt_equity":    debt_eq,
             "current_ratio":  cur_ratio,
             "interest_cover": int_cov,
-            "beta":           None,    # populate in Finnhub step
-            "week52_high":    None,    # populate in Finnhub step
-            "week52_low":     None,    # populate in Finnhub step
-            "pct_from_high":  None,    # populate in Finnhub step
-            "pct_from_low":   None,    # populate in Finnhub step
+            "beta":           None,    # only from Finnhub (optional)
+            "week52_high":    w52h,
+            "week52_low":     w52l,
+            "pct_from_high":  pct_high,
+            "pct_from_low":   pct_low,
             "graham_iv":      graham_iv,
             "graham_upside":  graham_up,
         })
@@ -725,8 +804,18 @@ async def _fh_get_metrics(client: httpx.AsyncClient, ticker: str) -> dict:
 
 
 async def _enrich_with_finnhub(rows: list) -> list:
-    """Enriches top N rows with beta + 52W High/Low + dividend yield from Finnhub."""
-    # Sortam dupa market cap si luam top N (nu doar S&P 500)
+    """Enriches top N rows with beta + 52W High/Low + dividend yield from Finnhub.
+    DISABLED by default - only enable if you have paid Finnhub or small universe."""
+    
+    if not ENABLE_FINNHUB:
+        print(f"[SCREENER] Finnhub enrichment SKIPPED (set ENABLE_FINNHUB=1 to enable)", flush=True)
+        return rows
+    
+    if not FINNHUB_KEY:
+        print(f"[SCREENER] Finnhub enrichment SKIPPED (no FINNHUB_API_KEY)", flush=True)
+        return rows
+    
+    # Sortam dupa market cap si luam top N
     sorted_indices = sorted(
         range(len(rows)), 
         key=lambda i: rows[i].get('market_cap') or 0, 
@@ -734,7 +823,7 @@ async def _enrich_with_finnhub(rows: list) -> list:
     )[:TOP_N_FINNHUB]
     
     tickers_to_enrich = [rows[i]["ticker"] for i in sorted_indices]
-    print(f"[SCREENER] Finnhub enrichment: top {len(tickers_to_enrich)} companies by market cap...", flush=True)
+    print(f"[SCREENER] Finnhub enrichment: top {len(tickers_to_enrich)} companies...", flush=True)
 
     async with httpx.AsyncClient(timeout=10) as client:
         results = await asyncio.gather(
@@ -773,15 +862,32 @@ async def _enrich_with_finnhub(rows: list) -> list:
 
 
 # ─── BACKGROUND REFRESH ───────────────────────────────────────────────────────
-async def do_refresh():
+async def do_refresh(use_cache=False):
     global _refresh_running, _refresh_started_at
     _refresh_running    = True
     _refresh_started_at = time.time()
     t0 = time.time()
     el = lambda: f"{time.time()-t0:.0f}s"
 
-    print(f"[SCREENER] START {datetime.now(timezone.utc).isoformat()}", flush=True)
+    print(f"[SCREENER] START {datetime.now(timezone.utc).isoformat()} | use_cache={use_cache}", flush=True)
     try:
+        # Try to load from CSV cache first
+        if use_cache:
+            rows = _load_from_csv()
+            if rows:
+                print(f"[SCREENER] Loaded from CSV cache: {len(rows)} rows | {el()}", flush=True)
+                # Still need to save to DB
+                db = SessionLocal()
+                try:
+                    saved = 0
+                    for i in range(0, len(rows), 200):
+                        upsert_screener_rows(db, rows[i:i + 200])
+                        saved += len(rows[i:i + 200])
+                    print(f"[SCREENER] SAVED {saved} rows from cache | {el()}", flush=True)
+                finally:
+                    db.close()
+                return
+
         loop = asyncio.get_event_loop()
 
         data = await loop.run_in_executor(None, _load_all_simfin_data)
@@ -792,6 +898,9 @@ async def do_refresh():
 
         rows = await _enrich_with_finnhub(rows)
         print(f"[SCREENER] Finnhub done | {el()}", flush=True)
+        
+        # Save to CSV for fast reload
+        await loop.run_in_executor(None, lambda: _save_to_csv(rows))
 
         db = SessionLocal()
         try:
@@ -970,6 +1079,36 @@ async def cron_refresh(
     if _refresh_running: return {"status": "already_running"}
     background_tasks.add_task(do_refresh)
     return {"status": "started", "triggered_by": "cron"}
+
+
+@router.post("/refresh/from-cache")
+async def refresh_from_cache(
+    background_tasks: BackgroundTasks,
+    current_user: models.User = Depends(auth.get_current_user),
+):
+    """Refresh from CSV cache instead of downloading from SimFin."""
+    global _refresh_running
+    if _refresh_running:
+        return {"status": "already_running"}
+    if not os.path.exists(CSV_CACHE_FILE):
+        raise HTTPException(status_code=404, detail="No CSV cache found. Run full refresh first.")
+    background_tasks.add_task(do_refresh, use_cache=True)
+    return {"status": "started_from_cache"}
+
+
+@router.get("/export/csv")
+def export_csv(
+    current_user: models.User = Depends(auth.get_current_user),
+):
+    """Download screener data as CSV."""
+    if os.path.exists(CSV_CACHE_FILE):
+        from fastapi.responses import FileResponse
+        return FileResponse(
+            CSV_CACHE_FILE,
+            media_type="text/csv",
+            filename="screener_data.csv"
+        )
+    raise HTTPException(status_code=404, detail="No CSV export available")
 
 
 # ─── SAVED SCREENERS CRUD ─────────────────────────────────────────────────────
