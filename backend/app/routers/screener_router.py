@@ -100,6 +100,9 @@ def get_simfin_data():
 def process_sp500_data(companies_df, income_df, balance_df, prices_df):
     """Process S&P 500 data and return list of dicts"""
     
+    # Debug: print available columns
+    print(f"[SCREENER DEBUG] Companies columns: {list(companies_df.columns)}", flush=True)
+    
     # Filter to S&P 500
     companies_df = companies_df[companies_df['Ticker'].isin(SP500_TICKERS)].copy()
     print(f"[SCREENER] S&P 500 companies found: {len(companies_df)}", flush=True)
@@ -131,10 +134,18 @@ def process_sp500_data(companies_df, income_df, balance_df, prices_df):
             
             mktcap = price * shares
             
-            # Get company info
+            # Get company info - try multiple column names
             comp_row = companies_df[companies_df['Ticker'] == ticker].iloc[0]
             name = comp_row.get('Company Name') or comp_row.get('Name') or ticker
-            sector = comp_row.get('Sector') or comp_row.get('Industry') or 'Unknown'
+            
+            # Try multiple possible sector/industry columns
+            sector = 'Unknown'
+            for col in ['Sector', 'Industry', 'GICS Sector', 'GICS Sub-Industry', 'industry', 'sector']:
+                if col in comp_row.index:
+                    val = comp_row.get(col)
+                    if val and str(val) not in ('nan', 'None', '', 'Unknown'):
+                        sector = str(val)
+                        break
             
             # Get TTM income data
             t_inc = income_df[income_df['Ticker'] == ticker]
