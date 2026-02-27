@@ -329,11 +329,14 @@ def _compute_screener_metrics(data: dict) -> list:
         for dbgt in ['NVDA', 'AAPL', 'MSFT']:
             sample = df[df['Ticker'] == dbgt].tail(1)
             if len(sample):
-                r = sample.iloc[0]
+                r   = sample.iloc[0]
+                idx = sample.index[0]
+                ea  = eps_a[idx] if idx in eps_a.index else None
+                eb  = eps_b[idx] if idx in eps_b.index else None
                 print(f"[EPS_DBG] {dbgt}: NI={r.get('Net Income')} "
                       f"shares={r.get(shares_col)} "
-                      f"eps_a={eps_a[sample.index[0]]:.4f} "
-                      f"eps_b={eps_b[sample.index[0]]:.6f} "
+                      f"eps_a={round(ea,4) if ea is not None else 'N/A'} "
+                      f"eps_b={round(eb,6) if eb is not None else 'N/A'} "
                       f"eps_q={r.get('_eps_q')} "
                       f"ttm_eps={r.get('ttm_EPS_calc')}", flush=True)
 
@@ -428,6 +431,11 @@ def _compute_screener_metrics(data: dict) -> list:
 
         mktcap   = price * shares_raw_v
         shares_M = shares_raw_v / 1_000_000
+
+        # Sanity cap: nicio companie nu depaseste $15T
+        if mktcap > 15_000_000_000_000:
+            skipped['shares_outlier'] += 1
+            continue
 
         # Fundamentals (milioane USD)
         ni_M    = fv(row.get('ttm_Net Income'))
