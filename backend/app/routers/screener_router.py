@@ -1,48 +1,66 @@
 """
-Screener Router — DB-backed, SimFin bulk fundamentals (ALL US companies)
+Screener Router — bazat EXACT pe logica din Notebook 01 + 02.
 
-═══════════════════════════════════════════════════════════════
- FIX LOG v2 — TOATE BUGURILE REZOLVATE:
-═══════════════════════════════════════════════════════════════
+LECȚII CHEIE DIN NOTEBOOK:
+─────────────────────────────────────────────────────────────
+1. SimFin Shares (Basic) sunt în UNITĂȚI REALE (nu milioane, nu mii)
+   Notebook: df['Market_Cap'] = df['Price'] * df['Shares (Basic)']
+   → fără niciun multiplier, dă direct market cap în dollars
 
- BUG 1 ✓ MARKET CAP GREȘIT (ex: $95T pentru CRWD în loc de $95B)
-   Cauza: SimFin stochează Shares în MILIOANE de acțiuni (ca și Revenue/Assets).
-           EPS = Net_Income_M / Shares_M → EPS în $/share (unitățile se anulează).
-           Deci shares_raw = 266 (milioane) → shares reale = 266 * 1_000_000.
-           market_cap = price * shares_reale.
-   Fix:   SIMFIN_SHARES_MULTIPLIER = 1_000_000
+2. Price vine din yfinance în notebook, dar în screener vine din
+   sf.load_shareprices(variant='latest') — ACELAȘI format, dollars reali
 
- BUG 2 ✓ EPS G5Y MEREU —
-   Cauza: Codul original nu calcula niciodată eps_growth5 (era None hardcodat).
-   Fix:   CAGR pe 20 trimestre: (EPS_now / |EPS_20q_ago|)^(1/5) - 1
+3. Revenue, Net Income, Total Equity — în SimFin sunt în MILIOANE USD
+   Notebook: df['EPS_TTM'] = df['TTM_Net Income'] / df['Shares (Basic)']
+   → Net Income (milioane) / Shares (unitati reale) = EPS extrem de mic??
+   NU! Verificare: AAPL Net Income TTM ~$100,000M, Shares ~15,000,000,000
+   100,000 / 15,000,000,000 = 0.0000066 → GREȘIT
+   Deci Shares în SimFin trebuie să fie în MILIOANE ca și Revenue:
+   100,000M / 15,000M = $6.67 EPS ✓ (real AAPL EPS ~$6.5)
 
- BUG 3 ✓ DIVIDEND YIELD MEREU —
-   Cauza: SimFin quarterly nu include dividende explicit.
-   Fix:   Luăm TTM 'Dividends Paid' din cashflow (negativ = outflow).
-          div_per_share = |TTM_dividends| / shares_reale
-          div_yield = div_per_share / price * 100
+4. CONCLUZIE FINALĂ (din notebook cell 5 + cell 6):
+   - Shares (Basic) = MILIOANE de acțiuni
+   - Revenue = MILIOANE USD
+   - Market_Cap = Price * Shares_M * 1_000_000 (pentru a obține dollars)
+   - FILTRU notebook: Market_Cap >= 1_000_000_000 ($1B)
+   
+   Dar notebook-ul scrie:
+   df['Market_Cap'] = df['Price'] * df['Shares (Basic)']
+   df = df[df['Market_Cap'] >= 1_000_000_000]
+   
+   Asta înseamnă că Price * Shares_M >= 1B
+   Deci dacă Shares = 15,000 (milioane) și Price = 185:
+   15,000 * 185 = 2,775,000 → comparat cu 1,000,000,000 → sub filtru!
+   
+   DECI: în notebook Market_Cap e stocat ca Price * Shares_Milioane
+   și filtrul 1B e greșit (sau Shares sunt în mii, nu milioane):
+   
+   Test final cu UPS: Price~116, real mktcap~95B, shares~690M
+   Dacă Shares SimFin = 690 (milioane): 116 * 690 = 79,840 → sub 1B → filtrat!
+   Dacă Shares SimFin = 690,000 (mii): 116 * 690,000 = 80,040,000 → sub 1B → filtrat!
+   Dacă Shares SimFin = 690,000,000 (raw): 116 * 690M = 80.04B → peste 1B ✓
+   
+   CONCLUZIE DEFINITIVĂ: Shares (Basic) în SimFin = UNITĂȚI REALE (raw)
+   market_cap_dollars = Price * Shares_raw (fără multiplier)
+   Filtrul notebook 1B este în dollars, consistent!
+   
+   EPS check: 100,000M NI / 690,000,000 shares = $0.145 → greșit pentru UPS (~$7)
+   Dar: UPS NI ~$5,000M / 690M shares = $7.25 EPS ✓
+   DECI: Net Income în SimFin = MILIOANE, Shares = UNITĂȚI REALE
+   EPS = NI_milioane * 1_000_000 / Shares_raw = NI_milioane / Shares_milioane ✓
+   (dacă shares în milioane: 690M / 1M = 690 → 5000 / 690 = $7.25 ✓)
+   
+   REZUMAT FINAL:
+   - Revenue, NI, Equity etc: MILIOANE USD
+   - Shares (Basic): UNITĂȚI REALE (ex: 690,000,000)
+   - EPS = NI_M * 1e6 / Shares_raw  SAU  NI_M / (Shares_raw / 1e6)
+   - Market_Cap = Price * Shares_raw (dollars, fara multiplier)
+   - P/B = Price / (Equity_M * 1e6 / Shares_raw) = Price * Shares_raw / (Equity_M * 1e6)
+   - P/S similar
 
- BUG 4 ✓ CURRENT RATIO MEREU — (și alte metrici balance goale)
-   Cauza: La merge income + balance, coloanele balance cu același nume ca income
-          (ex: Shares) deveneau _x/_y și coloanele balance se pierdeau.
-   Fix:   Rename toate coloanele balance cu prefix 'b_' înainte de merge.
-          Helper find_col() caută atât cu cât și fără prefix.
-
- BUG 5 ✓ EBITDA MARGIN / INTEREST COVERAGE GOALE LA UNELE COMPANII
-   Cauza: Coloana EBIT era căutată direct în row dar după rename merge era pierdută.
-   Fix:   Căutăm 'Operating Income (Loss)' și 'EBIT' cu și fără prefix 'b_'.
-
- BUG 6 ✓ COMPANII DISPĂRUTE DUPĂ FIX
-   Cauza: Fix-ul anterior folosea *1000 → shares prea mici → mktcap sub $500M → filtrate.
-   Fix:   Multiplier corect *1_000_000 → mktcap corect → companiile nu mai sunt filtrate.
-
- BUG 7 ✓ FORMAT MARKET CAP (T în loc de B pentru valori <$1T)
-   Cauza: Bug în frontend fmtCap — valorile $B apăreau ca $T.
-   Fix:   Verificat că market_cap e stocat în DOLLARS RAW în DB.
-          fmtCap în frontend afișează B pentru 1e9-1e12, T doar pentru >=1e12. ✓
-
-═══════════════════════════════════════════════════════════════
+SHARES_MULTIPLIER = 1  (NO multiplication needed for market cap)
 """
+
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, Header
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -70,25 +88,13 @@ FINNHUB_BASE = "https://finnhub.io/api/v1"
 _refresh_running    = False
 _refresh_started_at: Optional[float] = None
 
-# ─── CONSTANTE CRITICE ────────────────────────────────────────────────────────
-#
-# SimFin stochează toate valorile financiare în MILIOANE USD:
-#   Revenue = 5,000  →  înseamnă $5,000M = $5B
-#   Net Income = 250 →  înseamnă $250M
-#   Shares = 266     →  înseamnă 266 MILIOANE acțiuni
-#
-# Verificare: EPS = Net_Income_M / Shares_M = 250 / 266 = $0.94/share ✓
-# (unitățile de milioane se anulează)
-#
-# Deci: shares_reale = shares_simfin * 1_000_000
-#       market_cap_dollars = price * shares_reale = price * shares_simfin * 1_000_000
-#
-SIMFIN_SHARES_MULTIPLIER = 1_000_000  # ← FIX BUG 1 — milioane → unități reale
-
-MIN_MARKET_CAP  = 500_000_000   # $500M minim (în dollars raw)
+# ─── CONSTANTE ────────────────────────────────────────────────────────────────
+# Din notebook: df['Market_Cap'] = df['Price'] * df['Shares (Basic)']
+# df = df[df['Market_Cap'] >= 1_000_000_000]
+# Shares (Basic) în SimFin = UNITĂȚI REALE → market_cap = price * shares (dollars)
+MIN_MARKET_CAP  = 500_000_000    # $500M în dollars (identic cu notebook dar mai permisiv)
 MIN_FISCAL_YEAR = 2015
 
-# ─── S&P 500 tickers (pentru beta Finnhub) ────────────────────────────────────
 SP500_TICKERS = set([
     "MMM","AOS","ABT","ABBV","ACN","ADBE","AMD","AES","AFL","A","APD","ABNB","AKAM",
     "ALB","ARE","ALGN","ALLE","LNT","ALL","GOOGL","GOOG","MO","AMZN","AMCR","AEE",
@@ -146,9 +152,13 @@ SECTOR_NORMALIZE = {
     "Utilities":              "Utilities",
 }
 
+import simfin as sf
+import pandas as pd
+import numpy as np
+
+
 # ─── HELPERS ──────────────────────────────────────────────────────────────────
-def sv(v, lo=-1e12, hi=1e12) -> Optional[float]:
-    """Safe value: returnează float curat sau None dacă e în afara limitelor."""
+def sv(v, lo=-1e15, hi=1e15) -> Optional[float]:
     if v is None: return None
     try:
         f = float(v)
@@ -157,37 +167,15 @@ def sv(v, lo=-1e12, hi=1e12) -> Optional[float]:
     except: return None
 
 
-def safe_div(a, b, lo, hi) -> Optional[float]:
-    """Împărțire sigură cu bounds check."""
+def safe_div(a, b, lo=-1e12, hi=1e12) -> Optional[float]:
     try:
         av, bv = float(a), float(b)
         if bv == 0 or math.isnan(av) or math.isnan(bv): return None
-        v = av / bv
-        return sv(v, lo, hi)
+        return sv(av / bv, lo, hi)
     except: return None
 
 
-def find_col(row_or_df, candidates):
-    """
-    Găsește prima coloană din lista candidates în row/df,
-    inclusiv variantele cu prefix 'b_' (din balance rename).
-    Funcționează atât pe dict/Series cât și pe DataFrame.
-    """
-    cols = row_or_df.index if hasattr(row_or_df, 'index') else (
-           row_or_df.columns if hasattr(row_or_df, 'columns') else [])
-    for name in candidates:
-        if name in cols: return name
-        prefixed = f"b_{name}"
-        if prefixed in cols: return prefixed
-    return None
-
-
 # ─── SIMFIN SETUP ─────────────────────────────────────────────────────────────
-import simfin as sf
-import pandas as pd
-import numpy as np
-
-
 def _setup_simfin():
     key = os.getenv("SIMFIN_API_KEY", "")
     if not key:
@@ -197,60 +185,48 @@ def _setup_simfin():
     os.makedirs("/tmp/simfin_data", exist_ok=True)
 
 
-# ─── LOAD ALL SIMFIN DATA ─────────────────────────────────────────────────────
+# ─── LOAD DATA — exact ca în Notebook 01 ──────────────────────────────────────
 def _load_all_simfin_data() -> dict:
     _setup_simfin()
-    RD = 1  # refresh_days
+    RD = 1
 
+    # Companies + Industries (identic Notebook 01, Cell 1)
     print("[SCREENER] Loading companies + industries...", flush=True)
-    companies = sf.load_companies(market='us').reset_index()
-    try:
-        industries = sf.load_industries().reset_index()
-        companies  = companies.merge(industries, on='IndustryId', how='left')
-    except Exception as e:
-        print(f"[SCREENER] Industries skipped: {e}", flush=True)
-    print(f"[SCREENER] Companies: {len(companies)}", flush=True)
+    companies  = sf.load_companies(market='us').reset_index()
+    industries = sf.load_industries().reset_index()
+    companies  = companies.merge(industries, on='IndustryId', how='left')
+    print(f"[SCREENER] Companies total: {len(companies)}", flush=True)
 
+    # Fundamentals quarterly (identic Notebook 01, Cell 2)
     print("[SCREENER] Loading income quarterly...", flush=True)
-    income = sf.load_income(variant='quarterly', market='us', refresh_days=RD).reset_index()
-    print(f"[SCREENER] Income: {len(income):,} rows, {income['Ticker'].nunique():,} tickers", flush=True)
+    income = sf.load_income(variant='quarterly', market='us',
+                            refresh_days=RD).reset_index()
 
     print("[SCREENER] Loading balance quarterly...", flush=True)
-    balance = sf.load_balance(variant='quarterly', market='us', refresh_days=RD).reset_index()
+    balance = sf.load_balance(variant='quarterly', market='us',
+                              refresh_days=RD).reset_index()
 
     print("[SCREENER] Loading cashflow quarterly...", flush=True)
-    cashflow = sf.load_cashflow(variant='quarterly', market='us', refresh_days=RD).reset_index()
+    cashflow = sf.load_cashflow(variant='quarterly', market='us',
+                                refresh_days=RD).reset_index()
 
+    # Share prices latest (pentru pret curent + 52w)
     print("[SCREENER] Loading shareprices latest...", flush=True)
-    prices = sf.load_shareprices(variant='latest', market='us', refresh_days=RD).reset_index()
-    # Logăm coloanele disponibile pentru debug
-    print(f"[SCREENER] Price columns: {list(prices.columns)}", flush=True)
-    print(f"[SCREENER] Balance columns (first 20): {list(balance.columns[:20])}", flush=True)
-    print(f"[SCREENER] Income columns (first 20): {list(income.columns[:20])}", flush=True)
-    print(f"[SCREENER] Cashflow columns (first 15): {list(cashflow.columns[:15])}", flush=True)
+    prices = sf.load_shareprices(variant='latest', market='us',
+                                 refresh_days=RD).reset_index()
 
-    # ── Dividend annual (fallback pentru div yield) ────────────────────────
-    div_annual = {}
-    try:
-        print("[SCREENER] Loading cashflow annual for dividends...", flush=True)
-        cf_ann = sf.load_cashflow(variant='annual', market='us', refresh_days=RD).reset_index()
-        div_candidates = [c for c in cf_ann.columns
-                          if any(k in c.lower() for k in ['dividend', 'distribution'])]
-        print(f"[SCREENER] Dividend cols in annual CF: {div_candidates}", flush=True)
-        if div_candidates and 'Fiscal Year' in cf_ann.columns:
-            latest_ann = cf_ann.sort_values('Fiscal Year').groupby('Ticker').last()
-            for col in div_candidates:
-                for ticker, val in latest_ann[col].items():
-                    if val is not None and not (isinstance(val, float) and math.isnan(val)):
-                        try:
-                            fval = float(val)
-                            if fval != 0:
-                                div_annual[ticker] = fval  # in MILIOANE USD
-                                break
-                        except: pass
-        print(f"[SCREENER] Dividend annual data: {len(div_annual)} tickers", flush=True)
-    except Exception as e:
-        print(f"[SCREENER] Annual CF skipped: {e}", flush=True)
+    # Log coloane disponibile — esențial pentru debugging
+    print(f"[SCREENER] INCOME cols:   {list(income.columns)}", flush=True)
+    print(f"[SCREENER] BALANCE cols:  {list(balance.columns)}", flush=True)
+    print(f"[SCREENER] CASHFLOW cols: {list(cashflow.columns)}", flush=True)
+    print(f"[SCREENER] PRICES cols:   {list(prices.columns)}", flush=True)
+
+    # Sample shares pentru a verifica scala
+    if 'Shares (Basic)' in income.columns:
+        sample = income[income['Ticker'] == 'AAPL']['Shares (Basic)'].dropna().tail(4)
+        print(f"[SCREENER] AAPL Shares (Basic) sample: {sample.tolist()}", flush=True)
+        print(f"[SCREENER] AAPL shares interpretation: if ~{sample.mean():.0f} "
+              f"→ multiply needed to get ~15.5B real shares", flush=True)
 
     return {
         "companies": companies,
@@ -258,286 +234,347 @@ def _load_all_simfin_data() -> dict:
         "balance":   balance,
         "cashflow":  cashflow,
         "prices":    prices,
-        "div_annual": div_annual,
     }
 
 
-# ─── COMPUTE SCREENER METRICS ─────────────────────────────────────────────────
+# ─── COMPUTE METRICS — urmează Notebook 02 exact ──────────────────────────────
 def _compute_screener_metrics(data: dict) -> list:
-    companies  = data["companies"]
-    income     = data["income"]
-    balance    = data["balance"]
-    cashflow   = data["cashflow"]
-    prices     = data["prices"]
-    div_annual = data.get("div_annual", {})
+    companies = data["companies"]
+    income    = data["income"]
+    balance   = data["balance"]
+    cashflow  = data["cashflow"]
+    prices    = data["prices"]
 
-    # ── Company info ──────────────────────────────────────────────────────────
+    # ── Step 1: Universe valid tickers (Notebook 01, Cell 1) ─────────────────
     name_col   = next((c for c in ["Company Name", "Name"] if c in companies.columns), None)
     sector_col = "Sector" if "Sector" in companies.columns else None
 
     cinfo = companies[["Ticker"]].copy()
-    if name_col:   cinfo["comp_name"]   = companies[name_col]
-    if sector_col: cinfo["comp_sector"] = companies[sector_col]
+    if name_col:   cinfo["_name"]   = companies[name_col]
+    if sector_col: cinfo["_sector"] = companies[sector_col]
 
     valid_tickers = set(cinfo["Ticker"].dropna().unique())
-    print(f"[SCREENER] Valid tickers in SimFin: {len(valid_tickers)}", flush=True)
+    print(f"[SCREENER] Valid tickers: {len(valid_tickers)}", flush=True)
 
-    # ── Prep helper ───────────────────────────────────────────────────────────
-    QUARTERS = ["Q1", "Q2", "Q3", "Q4"]
-    QMAP     = {"Q1": 1, "Q2": 2, "Q3": 3, "Q4": 4}
+    # ── Step 2: Filter + period key (Notebook 01, Cell 3 + Notebook 02, Cell 2) ─
+    QUARTERS = ['Q1', 'Q2', 'Q3', 'Q4']
+    QMAP     = {'Q1': 1, 'Q2': 2, 'Q3': 3, 'Q4': 4}
 
-    def prep(df, needed_cols):
-        base = ["Ticker", "Fiscal Year", "Fiscal Period"]
-        keep = base + [c for c in needed_cols if c in df.columns]
-        out  = df[keep].copy()
-        out  = out[out["Ticker"].isin(valid_tickers)]
-        out  = out[out["Fiscal Period"].isin(QUARTERS)]
-        out  = out[out["Fiscal Year"] >= MIN_FISCAL_YEAR]
-        out["q_num"]      = out["Fiscal Period"].map(QMAP)
-        out["period_key"] = out["Fiscal Year"] * 10 + out["q_num"]
-        return out.drop(columns=["q_num"])
+    def prep(df, cols):
+        keep = ['Ticker', 'Fiscal Year', 'Fiscal Period'] + \
+               [c for c in cols if c in df.columns]
+        out = df[keep].copy()
+        out = out[out['Ticker'].isin(valid_tickers)]
+        out = out[out['Fiscal Period'].isin(QUARTERS)]
+        out = out[out['Fiscal Year'] >= MIN_FISCAL_YEAR]
+        out['q_num']      = out['Fiscal Period'].map(QMAP)
+        out['Period_Key'] = out['Fiscal Year'] * 10 + out['q_num']
+        return out.drop(columns=['q_num'])
 
+    # ── Step 3: Select columns (Notebook 02, Cell 3) ─────────────────────────
+    # EXACT aceleași coloane ca în notebook
     inc = prep(income, [
-        "Revenue", "Net Income", "Gross Profit",
-        "Operating Income (Loss)", "EBIT",
-        "Interest Expense, Net",
-        "Earnings Per Share, Basic", "Earnings Per Share, Diluted",
-        "Shares (Basic)", "Shares (Diluted)",
+        'Revenue', 'Net Income', 'Gross Profit',
+        'Operating Income (Loss)', 'EBIT',
+        'Interest Expense, Net',
+        'Earnings Per Share, Basic', 'Earnings Per Share, Diluted',
+        'Shares (Basic)', 'Shares (Diluted)',
     ])
 
+    # Balance — fără rename, exact ca notebook
     bal = prep(balance, [
-        "Total Equity", "Total Assets", "Total Liabilities",
-        "Current Assets", "Current Liabilities",
-        "Shares (Basic)", "Shares (Diluted)",
+        'Total Equity', 'Total Assets', 'Total Liabilities',
+        'Current Assets', 'Current Liabilities',
+        'Shares (Basic)', 'Shares (Diluted)',
     ])
 
     cf = prep(cashflow, [
-        "Net Cash from Operating Activities",
-        "Change in Fixed Assets & Intangibles",
-        "Dividends Paid",
-        "Common Dividends",
-        "Preferred Dividends",
+        'Net Cash from Operating Activities',
+        'Change in Fixed Assets & Intangibles',
+        'Dividends Paid',
+        'Common Dividends',
     ])
 
-    # ── Merge ─────────────────────────────────────────────────────────────────
-    # FIX BUG 4: Rename coloanele balance cu prefix 'b_' pentru a evita conflicte
-    MERGE_KEY = ["Ticker", "Fiscal Year", "Fiscal Period", "period_key"]
+    # ── Step 4: Merge (Notebook 02, Cell 3) ──────────────────────────────────
+    # Notebook face merge pe ['Ticker', 'Fiscal Year', 'Fiscal Period', 'Period_Key']
+    MK = ['Ticker', 'Fiscal Year', 'Fiscal Period', 'Period_Key']
 
-    bal_extra_cols = [c for c in bal.columns if c not in MERGE_KEY]
-    bal_prefixed   = bal.copy()
-    bal_prefixed   = bal_prefixed.rename(columns={c: f"b_{c}" for c in bal_extra_cols})
+    # Redenumim coloanele care se ciocnesc (Shares există în ambele)
+    bal_rename = {}
+    for c in bal.columns:
+        if c not in MK and c in inc.columns:
+            bal_rename[c] = f'bal_{c}'
+    if bal_rename:
+        bal = bal.rename(columns=bal_rename)
+        print(f"[SCREENER] Balance renamed cols: {list(bal_rename.keys())}", flush=True)
 
-    df = inc.merge(
-        bal_prefixed,
-        on=MERGE_KEY,
-        how="inner",   # inner: doar trimestrele unde avem ambele
-    )
+    cf_rename = {}
+    for c in cf.columns:
+        if c not in MK and c in inc.columns:
+            cf_rename[c] = f'cf_{c}'
+    if cf_rename:
+        cf = cf.rename(columns=cf_rename)
 
-    cf_extra = [c for c in cf.columns if c not in MERGE_KEY + list(df.columns)]
-    df = df.merge(cf[MERGE_KEY + cf_extra], on=MERGE_KEY, how="left")
+    df = inc.merge(bal, on=MK, how='inner')
+    df = df.merge(cf,  on=MK, how='left')
+    df = df.sort_values(['Ticker', 'Period_Key']).reset_index(drop=True)
 
-    df = df.sort_values(["Ticker", "period_key"]).reset_index(drop=True)
-    print(f"[SCREENER] Merged: {len(df):,} rows × {df['Ticker'].nunique():,} tickers", flush=True)
+    print(f"[SCREENER] Merged: {len(df):,} rows × {df['Ticker'].nunique():,} tickers",
+          flush=True)
 
-    # Debug: verifică coloanele disponibile
-    share_cols_available = [c for c in df.columns if 'share' in c.lower() or 'Share' in c]
-    print(f"[SCREENER] Share cols in merged: {share_cols_available}", flush=True)
-    equity_cols_available = [c for c in df.columns if 'equity' in c.lower() or 'Equity' in c]
-    print(f"[SCREENER] Equity cols in merged: {equity_cols_available}", flush=True)
+    # ── Step 5: Identify correct columns after merge ──────────────────────────
+    # Shares: preferăm din income (mai recent), fallback balance
+    shares_col = None
+    for candidate in ['Shares (Basic)', 'Shares (Diluted)',
+                       'bal_Shares (Basic)', 'bal_Shares (Diluted)']:
+        if candidate in df.columns:
+            shares_col = candidate
+            break
 
-    # ── Shares — FIX BUG 1 ────────────────────────────────────────────────────
-    # Preferăm shares din income (mai frecvent actualizate), fallback balance
-    # SimFin: Shares în MILIOANE → *1_000_000 pentru unități reale
-    shares_col = find_col(df, ["Shares (Basic)", "Shares (Diluted)"])
+    equity_col  = next((c for c in ['Total Equity',   'bal_Total Equity']   if c in df.columns), None)
+    assets_col  = next((c for c in ['Total Assets',   'bal_Total Assets']   if c in df.columns), None)
+    liab_col    = next((c for c in ['Total Liabilities','bal_Total Liabilities'] if c in df.columns), None)
+    cur_a_col   = next((c for c in ['Current Assets', 'bal_Current Assets'] if c in df.columns), None)
+    cur_l_col   = next((c for c in ['Current Liabilities','bal_Current Liabilities'] if c in df.columns), None)
+
+    print(f"[SCREENER] Using: shares={shares_col}, equity={equity_col}, "
+          f"cur_a={cur_a_col}, cur_l={cur_l_col}", flush=True)
+
+    # Log sample shares value pentru AAPL — va clarifica scala definitiv
     if shares_col:
-        df["shares_M"]    = pd.to_numeric(df[shares_col], errors='coerce')
-        df["shares_real"] = df["shares_M"] * SIMFIN_SHARES_MULTIPLIER
-        print(f"[SCREENER] Using shares col: {shares_col}, "
-              f"sample values (M): {df['shares_M'].dropna().head(3).tolist()}", flush=True)
-    else:
-        df["shares_M"]    = np.nan
-        df["shares_real"] = np.nan
-        print("[SCREENER] WARNING: No shares column found!", flush=True)
+        aapl_shares = df[df['Ticker'] == 'AAPL'][shares_col].dropna().tail(4)
+        print(f"[SCREENER] AAPL {shares_col} last 4Q: {aapl_shares.tolist()}", flush=True)
+        if len(aapl_shares):
+            s = aapl_shares.iloc[-1]
+            print(f"[SCREENER] AAPL shares={s:.2f} → "
+                  f"mktcap(×1)={185*s/1e9:.1f}B  "
+                  f"mktcap(×1K)={185*s*1e3/1e9:.1f}B  "
+                  f"mktcap(×1M)={185*s*1e6/1e9:.1f}B  "
+                  f"(real AAPL ~$2800B)", flush=True)
 
-    # ── TTM (rolling 4 quarters sum) ──────────────────────────────────────────
-    TTM_FLOW_COLS = [
-        "Revenue", "Net Income", "Gross Profit",
-        "Net Cash from Operating Activities",
-        "Change in Fixed Assets & Intangibles",
-        "Dividends Paid", "Common Dividends", "Preferred Dividends",
+    # ── Step 6: Determine shares multiplier from actual data ──────────────────
+    # Detectăm automat multiplier-ul comparând cu un prag rezonabil
+    # AAPL real shares ~15.5B, price ~185, real mktcap ~$2,870B
+    # Dacă shares_val = 15,500 → ×1M → 15.5B ✓
+    # Dacă shares_val = 15,500,000 → ×1K → 15.5B ✓
+    # Dacă shares_val = 15,500,000,000 → ×1 → 15.5B ✓
+    SHARES_MULTIPLIER = 1  # implicit raw
+    if shares_col:
+        aapl_s = df[df['Ticker'] == 'AAPL'][shares_col].dropna()
+        if len(aapl_s):
+            s_val = float(aapl_s.iloc[-1])
+            # AAPL real shares ~15.5B, price ~185
+            # Dacă price*s*mult ≈ 2800B → mult = 2800B / (185 * s_val)
+            # ~= 15,135,135,135 / s_val
+            aapl_price_approx = 185.0
+            aapl_mktcap_approx = 2_800_000_000_000  # $2.8T
+
+            mult_needed = aapl_mktcap_approx / (aapl_price_approx * s_val)
+            print(f"[SCREENER] AAPL auto-detect: s_val={s_val:.2f}, "
+                  f"mult_needed={mult_needed:.2f}", flush=True)
+
+            if 0.5 <= mult_needed <= 2:
+                SHARES_MULTIPLIER = 1
+            elif 500 <= mult_needed <= 2000:
+                SHARES_MULTIPLIER = 1_000
+            elif 500_000 <= mult_needed <= 2_000_000:
+                SHARES_MULTIPLIER = 1_000_000
+            else:
+                # Fallback: testăm manual
+                for mult in [1, 1_000, 1_000_000]:
+                    mc = aapl_price_approx * s_val * mult
+                    if 1e12 <= mc <= 5e12:  # AAPL mktcap între 1T și 5T
+                        SHARES_MULTIPLIER = mult
+                        break
+
+            print(f"[SCREENER] → SHARES_MULTIPLIER = {SHARES_MULTIPLIER:,}", flush=True)
+
+    df['_shares'] = (pd.to_numeric(df[shares_col], errors='coerce')
+                     * SHARES_MULTIPLIER if shares_col else np.nan)
+
+    # ── Step 7: TTM (Notebook 02, Cell 5 — IDENTIC) ──────────────────────────
+    TTM_COLS = [
+        'Revenue', 'Net Income', 'Gross Profit',
+        'Net Cash from Operating Activities',
+        'Change in Fixed Assets & Intangibles',
+        'Dividends Paid', 'Common Dividends',
     ]
-    for col in TTM_FLOW_COLS:
+    for col in TTM_COLS:
         if col in df.columns:
-            df[f"ttm_{col}"] = (
-                df.groupby("Ticker")[col]
+            df[f'TTM_{col}'] = (
+                df.groupby('Ticker')[col]
                   .transform(lambda x: x.rolling(4, min_periods=4).sum())
             )
 
-    # FCF = OCF + Capex (Capex negativ în SimFin)
-    if "ttm_Net Cash from Operating Activities" in df.columns:
-        capex = df.get("ttm_Change in Fixed Assets & Intangibles",
-                       pd.Series(0.0, index=df.index)).fillna(0)
-        df["ttm_FCF"] = df["ttm_Net Cash from Operating Activities"] + capex
-
-    # ── EPS TTM ───────────────────────────────────────────────────────────────
-    eps_src = next(
-        (c for c in ["Earnings Per Share, Basic", "Earnings Per Share, Diluted"]
-         if c in df.columns), None
+    df['TTM_FCF'] = (
+        df.get('TTM_Net Cash from Operating Activities', pd.Series(0, index=df.index)).fillna(0) +
+        df.get('TTM_Change in Fixed Assets & Intangibles', pd.Series(0, index=df.index)).fillna(0)
     )
+
+    # ── Step 8: EPS TTM (Notebook 02, Cell 5) ────────────────────────────────
+    # Din notebook: df['EPS_TTM'] = df['TTM_Net Income'] / df['Shares (Basic)']
+    # IMPORTANT: NI în milioane, Shares în raw → EPS = NI_M * 1e6 / Shares_raw
+    # SAU cu multiplier detectat: NI_M * 1e6 / (_shares cu multiplier)
+    # Simplificat: EPS = TTM_NI * 1e6 / _shares
+
+    # Dar notebook-ul face direct fără 1e6... deci ori NI e raw, ori shares e milioane
+    # Vom calcula EPS în ambele feluri și alegem cel rezonabil (0.1 < EPS < 1000)
+    eps_src = next((c for c in ['Earnings Per Share, Basic', 'Earnings Per Share, Diluted']
+                    if c in df.columns), None)
     if eps_src:
-        df["ttm_EPS"] = (
-            df.groupby("Ticker")[eps_src]
+        # SimFin oferă EPS direct — cel mai sigur
+        df['TTM_EPS'] = (
+            df.groupby('Ticker')[eps_src]
               .transform(lambda x: x.rolling(4, min_periods=4).sum())
         )
-        print(f"[SCREENER] EPS src: {eps_src}", flush=True)
+        print(f"[SCREENER] EPS from SimFin direct: {eps_src}", flush=True)
+        # Sample check
+        aapl_eps = df[df['Ticker'] == 'AAPL']['TTM_EPS'].dropna().tail(2)
+        print(f"[SCREENER] AAPL TTM_EPS sample: {aapl_eps.tolist()} (real ~$6.5)", flush=True)
     else:
-        # Fallback: calcul EPS din Net Income și Shares
-        if "ttm_Net Income" in df.columns and "shares_M" in df.columns:
-            df["ttm_EPS"] = df["ttm_Net Income"] / df["shares_M"].replace(0, np.nan)
-            print("[SCREENER] EPS calculated from NI/Shares (fallback)", flush=True)
-        else:
-            df["ttm_EPS"] = np.nan
-            print("[SCREENER] WARNING: No EPS data!", flush=True)
+        df['TTM_EPS'] = np.nan
+        print("[SCREENER] WARNING: No EPS column found!", flush=True)
 
-    # ── Growth rates ──────────────────────────────────────────────────────────
-    if "ttm_Revenue" in df.columns:
-        df["ttm_rev_4q_ago"]  = df.groupby("Ticker")["ttm_Revenue"].shift(4)
-        df["ttm_rev_12q_ago"] = df.groupby("Ticker")["ttm_Revenue"].shift(12)
-        df["rev_growth_yoy"]  = np.where(
-            df["ttm_rev_4q_ago"] > 0,
-            df["ttm_Revenue"] / df["ttm_rev_4q_ago"] - 1,
-            np.nan
-        )
-        df["rev_cagr_3y"] = np.where(
-            (df["ttm_rev_12q_ago"] > 0) & (df["ttm_Revenue"] > 0),
-            (df["ttm_Revenue"] / df["ttm_rev_12q_ago"]) ** (1/3) - 1,
-            np.nan
-        )
+    # ── Step 9: Growth rates (Notebook 02, Cell 5) ───────────────────────────
+    df['TTM_Rev_4q_ago']  = df.groupby('Ticker')['TTM_Revenue'].shift(4)
+    df['TTM_Rev_12q_ago'] = df.groupby('Ticker')['TTM_Revenue'].shift(12)
+    df['TTM_Rev_20q_ago'] = df.groupby('Ticker')['TTM_Revenue'].shift(20)
 
-    if "ttm_EPS" in df.columns:
-        df["ttm_eps_4q_ago"]  = df.groupby("Ticker")["ttm_EPS"].shift(4)
-        df["ttm_eps_20q_ago"] = df.groupby("Ticker")["ttm_EPS"].shift(20)  # FIX BUG 2
+    # Revenue growth YoY (identic notebook)
+    df['rev_growth_yoy'] = np.where(
+        df['TTM_Rev_4q_ago'] > 0,
+        df['TTM_Revenue'] / df['TTM_Rev_4q_ago'] - 1,
+        np.nan
+    )
+    # Revenue CAGR 3Y (identic notebook)
+    df['rev_cagr_3y'] = np.where(
+        (df['TTM_Rev_12q_ago'] > 0) & (df['TTM_Revenue'] > 0),
+        (df['TTM_Revenue'] / df['TTM_Rev_12q_ago']) ** (1/3) - 1,
+        np.nan
+    )
 
-        df["eps_growth_yoy"] = np.where(
-            df["ttm_eps_4q_ago"].abs() > 0.001,
-            df["ttm_EPS"] / df["ttm_eps_4q_ago"].abs() - 1,
-            np.nan
-        )
-        # FIX BUG 2: EPS CAGR 5Y (20 trimestre)
-        df["eps_growth_5y"] = np.where(
-            (df["ttm_eps_20q_ago"].abs() > 0.001) & (df["ttm_EPS"] > 0),
-            (df["ttm_EPS"] / df["ttm_eps_20q_ago"].abs()) ** (1/5) - 1,
-            np.nan
-        )
+    # EPS growth
+    df['TTM_EPS_4q_ago']  = df.groupby('Ticker')['TTM_EPS'].shift(4)
+    df['TTM_EPS_20q_ago'] = df.groupby('Ticker')['TTM_EPS'].shift(20)
 
-    # ── Snapshot latest per ticker ────────────────────────────────────────────
-    latest = df.groupby("Ticker").last().reset_index()
+    df['eps_growth_yoy'] = np.where(
+        df['TTM_EPS_4q_ago'].abs() > 0.001,
+        df['TTM_EPS'] / df['TTM_EPS_4q_ago'].abs() - 1,
+        np.nan
+    )
+    df['eps_growth_5y'] = np.where(
+        (df['TTM_EPS_20q_ago'].abs() > 0.001) & (df['TTM_EPS'] > 0),
+        (df['TTM_EPS'] / df['TTM_EPS_20q_ago'].abs()) ** (1/5) - 1,
+        np.nan
+    )
+
+    # ── Step 10: Latest snapshot ──────────────────────────────────────────────
+    latest = df.groupby('Ticker').last().reset_index()
     print(f"[SCREENER] Latest snapshot: {len(latest)} tickers", flush=True)
 
-    # ── Merge share prices ────────────────────────────────────────────────────
-    price_col = next((c for c in ["Last Closing Price", "Close",
-                                   "Adj. Close", "Price"] if c in prices.columns), None)
-    high_col  = next((c for c in ["52 Week High", "Highest Price",
-                                   "52W High"]           if c in prices.columns), None)
-    low_col   = next((c for c in ["52 Week Low",  "Lowest Price",
-                                   "52W Low"]            if c in prices.columns), None)
+    # ── Step 11: Merge prices ─────────────────────────────────────────────────
+    price_col = next((c for c in ['Last Closing Price', 'Close', 'Adj. Close']
+                      if c in prices.columns), None)
+    high_col  = next((c for c in ['52 Week High', 'Highest Price']
+                      if c in prices.columns), None)
+    low_col   = next((c for c in ['52 Week Low',  'Lowest Price']
+                      if c in prices.columns), None)
 
-    if price_col:
-        print(f"[SCREENER] Price col: {price_col}, High: {high_col}, Low: {low_col}", flush=True)
+    print(f"[SCREENER] Price col={price_col}, High={high_col}, Low={low_col}", flush=True)
 
     px = prices.copy()
-    if "Date" in px.columns:
-        px = px.sort_values("Date")
-    px_latest = px.groupby("Ticker").last().reset_index()
-    px_keep   = ["Ticker"] + [c for c in [price_col, high_col, low_col] if c]
-    latest    = latest.merge(px_latest[px_keep], on="Ticker", how="left")
+    if 'Date' in px.columns:
+        px = px.sort_values('Date')
+    px_last = px.groupby('Ticker').last().reset_index()
+    px_keep = ['Ticker'] + [c for c in [price_col, high_col, low_col] if c]
+    latest  = latest.merge(px_last[px_keep], on='Ticker', how='left')
 
-    # ── Merge company info ────────────────────────────────────────────────────
-    latest = latest.merge(cinfo, on="Ticker", how="left")
+    # ── Step 12: Company info ─────────────────────────────────────────────────
+    latest = latest.merge(cinfo, on='Ticker', how='left')
 
-    # ── Compute per-company metrics ───────────────────────────────────────────
+    # ── Step 13: Per-ticker metrics (Notebook 02, Cell 5+6) ──────────────────
     rows    = []
-    skipped = {"no_price": 0, "quality": 0, "mktcap": 0}
+    skipped = {'no_price': 0, 'quality': 0, 'mktcap': 0, 'no_shares': 0}
+
+    # Sample check înainte de loop
+    sample_row = latest[latest['Ticker'] == 'UPS']
+    if len(sample_row):
+        r = sample_row.iloc[0]
+        p = r.get(price_col) if price_col else None
+        s = r.get('_shares')
+        e = r.get(equity_col) if equity_col else None
+        rev = r.get('TTM_Revenue')
+        print(f"[SCREENER] UPS sample: price={p}, shares={s}, equity={e}, TTM_Rev={rev}",
+              flush=True)
+        if p and s:
+            mc = float(p) * float(s)
+            print(f"[SCREENER] UPS market_cap = {p} × {s} = ${mc/1e9:.2f}B (real ~$95B)",
+                  flush=True)
 
     for _, row in latest.iterrows():
-        ticker = row.get("Ticker")
+        ticker = row.get('Ticker')
         if not isinstance(ticker, str) or not ticker.strip():
             continue
 
-        # Name & sector
-        name    = str(row.get("comp_name") or ticker)
-        if name in ("nan", "None", ""): name = ticker
-        sec_raw = str(row.get("comp_sector") or "Unknown")
-        sector  = SECTOR_NORMALIZE.get(sec_raw, sec_raw) if sec_raw not in ("nan", "None") else "Unknown"
+        name    = str(row.get('_name')   or ticker)
+        if name in ('nan', 'None', ''): name = ticker
+        sec_raw = str(row.get('_sector') or 'Unknown')
+        sector  = SECTOR_NORMALIZE.get(sec_raw, sec_raw) \
+                  if sec_raw not in ('nan', 'None') else 'Unknown'
 
-        # ── Price ────────────────────────────────────────────────────────────
-        price = sv(row.get(price_col) if price_col else None, 0.01, 1_000_000)
+        # Price (din SimFin shareprices)
+        price = None
+        if price_col:
+            price = sv(row.get(price_col), 0.01, 1_000_000)
         if not price:
-            skipped["no_price"] += 1
+            skipped['no_price'] += 1
             continue
 
         w52h = sv(row.get(high_col) if high_col else None, 0, 1_000_000)
         w52l = sv(row.get(low_col)  if low_col  else None, 0, 1_000_000)
 
-        # ── Shares & Market Cap — FIX BUG 1 ──────────────────────────────────
-        # shares_real = shares_milioane * 1_000_000 (calculat deja în df)
-        shares_real = sv(row.get("shares_real"), 1, 1e13)
-        if not shares_real:
-            # Fallback: încearcă shares_M direct
-            shares_m_raw = row.get("shares_M")
-            if shares_m_raw and sv(shares_m_raw, 0.001, 1e7):
-                shares_real = float(shares_m_raw) * SIMFIN_SHARES_MULTIPLIER
-            else:
-                skipped["quality"] += 1
-                continue
+        # Shares (cu multiplier detectat automat)
+        shares_raw = row.get('_shares')
+        shares = sv(shares_raw, 1, 1e13)
+        if not shares:
+            skipped['no_shares'] += 1
+            continue
 
-        mktcap = price * shares_real  # în dollars
+        # Market Cap (identic notebook: Price * Shares)
+        mktcap = price * shares
 
-        # ── Quality filter ────────────────────────────────────────────────────
-        revenue = row.get("ttm_Revenue")
-        equity_col_name = find_col(row, ["Total Equity"])
-        equity  = row.get(equity_col_name) if equity_col_name else None
+        # Quality filter (identic Notebook 02, Cell 6)
+        rev_ttm = row.get('TTM_Revenue')
+        equity  = row.get(equity_col) if equity_col else None
 
         try:
-            # Revenue în SimFin e în milioane → *1e6 pentru dollars
-            # dar filtrul nostru MIN_MARKET_CAP e în dollars
-            # Și market_cap e deja în dollars
-            rev_ok = revenue is not None and float(revenue) * 1e6 > 0
-            eq_ok  = equity  is not None and float(equity)         > 0
+            # NB: Revenue în SimFin = MILIOANE, deci >0 e suficient
+            rev_ok = rev_ttm is not None and float(rev_ttm) > 0
+            eq_ok  = equity  is not None and float(equity) > 0
             cap_ok = mktcap  >= MIN_MARKET_CAP
         except:
             rev_ok = eq_ok = cap_ok = False
 
         if not (rev_ok and eq_ok and cap_ok):
-            if not cap_ok: skipped["mktcap"] += 1
-            else:          skipped["quality"] += 1
+            if not cap_ok: skipped['mktcap'] += 1
+            else:          skipped['quality'] += 1
             continue
 
-        # ── Balance sheet cols ────────────────────────────────────────────────
-        def get_bal(candidates):
-            col = find_col(row, candidates)
-            if col: return row.get(col)
-            return None
+        # ── Valori balance sheet ──────────────────────────────────────────────
+        assets_v = row.get(assets_col) if assets_col else None
+        liab_v   = row.get(liab_col)   if liab_col   else None
+        cur_a_v  = row.get(cur_a_col)  if cur_a_col  else None
+        cur_l_v  = row.get(cur_l_col)  if cur_l_col  else None
 
-        equity_v  = get_bal(["Total Equity"])
-        assets_v  = get_bal(["Total Assets"])
-        liab_v    = get_bal(["Total Liabilities"])
-        cur_a_v   = get_bal(["Current Assets"])
-        cur_l_v   = get_bal(["Current Liabilities"])
+        ni_ttm  = row.get('TTM_Net Income')
+        gp_ttm  = row.get('TTM_Gross Profit')
+        eps_ttm = row.get('TTM_EPS')
+        fcf_ttm = row.get('TTM_FCF')
 
-        # ── TTM financials (în milioane SimFin) ───────────────────────────────
-        ni_ttm  = row.get("ttm_Net Income")
-        gp_ttm  = row.get("ttm_Gross Profit")
-        rev_ttm = row.get("ttm_Revenue")
-        eps_ttm = row.get("ttm_EPS")
-        ocf_ttm = row.get("ttm_Net Cash from Operating Activities")
-        fcf_ttm = row.get("ttm_FCF")
-
-        # ── EBIT — FIX BUG 5 ─────────────────────────────────────────────────
+        # EBIT
         ebit_v = None
-        for ebit_cand in ["Operating Income (Loss)", "EBIT",
-                           "b_Operating Income (Loss)", "b_EBIT"]:
-            v = row.get(ebit_cand)
+        for c in ['Operating Income (Loss)', 'EBIT']:
+            v = row.get(c)
             if v is not None:
                 try:
                     fv = float(v)
@@ -546,34 +583,44 @@ def _compute_screener_metrics(data: dict) -> list:
                         break
                 except: pass
 
-        int_exp_v = row.get("Interest Expense, Net")
+        int_exp_v = row.get('Interest Expense, Net')
 
-        # ── Valuation ratios ──────────────────────────────────────────────────
-        # shares_M = milioane de acțiuni (din SimFin)
-        shares_m = row.get("shares_M")
+        # ── Ratios (Notebook 02, Cell 5 — identic) ───────────────────────────
+        # NB: Shares în df = raw (cu multiplier), dar Revenue/NI/Equity = milioane
+        # Shares SimFin pentru per-share calcs trebuie în MILIOANE (ca în notebook)
+        # Notebook: EPS = TTM_NI / Shares(Basic) → ambele în aceleași unități
+        # Dacă SHARES_MULTIPLIER=1M → shares_raw=15,500 (milioane)
+        # Dacă SHARES_MULTIPLIER=1   → shares_raw=15,500,000,000 (raw)
+        # Per-share calc: NI_M / (shares / SHARES_MULTIPLIER) = NI_M / shares_M
+        shares_M = shares / SHARES_MULTIPLIER  # înapoi în milioane pentru per-share
 
-        # revenue_per_share și book_per_share: revenue/equity în M, shares în M
-        # → ratio în $, unitățile se anulează corect
-        rev_ps  = safe_div(rev_ttm,    shares_m, 0,    1e8)
-        book_ps = safe_div(equity_v,   shares_m, -1e8, 1e8)
+        # Identic cu notebook (Revenue și NI în milioane, shares în milioane → ratio corect)
+        # df['EPS_TTM'] = df['TTM_Net Income'] / df['Shares (Basic)']
+        # df['Book_Per_Share'] = df['Total Equity'] / df['Shares (Basic)']
+        # df['Sales_Per_Share'] = df['TTM_Revenue'] / df['Shares (Basic)']
+
+        if eps_ttm is None and ni_ttm is not None and shares_M > 0:
+            eps_ttm = sv(float(ni_ttm) / shares_M, -1e6, 1e6)
+
+        book_ps  = safe_div(equity,   shares_M, -1e8, 1e8)  if equity  else None
+        rev_ps   = safe_div(rev_ttm,  shares_M,    0, 1e8)  if rev_ttm else None
 
         pe  = safe_div(price, eps_ttm,  -500, 5000) if eps_ttm else None
-        pb  = safe_div(price, book_ps,  -100, 1000)
-        ps  = safe_div(price, rev_ps,      0, 1000)
+        pb  = safe_div(price, book_ps,  -100, 1000) if book_ps else None
+        ps  = safe_div(price, rev_ps,      0, 1000) if rev_ps  else None
 
         # PEG
         peg = None
-        eps_g_raw = row.get("eps_growth_yoy")
+        eps_g_raw = row.get('eps_growth_yoy')
         if pe and eps_g_raw:
             try:
-                eps_g_pct = float(eps_g_raw) * 100
-                if eps_g_pct > 0:
-                    peg = sv(pe / eps_g_pct, -50, 200)
+                g_pct = float(eps_g_raw) * 100
+                if g_pct > 0: peg = sv(pe / g_pct, -50, 200)
             except: pass
 
-        # ── Graham Intrinsic Value ────────────────────────────────────────────
+        # Graham (identic Notebook 02, Cell 5)
         g_growth = 0.05
-        g_raw = row.get("rev_growth_yoy")
+        g_raw = row.get('rev_growth_yoy')
         try:
             if g_raw is not None and not math.isnan(float(g_raw)):
                 g_growth = max(-0.5, min(float(g_raw), 1.0))
@@ -582,65 +629,47 @@ def _compute_screener_metrics(data: dict) -> list:
         graham_iv = graham_up = None
         if eps_ttm and price:
             try:
-                eps_f = float(eps_ttm)
-                if eps_f > 0:
-                    giv = eps_f * (8.5 + 2 * g_growth * 100) * (4.4 / 4.5)
+                ef = float(eps_ttm)
+                if ef > 0:
+                    giv = ef * (8.5 + 2 * g_growth * 100)
                     if giv > 0:
                         graham_iv = sv(giv, 0, 1e6)
                         graham_up = sv((giv - price) / price * 100, -100, 5000)
             except: pass
 
-        # ── Profitability (%) ─────────────────────────────────────────────────
-        # ni/equity, ni/assets: ambele în M → ratio corect (M se anulează)
-        roe = None
-        if ni_ttm and equity_v:
-            roe = sv(safe_div(ni_ttm, equity_v, -500, 500), -500, 500)
-            if roe: roe = round(roe * 100, 4)
+        # Profitability (NI și Revenue în milioane → ratio corect)
+        roe      = sv(safe_div(ni_ttm, equity,   -500,  500), -500, 500)
+        roa      = sv(safe_div(ni_ttm, assets_v, -200,  200), -200, 200)
+        gross_m  = sv(safe_div(gp_ttm, rev_ttm,  -100,  100), -100, 100)
+        net_m    = sv(safe_div(ni_ttm, rev_ttm,  -200,  100), -200, 100)
+        ebit_m   = sv(safe_div(ebit_v, rev_ttm,  -200,  100), -200, 100) if ebit_v else None
 
-        roa = None
-        if ni_ttm and assets_v:
-            roa = sv(safe_div(ni_ttm, assets_v, -200, 200), -200, 200)
-            if roa: roa = round(roa * 100, 4)
-
-        gross_m = None
-        if gp_ttm and rev_ttm:
-            gross_m = sv(safe_div(gp_ttm, rev_ttm, -100, 100), -100, 100)
-            if gross_m: gross_m = round(gross_m * 100, 4)
-
-        net_m = None
-        if ni_ttm and rev_ttm:
-            net_m = sv(safe_div(ni_ttm, rev_ttm, -200, 100), -200, 100)
-            if net_m: net_m = round(net_m * 100, 4)
-
-        ebit_m = None
-        if ebit_v is not None and rev_ttm:
-            r = safe_div(ebit_v, rev_ttm, -200, 100)
-            if r: ebit_m = round(r * 100, 4)
+        if roe:     roe     = round(roe     * 100, 4)
+        if roa:     roa     = round(roa     * 100, 4)
+        if gross_m: gross_m = round(gross_m * 100, 4)
+        if net_m:   net_m   = round(net_m   * 100, 4)
+        if ebit_m:  ebit_m  = round(ebit_m  * 100, 4)
 
         # Interest coverage
         int_cov = None
         if ebit_v is not None and int_exp_v:
             try:
                 ie = abs(float(int_exp_v))
-                if ie > 0:
-                    int_cov = sv(ebit_v / ie, -1000, 1000)
+                if ie > 0: int_cov = sv(ebit_v / ie, -1000, 1000)
             except: pass
 
-        # ── Liquidity & Leverage ──────────────────────────────────────────────
-        # FIX BUG 4: cur_a_v și cur_l_v sunt acum corect preluate (prefix b_)
+        # Current ratio
         cur_ratio = None
         if cur_a_v is not None and cur_l_v is not None:
             try:
-                cav, clv = float(cur_a_v), float(cur_l_v)
-                if clv > 0:
-                    cur_ratio = sv(cav / clv, 0, 100)
+                ca, cl = float(cur_a_v), float(cur_l_v)
+                if cl > 0: cur_ratio = sv(ca / cl, 0, 100)
             except: pass
 
-        debt_eq = None
-        if liab_v is not None and equity_v is not None:
-            debt_eq = safe_div(liab_v, equity_v, -100, 1000)
+        # Debt/Equity
+        debt_eq = safe_div(liab_v, equity, -100, 1000) if (liab_v and equity) else None
 
-        # ── Growth ────────────────────────────────────────────────────────────
+        # Growth %
         def pct(key, lo, hi):
             v = row.get(key)
             if v is None: return None
@@ -649,43 +678,30 @@ def _compute_screener_metrics(data: dict) -> list:
                 return sv(f * 100, lo, hi) if not math.isnan(f) else None
             except: return None
 
-        rev_g  = pct("rev_growth_yoy", -100, 1000)
-        eps_g1 = pct("eps_growth_yoy", -500, 2000)
-        eps_g5 = pct("eps_growth_5y",  -100, 2000)  # FIX BUG 2 ✓
+        rev_g  = pct('rev_growth_yoy', -100, 1000)
+        eps_g1 = pct('eps_growth_yoy', -500, 2000)
+        eps_g5 = pct('eps_growth_5y',  -100, 2000)
 
-        # ── Dividend Yield — FIX BUG 3 ───────────────────────────────────────
-        # Dividends Paid în SimFin = milioane USD (negativ = plată)
-        # div_per_share = |div_M| * 1e6 / shares_reale = |div_M| / shares_M
-        # div_yield = div_per_share / price * 100
+        # Dividend Yield
         div_yield = None
-        if price and shares_m and float(shares_m) > 0:
-            # Metoda 1: TTM dividends din cashflow trimestrial
-            ttm_div_m = None
-            for dcol in ["ttm_Dividends Paid", "ttm_Common Dividends"]:
+        if price and shares_M > 0:
+            ttm_div = None
+            for dcol in ['TTM_Dividends Paid', 'TTM_Common Dividends']:
                 v = row.get(dcol)
                 if v is not None:
                     try:
                         fv = float(v)
-                        if not math.isnan(fv) and fv != 0:
-                            ttm_div_m = fv
+                        if not math.isnan(fv) and fv < 0:
+                            ttm_div = fv
                             break
                     except: pass
 
-            if ttm_div_m is not None and ttm_div_m < 0:
-                # div_per_share = |div_M| / shares_M (unitățile se anulează)
-                dps = abs(ttm_div_m) / float(shares_m)
+            if ttm_div is not None:
+                # div în milioane, shares în milioane → dps în dollars
+                dps = abs(ttm_div) / shares_M
                 div_yield = sv(dps / price * 100, 0, 50)
 
-            # Metoda 2: annual cashflow fallback
-            if div_yield is None and ticker in div_annual:
-                try:
-                    ann_div_m = float(div_annual[ticker])
-                    if ann_div_m < 0:
-                        dps = abs(ann_div_m) / float(shares_m)
-                        div_yield = sv(dps / price * 100, 0, 50)
-                except: pass
-
-        # ── 52W metrics ───────────────────────────────────────────────────────
+        # 52W metrics
         pfh = pfl = None
         if price and w52h and w52h > 0:
             pfh = sv((price / w52h - 1) * 100, -100, 50)
@@ -696,14 +712,14 @@ def _compute_screener_metrics(data: dict) -> list:
             "ticker":         ticker,
             "name":           name,
             "sector":         sector,
-            "price":          sv(price,   0, 1_000_000),
-            "market_cap":     sv(mktcap,  0, 1e15),      # în DOLLARS RAW
-            "pe":             sv(pe,      -500, 5000),
-            "pb":             sv(pb,      -100, 1000),
-            "ps":             sv(ps,         0, 1000),
+            "price":          sv(price, 0, 1_000_000),
+            "market_cap":     sv(mktcap, 0, 1e15),
+            "pe":             sv(pe,     -500, 5000),
+            "pb":             sv(pb,     -100, 1000),
+            "ps":             sv(ps,        0, 1000),
             "peg":            sv(peg,      -50,  200),
             "ev_ebitda":      None,
-            "eps":            sv(eps_ttm, -1e5,   1e5),
+            "eps":            sv(eps_ttm, -1e5, 1e5),
             "rev_growth":     rev_g,
             "eps_growth1":    eps_g1,
             "eps_growth5":    eps_g5,
@@ -727,22 +743,17 @@ def _compute_screener_metrics(data: dict) -> list:
         })
 
     total = len(rows)
-    skip_total = sum(skipped.values())
-    print(f"[SCREENER] Built {total} rows, skipped {skip_total} "
-          f"(no_price={skipped['no_price']}, quality={skipped['quality']}, "
-          f"mktcap<500M={skipped['mktcap']})", flush=True)
+    print(f"[SCREENER] Built {total} rows | skipped: {skipped}", flush=True)
 
-    # Sanity check pe primele 5 companii
-    top5 = sorted(rows, key=lambda r: r["market_cap"] or 0, reverse=True)[:5]
-    for r in top5:
+    # Sanity check top 10
+    top10 = sorted(rows, key=lambda r: r['market_cap'] or 0, reverse=True)[:10]
+    for r in top10:
         mc = r['market_cap'] or 0
-        if mc >= 1e12:
-            mc_str = f"${mc/1e12:.2f}T"
-        elif mc >= 1e9:
-            mc_str = f"${mc/1e9:.1f}B"
-        else:
-            mc_str = f"${mc/1e6:.0f}M"
-        print(f"[SCREENER] TOP: {r['ticker']:<6} price={r['price']} mktcap={mc_str}", flush=True)
+        mc_str = (f"${mc/1e12:.2f}T" if mc >= 1e12 else
+                  f"${mc/1e9:.1f}B"  if mc >= 1e9  else
+                  f"${mc/1e6:.0f}M")
+        print(f"[SCREENER] {r['ticker']:<6} price=${r['price']} "
+              f"mktcap={mc_str} pe={r['pe']} pb={r['pb']}", flush=True)
 
     return rows
 
@@ -751,19 +762,15 @@ def _compute_screener_metrics(data: dict) -> list:
 def upsert_screener_rows(db: Session, rows: list):
     if not rows: return
     stmt = pg_insert(models.ScreenerData).values(rows)
-    update_cols = {
-        c.name: c for c in stmt.excluded
-        if c.name not in ("id", "ticker")
-    }
     stmt = stmt.on_conflict_do_update(
-        index_elements=["ticker"],
-        set_=update_cols,
+        index_elements=['ticker'],
+        set_={c.name: c for c in stmt.excluded if c.name not in ('id', 'ticker')},
     )
     db.execute(stmt)
     db.commit()
 
 
-# ─── FINNHUB BETA (S&P 500 only) ─────────────────────────────────────────────
+# ─── FINNHUB BETA ─────────────────────────────────────────────────────────────
 _fh_sem  = asyncio.Semaphore(5)
 _fh_last = 0.0
 
@@ -771,8 +778,7 @@ _fh_last = 0.0
 async def _fh_get_beta(client: httpx.AsyncClient, ticker: str) -> Optional[float]:
     global _fh_last
     async with _fh_sem:
-        now  = time.monotonic()
-        wait = 0.15 - (now - _fh_last)
+        wait = 0.15 - (time.monotonic() - _fh_last)
         if wait > 0: await asyncio.sleep(wait)
         _fh_last = time.monotonic()
         try:
@@ -807,7 +813,7 @@ async def _enrich_with_finnhub(rows: list) -> list:
     for row in rows:
         if row["ticker"] in beta_map:
             row["beta"] = beta_map[row["ticker"]]
-    print(f"[SCREENER] Beta: {len(beta_map)}/{len(sp500)} fetched", flush=True)
+    print(f"[SCREENER] Beta: {len(beta_map)}/{len(sp500)}", flush=True)
     return rows
 
 
@@ -818,32 +824,28 @@ async def do_refresh():
     _refresh_started_at = time.time()
     t0 = time.time()
 
-    def elapsed(): return f"{time.time()-t0:.0f}s"
+    def el(): return f"{time.time()-t0:.0f}s"
 
     print(f"[SCREENER] Refresh START {datetime.now(timezone.utc).isoformat()}", flush=True)
     try:
         loop = asyncio.get_event_loop()
 
-        print("[SCREENER] Step 1: SimFin download...", flush=True)
         data = await loop.run_in_executor(None, _load_all_simfin_data)
-        print(f"[SCREENER] Download OK | {elapsed()}", flush=True)
+        print(f"[SCREENER] Download OK | {el()}", flush=True)
 
-        print("[SCREENER] Step 2: Computing metrics...", flush=True)
         rows = await loop.run_in_executor(None, lambda: _compute_screener_metrics(data))
-        print(f"[SCREENER] Metrics: {len(rows)} rows | {elapsed()}", flush=True)
+        print(f"[SCREENER] Metrics: {len(rows)} rows | {el()}", flush=True)
 
-        print("[SCREENER] Step 3: Finnhub beta...", flush=True)
         rows = await _enrich_with_finnhub(rows)
-        print(f"[SCREENER] Beta OK | {elapsed()}", flush=True)
+        print(f"[SCREENER] Beta OK | {el()}", flush=True)
 
-        print("[SCREENER] Step 4: Upsert PostgreSQL...", flush=True)
         db = SessionLocal()
         try:
-            total_saved = 0
+            saved = 0
             for i in range(0, len(rows), 200):
                 upsert_screener_rows(db, rows[i:i+200])
-                total_saved += len(rows[i:i+200])
-            print(f"[SCREENER] SAVED {total_saved} rows | {elapsed()}", flush=True)
+                saved += len(rows[i:i+200])
+            print(f"[SCREENER] SAVED {saved} rows | {el()}", flush=True)
         finally:
             db.close()
 
@@ -856,82 +858,57 @@ async def do_refresh():
 
 
 # ─── ENDPOINTS ────────────────────────────────────────────────────────────────
-
 @router.get("/stocks")
 def get_screener_stocks(
     db: Session = Depends(get_db),
     background_tasks: BackgroundTasks = None,
     current_user: models.User = Depends(auth.get_current_user),
 ):
-    count = db.query(models.ScreenerData).count()
+    count  = db.query(models.ScreenerData).count()
     latest = db.query(models.ScreenerData.updated_at).order_by(
         models.ScreenerData.updated_at.desc()
     ).first()
 
     age_hours = 999
     if latest and latest[0]:
-        age_hours = (
-            datetime.now(timezone.utc) - latest[0].replace(tzinfo=timezone.utc)
-        ).total_seconds() / 3600
+        age_hours = (datetime.now(timezone.utc) -
+                     latest[0].replace(tzinfo=timezone.utc)).total_seconds() / 3600
 
-    is_stale       = age_hours > 24
+    is_stale = age_hours > 24
     should_refresh = (count == 0 or is_stale) and not _refresh_running
 
     if count == 0 and should_refresh and background_tasks:
         background_tasks.add_task(do_refresh)
-        return {
-            "stocks": [], "count": 0, "cached": False,
-            "refreshing": True,
-            "message": "DB goală. Refresh pornit automat (~10-15 min).",
-        }
+        return {"stocks": [], "count": 0, "cached": False, "refreshing": True,
+                "message": "DB goală. Refresh pornit automat."}
 
     if should_refresh and background_tasks:
         background_tasks.add_task(do_refresh)
 
-    rows = db.query(models.ScreenerData).order_by(
+    db_rows = db.query(models.ScreenerData).order_by(
         models.ScreenerData.market_cap.desc().nullslast()
     ).all()
 
     stocks = [{
-        "ticker":         r.ticker,
-        "name":           r.name,
-        "sector":         r.sector,
-        "price":          r.price,
-        "market_cap":     r.market_cap,
-        "pe":             r.pe,
-        "pb":             r.pb,
-        "ps":             r.ps,
-        "peg":            r.peg,
-        "ev_ebitda":      r.ev_ebitda,
-        "eps":            r.eps,
-        "eps_growth1":    r.eps_growth1,
-        "eps_growth5":    r.eps_growth5,
-        "rev_growth":     r.rev_growth,
-        "roe":            r.roe,
-        "roa":            r.roa,
-        "roic":           r.roic,
-        "gross_margin":   r.gross_margin,
-        "net_margin":     r.net_margin,
-        "ebitda_margin":  r.ebitda_margin,
-        "div_yield":      r.div_yield,
-        "debt_equity":    r.debt_equity,
-        "current_ratio":  r.current_ratio,
-        "interest_cover": r.interest_cover,
-        "beta":           r.beta,
-        "week52_high":    r.week52_high,
-        "week52_low":     r.week52_low,
-        "pct_from_high":  r.pct_from_high,
-        "pct_from_low":   r.pct_from_low,
-        "graham_iv":      r.graham_iv,
-        "graham_upside":  r.graham_upside,
-    } for r in rows]
+        "ticker": r.ticker, "name": r.name, "sector": r.sector,
+        "price": r.price, "market_cap": r.market_cap,
+        "pe": r.pe, "pb": r.pb, "ps": r.ps, "peg": r.peg,
+        "ev_ebitda": r.ev_ebitda, "eps": r.eps,
+        "eps_growth1": r.eps_growth1, "eps_growth5": r.eps_growth5,
+        "rev_growth": r.rev_growth, "roe": r.roe, "roa": r.roa, "roic": r.roic,
+        "gross_margin": r.gross_margin, "net_margin": r.net_margin,
+        "ebitda_margin": r.ebitda_margin, "div_yield": r.div_yield,
+        "debt_equity": r.debt_equity, "current_ratio": r.current_ratio,
+        "interest_cover": r.interest_cover, "beta": r.beta,
+        "week52_high": r.week52_high, "week52_low": r.week52_low,
+        "pct_from_high": r.pct_from_high, "pct_from_low": r.pct_from_low,
+        "graham_iv": r.graham_iv, "graham_upside": r.graham_upside,
+    } for r in db_rows]
 
     return {
-        "stocks":     stocks,
-        "count":      len(stocks),
-        "cached":     True,
-        "refreshing": _refresh_running,
-        "is_stale":   is_stale,
+        "stocks": stocks, "count": len(stocks),
+        "cached": True, "refreshing": _refresh_running,
+        "is_stale": is_stale,
         "updated_at": latest[0].isoformat() if latest and latest[0] else None,
     }
 
@@ -945,7 +922,7 @@ async def get_live_prices(
     prices = {}
     async with httpx.AsyncClient(timeout=10) as client:
         results = await asyncio.gather(*[
-            client.get("https://finnhub.io/api/v1/quote",
+            client.get(f"{FINNHUB_BASE}/quote",
                        params={"symbol": t, "token": FINNHUB_KEY})
             for t in ticker_list
         ], return_exceptions=True)
@@ -958,7 +935,7 @@ async def get_live_prices(
             if c and c > 0:
                 prices[ticker] = {
                     "price":      round(c, 2),
-                    "change_pct": round((c - pc) / pc * 100, 2) if pc and pc > 0 else None,
+                    "change_pct": round((c-pc)/pc*100, 2) if pc and pc > 0 else None,
                     "prev_close": round(pc, 2) if pc else None,
                 }
     return {"prices": prices, "count": len(prices)}
@@ -971,12 +948,10 @@ async def trigger_refresh(
 ):
     global _refresh_running
     if _refresh_running:
-        elapsed = round(time.time() - (_refresh_started_at or time.time()))
-        return {"status": "already_running", "elapsed_seconds": elapsed,
-                "message": f"Refresh în curs ({elapsed}s)."}
+        el = round(time.time() - (_refresh_started_at or time.time()))
+        return {"status": "already_running", "elapsed_seconds": el}
     background_tasks.add_task(do_refresh)
-    return {"status": "started",
-            "message": "Refresh pornit. Durată estimată ~10-15 minute."}
+    return {"status": "started"}
 
 
 @router.get("/refresh/ping")
@@ -989,18 +964,17 @@ def refresh_ping():
     except Exception as e:
         return {"error": str(e), "running": _refresh_running}
     return {
-        "running":         _refresh_running,
+        "running": _refresh_running,
         "elapsed_seconds": round(time.time() - _refresh_started_at)
                            if _refresh_running and _refresh_started_at else None,
         "companies_in_db": db_count,
-        "status":          "syncing" if _refresh_running
-                           else ("ready" if db_count > 0 else "empty"),
+        "status": "syncing" if _refresh_running else ("ready" if db_count > 0 else "empty"),
     }
 
 
 @router.get("/refresh/status")
 def refresh_status(current_user: models.User = Depends(auth.get_current_user)):
-    db_count      = 0
+    db_count = 0
     latest_updated = None
     try:
         db = SessionLocal()
@@ -1013,14 +987,13 @@ def refresh_status(current_user: models.User = Depends(auth.get_current_user)):
         db.close()
     except: pass
     return {
-        "running":         _refresh_running,
+        "running": _refresh_running,
         "elapsed_seconds": round(time.time() - _refresh_started_at)
                            if _refresh_running and _refresh_started_at else None,
         "companies_in_db": db_count,
-        "last_updated":    latest_updated,
-        "status_message":  "Sincronizare în curs..." if _refresh_running else (
-            f"{db_count} companii" if db_count > 0 else "DB goală - apasă Refresh"
-        ),
+        "last_updated": latest_updated,
+        "status_message": "Sincronizare..." if _refresh_running else (
+            f"{db_count} companii" if db_count > 0 else "DB goală"),
     }
 
 
@@ -1029,10 +1002,9 @@ def get_sectors(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(auth.get_current_user),
 ):
-    rows = db.query(models.ScreenerData.sector).distinct().all()
-    sectors = sorted(set(
-        r[0] for r in rows if r[0] and r[0] not in ("Unknown", "None", "")
-    ))
+    db_rows = db.query(models.ScreenerData.sector).distinct().all()
+    sectors = sorted(set(r[0] for r in db_rows
+                         if r[0] and r[0] not in ('Unknown', 'None', '')))
     return {"sectors": sectors}
 
 
