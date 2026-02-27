@@ -609,14 +609,39 @@ def _compute_screener_metrics(data: dict) -> list:
         # Per-share calculations
         # Book Value Per Share = Total Equity / Shares Outstanding
         # Equity is in millions, shares_M is in millions → result is $ per share
-        book_ps = ratio(equity_M, shares_M, -1e6, 1e6)
-        rev_ps  = ratio(rev_M,    shares_M,     0, 1e6)
+        
+        # Debug: verificam valorile inainte de calcul
+        if equity_M is not None:
+            print(f"[DEBUG_PS_PRE] {ticker}: equity_M={equity_M}, shares_M={shares_M}", flush=True)
+        
+        # Folosim functii simple, fara bounds checking agresiv pentru per-share
+        def safe_div(a, b):
+            if a is None or b is None:
+                return None
+            try:
+                fa, fb = float(a), float(b)
+                if math.isnan(fa) or math.isnan(fb) or math.isinf(fa) or math.isinf(fb):
+                    return None
+                if fb == 0:
+                    return None
+                return fa / fb
+            except:
+                return None
+        
+        book_ps = safe_div(equity_M, shares_M)
+        rev_ps  = safe_div(rev_M,    shares_M)
+        
+        # Clamp la valori rezonabile
+        if book_ps is not None:
+            book_ps = max(-1e6, min(1e6, book_ps))
+        if rev_ps is not None:
+            rev_ps = max(0, min(1e6, rev_ps))
         
         # Debug pentru P/B si P/S problematice
         if book_ps is None and equity_M is not None:
-            print(f"[DEBUG_PB] {ticker}: equity_M={equity_M}, shares_M={shares_M}, shares_raw={shares_raw_v}", flush=True)
+            print(f"[DEBUG_PB_FAIL] {ticker}: equity_M={equity_M}, shares_M={shares_M}, shares_raw={shares_raw_v}", flush=True)
         if rev_ps is None and rev_M is not None:
-            print(f"[DEBUG_PS] {ticker}: rev_M={rev_M}, shares_M={shares_M}", flush=True)
+            print(f"[DEBUG_PS_FAIL] {ticker}: rev_M={rev_M}, shares_M={shares_M}", flush=True)
 
         # Valuation
         pe  = ratio(price, eps_ttm, -500, 5000) if eps_ttm else None
@@ -960,12 +985,31 @@ async def do_refresh(use_cache=False):
         _refresh_started_at = None
 
 
+# ─── OPTIONAL AUTH ────────────────────────────────────────────────────────────
+from fastapi.security import OAuth2PasswordBearer
+from typing import Optional
+
+oauth2_scheme_optional = OAuth2PasswordBearer(tokenUrl="auth/login", auto_error=False)
+
+def get_optional_user(
+    token: Optional[str] = Depends(oauth2_scheme_optional),
+    db: Session = Depends(get_db)
+) -> Optional[models.User]:
+    """Get current user if logged in, otherwise return None (public access)."""
+    if not token:
+        return None
+    try:
+        return auth.get_current_user(token, db)
+    except:
+        return None
+
+
 # ─── API ENDPOINTS ────────────────────────────────────────────────────────────
 @router.get("/stocks")
 def get_screener_stocks(
     db: Session = Depends(get_db),
     background_tasks: BackgroundTasks = None,
-    current_user: models.User = Depends(auth.get_current_user),
+    current_user: Optional[models.User] = Depends(get_optional_user),
 ):
     count  = db.query(models.ScreenerData).count()
     latest = db.query(models.ScreenerData.updated_at).order_by(
@@ -1018,7 +1062,7 @@ def get_screener_stocks(
 @router.get("/prices-live")
 async def get_live_prices(
     tickers: str,
-    current_user: models.User = Depends(auth.get_current_user),
+    current_user: Optional[models.User] = Depends(get_optional_user),
 ):
     ticker_list = [t.strip().upper() for t in tickers.split(",") if t.strip()][:50]
     prices = {}
@@ -1045,8 +1089,10 @@ async def get_live_prices(
 @router.post("/refresh")
 async def trigger_refresh(
     background_tasks: BackgroundTasks,
-    current_user: models.User = Depends(auth.get_current_user),
+    current_user: Optional[models.User] = Depends(get_optional_user),
 ):
+    # Allow refresh for admin or if no user (public refresh)
+    # In production, you might want to restrict this
     global _refresh_running
     if _refresh_running:
         el = round(time.time() - (_refresh_started_at or time.time()))
@@ -1074,7 +1120,7 @@ def refresh_ping():
 
 
 @router.get("/refresh/status")
-def refresh_status(current_user: models.User = Depends(auth.get_current_user)):
+def refresh_status(current_user: Optional[models.User] = Depends(get_optional_user)):
     db_count = 0; latest_updated = None
     try:
         db = SessionLocal()
@@ -1099,7 +1145,7 @@ def refresh_status(current_user: models.User = Depends(auth.get_current_user)):
 @router.get("/sectors")
 def get_sectors(
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user),
+    current_user: Optional[models.User] = Depends(get_optional_user),
 ):
     db_rows = db.query(models.ScreenerData.sector).distinct().all()
     sectors = sorted(set(r[0] for r in db_rows
@@ -1111,6 +1157,7 @@ def get_sectors(
 async def cron_refresh(
     background_tasks: BackgroundTasks,
     x_cron_secret: str = Header(default="", alias="X-Cron-Secret"),
+    current_user: Optional[models.User] = Depends(get_optional_user),
 ):
     expected = os.getenv("SCREENER_CRON_SECRET", "")
     if not expected or x_cron_secret != expected:
@@ -1124,7 +1171,7 @@ async def cron_refresh(
 @router.post("/refresh/from-cache")
 async def refresh_from_cache(
     background_tasks: BackgroundTasks,
-    current_user: models.User = Depends(auth.get_current_user),
+    current_user: Optional[models.User] = Depends(get_optional_user),
 ):
     """Refresh from CSV cache instead of downloading from SimFin."""
     global _refresh_running
@@ -1138,7 +1185,7 @@ async def refresh_from_cache(
 
 @router.get("/export/csv")
 def export_csv(
-    current_user: models.User = Depends(auth.get_current_user),
+    current_user: Optional[models.User] = Depends(get_optional_user),
 ):
     """Download screener data as CSV."""
     if os.path.exists(CSV_CACHE_FILE):

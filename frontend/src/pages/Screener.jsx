@@ -287,10 +287,11 @@ export default function Screener() {
   });
   const [showColPicker, setShowColPicker] = useState(false);
 
-  // Saved screeners
+  // Saved screeners - only for logged in users
   const [savedScreeners, setSavedScreeners] = useState([]);
   const [showSaveModal, setShowSaveModal]   = useState(false);
   const [showSavedList, setShowSavedList]   = useState(false);
+  const isLoggedIn = !!user;
 
   // Filters
   const [filters, setFilters] = useState(FILTERS_INITIAL);
@@ -354,9 +355,12 @@ export default function Screener() {
       .catch(() => setError('Eroare la incarcare. Incearca din nou.'))
       .finally(() => setLoading(false));
 
-    screenerService.getSaved()
-      .then(res => setSavedScreeners(res.data))
-      .catch(() => {});
+    // Only load saved screeners if logged in
+    if (isLoggedIn) {
+      screenerService.getSaved()
+        .then(res => setSavedScreeners(res.data))
+        .catch(() => {});
+    }
   }, []);
 
   // ── Persist columns ───────────────────────────────────────
@@ -371,10 +375,14 @@ export default function Screener() {
     const BATCH = 50;
     const fetchBatch = async (batch) => {
       try {
+        const headers = {};
         const token = localStorage.getItem('token');
+        if (token) {
+          headers['Authorization'] = `Bearer ${token}`;
+        }
         const res = await fetch(
           `${import.meta.env.VITE_API_URL}/screener/prices-live?tickers=${batch.join(',')}`,
-          { headers: { Authorization: `Bearer ${token}` } }
+          { headers }
         );
         if (!res.ok) return;
         const data = await res.json();
@@ -539,7 +547,7 @@ export default function Screener() {
   return (
     <div className="min-h-screen bg-gray-950">
       <Navbar />
-      {showSaveModal && (
+      {showSaveModal && isLoggedIn && (
         <SaveModal visible onSave={handleSaveScreener} onClose={() => setShowSaveModal(false)} />
       )}
 
@@ -563,33 +571,38 @@ export default function Screener() {
             </p>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
-            {/* Saved screeners */}
-            <div className="relative">
-              <button onClick={() => setShowSavedList(p => !p)}
-                className="bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-300 text-sm px-3 py-2 rounded-lg transition">
-                {t('screener.saved')} {savedScreeners.length > 0 && <span className="text-blue-400">({savedScreeners.length})</span>}
-              </button>
-              {showSavedList && (
-                <div className="absolute right-0 top-11 z-50 bg-gray-900 border border-gray-700 rounded-xl shadow-2xl w-64 p-2">
-                  {savedScreeners.length === 0 ? (
-                    <p className="text-gray-500 text-xs p-2">{t('screener.noSaved')}</p>
-                  ) : savedScreeners.map(s => (
-                    <div key={s.id} className="flex items-center gap-1 p-1.5 rounded-lg hover:bg-gray-800 group">
-                      <button onClick={() => handleLoadScreener(s)}
-                        className="flex-1 text-left text-sm text-gray-300 hover:text-white truncate">{s.name}</button>
-                      <button onClick={() => handleDeleteScreener(s.id)}
-                        className="text-gray-600 hover:text-red-400 text-xs opacity-0 group-hover:opacity-100 transition px-1">✕</button>
+            {/* Saved screeners - only for logged in users */}
+            {isLoggedIn && (
+              <>
+                <div className="relative">
+                  <button onClick={() => setShowSavedList(p => !p)}
+                    className="bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-300 text-sm px-3 py-2 rounded-lg transition">
+                    {t('screener.saved')} {savedScreeners.length > 0 && <span className="text-blue-400">({savedScreeners.length})</span>}
+                  </button>
+                  {showSavedList && (
+                    <div className="absolute right-0 top-11 z-50 bg-gray-900 border border-gray-700 rounded-xl shadow-2xl w-64 p-2">
+                      {savedScreeners.length === 0 ? (
+                        <p className="text-gray-500 text-xs p-2">{t('screener.noSaved')}</p>
+                      ) : savedScreeners.map(s => (
+                        <div key={s.id} className="flex items-center gap-1 p-1.5 rounded-lg hover:bg-gray-800 group">
+                          <button onClick={() => handleLoadScreener(s)}
+                            className="flex-1 text-left text-sm text-gray-300 hover:text-white truncate">{s.name}</button>
+                          <button onClick={() => handleDeleteScreener(s.id)}
+                            className="text-gray-600 hover:text-red-400 text-xs opacity-0 group-hover:opacity-100 transition px-1">✕</button>
+                        </div>
+                      ))}
                     </div>
-                  ))}
+                  )}
                 </div>
-              )}
-            </div>
 
-            <button onClick={() => setShowSaveModal(true)}
-              className="bg-blue-600 hover:bg-blue-700 text-white text-sm px-3 py-2 rounded-lg transition">
-              {t('screener.saveScreener')}
-            </button>
+                <button onClick={() => setShowSaveModal(true)}
+                  className="bg-blue-600 hover:bg-blue-700 text-white text-sm px-3 py-2 rounded-lg transition">
+                  {t('screener.saveScreener')}
+                </button>
+              </>
+            )}
 
+            {/* Refresh button - available to everyone but only admin can trigger */}
             {isAdmin && (
               <AdminRefreshButton
                 onRefresh={handleRefresh}

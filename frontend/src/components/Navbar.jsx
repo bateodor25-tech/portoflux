@@ -17,13 +17,20 @@ export default function Navbar() {
   const searchRef = useRef(null);
   const userMenuRef = useRef(null);
 
-  const navLinks = [
+  // Different nav links for logged in vs logged out users
+  const publicNavLinks = [
+    { path: '/screener', label: 'Screener' },
+  ];
+  
+  const privateNavLinks = [
     { path: '/dashboard',    label: t('nav.dashboard') },
     { path: '/transactions', label: t('nav.transactions') },
     { path: '/watchlist',    label: t('nav.watchlist') },
     { path: '/analysis',     label: t('nav.analysis') },
     { path: '/screener',     label: 'Screener' },
   ];
+  
+  const navLinks = user ? privateNavLinks : publicNavLinks;
 
   useEffect(() => {
     const handleClick = (e) => {
@@ -64,14 +71,14 @@ export default function Navbar() {
     navigate('/login');
   };
 
-  const initials = (user?.full_name || user?.username || '?')[0].toUpperCase();
+  const initials = user ? (user?.full_name || user?.username || '?')[0].toUpperCase() : '?';
 
   return (
     <nav className="bg-gray-900 border-b border-gray-800 px-6 py-4">
       <div className="max-w-7xl mx-auto flex items-center justify-between gap-6">
 
         {/* Logo */}
-        <Link to="/dashboard" className="flex items-center gap-2 shrink-0">
+        <Link to={user ? "/dashboard" : "/screener"} className="flex items-center gap-2 shrink-0">
           <img src="/LOGO.png" alt="PortoFlux" className="h-8 w-auto object-contain" />
           <span className="text-xl font-bold text-white">PortoFlux</span>
         </Link>
@@ -134,45 +141,62 @@ export default function Navbar() {
           )}
         </div>
 
-        {/* User dropdown */}
-        <div className="relative shrink-0" ref={userMenuRef}>
-          <button
-            onClick={() => setShowUserMenu(p => !p)}
-            className="flex items-center gap-2 hover:bg-gray-800 rounded-lg px-2 py-1.5 transition"
-          >
-            <div className="w-8 h-8 rounded-full bg-blue-600 flex items-center justify-center text-white text-sm font-bold select-none">
-              {initials}
-            </div>
-            <span className="text-gray-300 text-sm hidden md:block">
-              {user?.username || user?.email}
-            </span>
-            <svg className="w-4 h-4 text-gray-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-            </svg>
-          </button>
-
-          {showUserMenu && (
-            <div className="absolute right-0 top-full mt-2 w-48 bg-gray-900 border border-gray-700 rounded-xl shadow-xl z-50 py-1">
-              <div className="px-3 py-2 border-b border-gray-800">
-                <p className="text-white text-sm font-medium truncate">{user?.full_name || user?.username}</p>
-                <p className="text-gray-500 text-xs truncate">{user?.email}</p>
+        {/* User dropdown or Login/Register buttons */}
+        {user ? (
+          <div className="relative shrink-0" ref={userMenuRef}>
+            <button
+              onClick={() => setShowUserMenu(p => !p)}
+              className="flex items-center gap-2 hover:bg-gray-800 rounded-lg px-2 py-1.5 transition"
+            >
+              <div className="w-8 h-8 rounded-full bg-blue-600 flex items-center justify-center text-white text-sm font-bold select-none">
+                {initials}
               </div>
-              <Link
-                to="/profile"
-                onClick={() => setShowUserMenu(false)}
-                className="flex items-center gap-2 px-3 py-2 text-gray-300 hover:text-white hover:bg-gray-800 text-sm transition"
-              >
-                ⚙️ {t('nav.settings')}
-              </Link>
-              <button
-                onClick={handleLogout}
-                className="w-full flex items-center gap-2 px-3 py-2 text-red-400 hover:text-red-300 hover:bg-gray-800 text-sm transition"
-              >
-                🚪 {t('nav.logout')}
-              </button>
-            </div>
-          )}
-        </div>
+              <span className="text-gray-300 text-sm hidden md:block">
+                {user?.username || user?.email}
+              </span>
+              <svg className="w-4 h-4 text-gray-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+              </svg>
+            </button>
+
+            {showUserMenu && (
+              <div className="absolute right-0 top-full mt-2 w-48 bg-gray-900 border border-gray-700 rounded-xl shadow-xl z-50 py-1">
+                <div className="px-3 py-2 border-b border-gray-800">
+                  <p className="text-white text-sm font-medium truncate">{user?.full_name || user?.username}</p>
+                  <p className="text-gray-500 text-xs truncate">{user?.email}</p>
+                </div>
+                <Link
+                  to="/profile"
+                  onClick={() => setShowUserMenu(false)}
+                  className="flex items-center gap-2 px-3 py-2 text-gray-300 hover:text-white hover:bg-gray-800 text-sm transition"
+                >
+                  ⚙️ {t('nav.settings')}
+                </Link>
+                <button
+                  onClick={handleLogout}
+                  className="w-full flex items-center gap-2 px-3 py-2 text-red-400 hover:text-red-300 hover:bg-gray-800 text-sm transition"
+                >
+                  🚪 {t('nav.logout')}
+                </button>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="flex items-center gap-2 shrink-0">
+            <Link
+              to="/login"
+              className="text-gray-300 hover:text-white text-sm font-medium px-3 py-1.5 transition"
+            >
+              {t('nav.login') || 'Login'}
+            </Link>
+            <Link
+              to="/register"
+              className="bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium px-4 py-1.5 rounded-lg transition"
+            >
+              {t('nav.register') || 'Register'}
+            </Link>
+          </div>
+        )}
 
       </div>
     </nav>
