@@ -656,3 +656,107 @@ def get_flux_score(
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Eroare Flux Score: {str(e)}")
+        # ─── CANDLE DATA (Finnhub) ─────────────────────────────────
+# Adauga acest endpoint la stocks.py
+#
+# Finnhub resolutii suportate: 1, 5, 15, 30, 60, D, W, M
+# time returnat ca Unix timestamp (int)
+# Indicatorii sunt calculati server-side si returnati in fiecare candle
+
+@router.get("/{ticker}/candles")
+def get_candles(
+    ticker: str,
+    resolution: str = Query(default="D", enum=["1", "5", "15", "30", "60", "D", "W", "M"]),
+    days: int = Query(default=365, ge=1, le=5000),
+    current_user: models.User = Depends(auth.get_current_user)
+):
+    try:
+        t = ticker.upper()
+        to_ts   = int(datetime.now().timestamp())
+        from_ts = int((datetime.now() - timedelta(days=days)).timestamp())
+
+        data = finnhub_get("/stock/candle", {
+            "symbol": t,
+            "resolution": resolution,
+            "from": from_ts,
+            "to": to_ts,
+        })
+
+        if not data or data.get("s") == "no_data":
+            raise HTTPException(status_code=404, detail=f"No candle data for {t} with resolution={resolution}")
+
+        timestamps = data.get("t", [])
+        opens      = data.get("o", [])
+        highs      = data.get("h", [])
+        lows       = data.get("l", [])
+        closes_raw = data.get("c", [])
+        volumes    = data.get("v", [])
+
+        if not timestamps:
+            raise HTTPException(status_code=404, detail="Empty candle response")
+
+        candles = []
+        for i in range(len(timestamps)):
+            c_open  = clean_value(opens[i])      if i < len(opens)      else None
+            c_high  = clean_value(highs[i])      if i < len(highs)      else None
+            c_low   = clean_value(lows[i])       if i < len(lows)       else None
+            c_close = clean_value(closes_raw[i]) if i < len(closes_raw) else None
+            c_vol   = int(volumes[i])            if i < len(volumes) and volumes[i] else 0
+
+            if c_close is None:
+                continue
+
+            candles.append({
+                "time":   timestamps[i],
+                "open":   c_open,
+                "high":   c_high,
+                "low":    c_low,
+                "close":  c_close,
+                "volume": c_vol,
+            })
+
+        if not candles:
+            raise HTTPException(status_code=404, detail="No valid candles found")
+
+        # ── Calculeaza indicatori pe serie completa ──────────
+        closes_series = pd.Series([c["close"] for c in candles])
+
+        ma21  = closes_series.rolling(21).mean()
+        ma50  = closes_series.rolling(50).mean()
+        ma200 = closes_series.rolling(200).mean()
+
+        bb_upper, bb_mid, bb_lower = calculate_bollinger_bands(closes_series)
+        rsi_series = calculate_rsi(closes_series)
+        macd_line, signal_line = calculate_macd(closes_series)
+        macd_hist = macd_line - signal_line
+
+        def safe(series, i):
+            try:
+                v = series.iloc[i]
+                return None if pd.isna(v) else clean_value(round(float(v), 4))
+            except Exception:
+                return None
+
+        for i, c in enumerate(candles):
+            c["ma21"]        = safe(ma21, i)
+            c["ma50"]        = safe(ma50, i)
+            c["ma200"]       = safe(ma200, i)
+            c["bb_upper"]    = safe(bb_upper, i)
+            c["bb_mid"]      = safe(bb_mid, i)
+            c["bb_lower"]    = safe(bb_lower, i)
+            c["rsi"]         = safe(rsi_series, i)
+            c["macd"]        = safe(macd_line, i)
+            c["macd_signal"] = safe(signal_line, i)
+            c["macd_hist"]   = safe(macd_hist, i)
+
+        return {
+            "ticker":     t,
+            "resolution": resolution,
+            "count":      len(candles),
+            "candles":    candles,
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Candle error: {str(e)}")
