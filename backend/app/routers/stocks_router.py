@@ -657,9 +657,8 @@ def get_flux_score(
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Eroare Flux Score: {str(e)}")
 # ─── CANDLE DATA (SimFin) ──────────────────────────────────
-# Inlocuieste endpoint-ul anterior care folosea Finnhub (premium)
-# SimFin returneaza OHLCV zilnic - agregam noi pentru W/M
-# Indicatorii sunt calculati server-side pe seria de close
+# Fetch extra days (+ 250) so MA200 can be computed properly
+# Returns only candles in requested window, indicators computed on full series
 
 @router.get("/{ticker}/candles")
 def get_candles(
@@ -670,10 +669,12 @@ def get_candles(
 ):
     try:
         t = ticker.upper()
-        end_date   = datetime.now().strftime("%Y-%m-%d")
-        start_date = (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d")
 
-        # SimFin - preturi zilnice OHLCV
+        # Fetch extra 260 trading days so MA200 is valid from day 1 of the window
+        fetch_days = days + 260
+        end_date   = datetime.now().strftime("%Y-%m-%d")
+        start_date = (datetime.now() - timedelta(days=fetch_days)).strftime("%Y-%m-%d")
+
         data = simfin_get("/companies/prices/compact", {
             "ticker": t,
             "start":  start_date,
@@ -688,9 +689,10 @@ def get_candles(
         rows = company_data.get("data", [])
 
         if not cols or not rows:
-            raise HTTPException(status_code=404, detail=f"Empty price data for {t}")
+            raise HTTPException(status_code=404, detail=f"Empty data for {t}")
 
-        col_map = {c.lower(): i for i, c in enumerate(cols)}
+        # Build flexible column map (lowercase)
+        col_map = {c.lower().strip(): i for i, c in enumerate(cols)}
 
         def get_col(row, *names):
             for name in names:
@@ -702,45 +704,61 @@ def get_candles(
                         continue
             return None
 
-        # Parse toate zilele
+        # Debug: log available columns
+        import logging
+        logging.info(f"SimFin columns for {t}: {cols}")
+
+        # Parse daily OHLCV
         daily = []
+        cutoff_date = (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d")
+
         for row in rows:
             date_idx = col_map.get("date", 0)
-            date_str = str(row[date_idx]) if date_idx < len(row) else None
-            if not date_str:
+            date_str = str(row[date_idx]).strip() if date_idx < len(row) else None
+            if not date_str or len(date_str) < 8:
                 continue
 
-            close_val = get_col(row, "adj. close", "close", "last closing price")
+            close_val = get_col(row,
+                "adj. close", "adjclose", "adjusted close",
+                "close", "last closing price", "price"
+            )
             if close_val is None:
                 continue
 
-            open_val   = get_col(row, "open")   or close_val
-            high_val   = get_col(row, "high")   or close_val
-            low_val    = get_col(row, "low")    or close_val
-            volume_val = get_col(row, "volume") or 0
+            open_val  = get_col(row, "open")  or close_val
+            high_val  = get_col(row, "high")  or close_val
+            low_val   = get_col(row, "low")   or close_val
+
+            # Volume — try many possible column names SimFin uses
+            vol_val = get_col(row,
+                "volume", "adj. volume", "shares traded",
+                "shares outstanding", "vol"
+            ) or 0
 
             try:
-                dt = datetime.strptime(date_str, "%Y-%m-%d")
-                ts = int(dt.timestamp())
+                dt = datetime.strptime(date_str[:10], "%Y-%m-%d")
+                # UTC midnight timestamp (avoids timezone offset issues)
+                ts = int((dt - datetime(1970, 1, 1)).total_seconds())
             except ValueError:
                 continue
 
             daily.append({
-                "time":   ts,
-                "date":   date_str,
-                "open":   open_val,
-                "high":   high_val,
-                "low":    low_val,
-                "close":  close_val,
-                "volume": int(volume_val),
+                "time":    ts,
+                "date":    date_str[:10],
+                "open":    round(open_val,  4),
+                "high":    round(high_val,  4),
+                "low":     round(low_val,   4),
+                "close":   round(close_val, 4),
+                "volume":  int(vol_val),
+                "in_window": date_str[:10] >= cutoff_date,
             })
 
         if not daily:
-            raise HTTPException(status_code=404, detail=f"No valid OHLCV data for {t}")
+            raise HTTPException(status_code=404, detail=f"No OHLCV data for {t}")
 
         daily.sort(key=lambda x: x["time"])
 
-        # ── Agregare W / M ────────────────────────────────
+        # ── Aggregate W / M ────────────────────────────────
         def aggregate(rows_in, period):
             buckets = {}
             for r in rows_in:
@@ -748,52 +766,55 @@ def get_candles(
                 if period == "W":
                     monday = dt - timedelta(days=dt.weekday())
                     key = monday.strftime("%Y-%m-%d")
-                else:  # M
+                else:
                     key = dt.strftime("%Y-%m-01")
-
                 if key not in buckets:
                     buckets[key] = []
                 buckets[key].append(r)
 
             out = []
             for key in sorted(buckets.keys()):
-                group = buckets[key]
-                try:
-                    ts = int(datetime.strptime(key, "%Y-%m-%d").timestamp())
-                except ValueError:
-                    continue
+                g = buckets[key]
+                dt_key = datetime.strptime(key, "%Y-%m-%d")
+                ts = int((dt_key - datetime(1970, 1, 1)).total_seconds())
+                # A bucket is "in_window" if ANY day in it is in window
+                in_win = any(r["in_window"] for r in g)
                 out.append({
-                    "time":   ts,
-                    "date":   key,
-                    "open":   group[0]["open"],
-                    "high":   max(r["high"]  for r in group),
-                    "low":    min(r["low"]   for r in group),
-                    "close":  group[-1]["close"],
-                    "volume": sum(r["volume"] for r in group),
+                    "time":      ts,
+                    "date":      key,
+                    "open":      g[0]["open"],
+                    "high":      max(r["high"]   for r in g),
+                    "low":       min(r["low"]    for r in g),
+                    "close":     g[-1]["close"],
+                    "volume":    sum(r["volume"] for r in g),
+                    "in_window": in_win,
                 })
             return out
 
         if resolution == "W":
-            candles = aggregate(daily, "W")
+            all_candles = aggregate(daily, "W")
         elif resolution == "M":
-            candles = aggregate(daily, "M")
+            all_candles = aggregate(daily, "M")
         else:
-            candles = daily
+            all_candles = daily
 
-        if not candles:
+        if not all_candles:
             raise HTTPException(status_code=404, detail="No candles after aggregation")
 
-        # ── Calculeaza indicatori pe serie aggregata ──────
-        closes_series = pd.Series([c["close"] for c in candles])
+        # ── Compute indicators on FULL series (for valid MA200) ──
+        closes_series = pd.Series([c["close"] for c in all_candles])
 
-        ma21  = closes_series.rolling(21).mean()
-        ma50  = closes_series.rolling(50).mean()
-        ma200 = closes_series.rolling(200).mean()
+        ma21   = closes_series.rolling(21).mean()
+        ma50   = closes_series.rolling(50).mean()
+        ma200  = closes_series.rolling(200).mean()
 
         bb_upper, bb_mid, bb_lower = calculate_bollinger_bands(closes_series)
         rsi_series  = calculate_rsi(closes_series)
         macd_line, signal_line = calculate_macd(closes_series)
-        macd_hist   = macd_line - signal_line
+        macd_hist = macd_line - signal_line
+
+        # EMA 9 for extra indicator
+        ema9 = closes_series.ewm(span=9, adjust=False).mean()
 
         def safe(series, i):
             try:
@@ -802,24 +823,30 @@ def get_candles(
             except Exception:
                 return None
 
-        for i, c in enumerate(candles):
-            c["ma21"]        = safe(ma21,        i)
-            c["ma50"]        = safe(ma50,         i)
-            c["ma200"]       = safe(ma200,        i)
-            c["bb_upper"]    = safe(bb_upper,     i)
-            c["bb_mid"]      = safe(bb_mid,       i)
-            c["bb_lower"]    = safe(bb_lower,     i)
-            c["rsi"]         = safe(rsi_series,   i)
-            c["macd"]        = safe(macd_line,    i)
-            c["macd_signal"] = safe(signal_line,  i)
-            c["macd_hist"]   = safe(macd_hist,    i)
-            c.pop("date", None)  # frontend foloseste doar "time" (unix ts)
+        for i, c in enumerate(all_candles):
+            c["ma21"]        = safe(ma21,       i)
+            c["ma50"]        = safe(ma50,        i)
+            c["ma200"]       = safe(ma200,       i)
+            c["ema9"]        = safe(ema9,        i)
+            c["bb_upper"]    = safe(bb_upper,    i)
+            c["bb_mid"]      = safe(bb_mid,      i)
+            c["bb_lower"]    = safe(bb_lower,    i)
+            c["rsi"]         = safe(rsi_series,  i)
+            c["macd"]        = safe(macd_line,   i)
+            c["macd_signal"] = safe(signal_line, i)
+            c["macd_hist"]   = safe(macd_hist,   i)
+
+        # ── Return only candles in requested window ────────
+        result = [c for c in all_candles if c.get("in_window", True)]
+        for c in result:
+            c.pop("date",      None)
+            c.pop("in_window", None)
 
         return {
             "ticker":     t,
             "resolution": resolution,
-            "count":      len(candles),
-            "candles":    candles,
+            "count":      len(result),
+            "candles":    result,
         }
 
     except HTTPException:
