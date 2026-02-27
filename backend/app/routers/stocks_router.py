@@ -656,69 +656,134 @@ def get_flux_score(
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Eroare Flux Score: {str(e)}")
-        # ─── CANDLE DATA (Finnhub) ─────────────────────────────────
-# Adauga acest endpoint la stocks.py
-#
-# Finnhub resolutii suportate: 1, 5, 15, 30, 60, D, W, M
-# time returnat ca Unix timestamp (int)
-# Indicatorii sunt calculati server-side si returnati in fiecare candle
+# ─── CANDLE DATA (SimFin) ──────────────────────────────────
+# Inlocuieste endpoint-ul anterior care folosea Finnhub (premium)
+# SimFin returneaza OHLCV zilnic - agregam noi pentru W/M
+# Indicatorii sunt calculati server-side pe seria de close
 
 @router.get("/{ticker}/candles")
 def get_candles(
     ticker: str,
-    resolution: str = Query(default="D", enum=["1", "5", "15", "30", "60", "D", "W", "M"]),
+    resolution: str = Query(default="D", enum=["D", "W", "M"]),
     days: int = Query(default=365, ge=1, le=5000),
     current_user: models.User = Depends(auth.get_current_user)
 ):
     try:
         t = ticker.upper()
-        to_ts   = int(datetime.now().timestamp())
-        from_ts = int((datetime.now() - timedelta(days=days)).timestamp())
+        end_date   = datetime.now().strftime("%Y-%m-%d")
+        start_date = (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d")
 
-        data = finnhub_get("/stock/candle", {
-            "symbol": t,
-            "resolution": resolution,
-            "from": from_ts,
-            "to": to_ts,
+        # SimFin - preturi zilnice OHLCV
+        data = simfin_get("/companies/prices/compact", {
+            "ticker": t,
+            "start":  start_date,
+            "end":    end_date,
         })
 
-        if not data or data.get("s") == "no_data":
-            raise HTTPException(status_code=404, detail=f"No candle data for {t} with resolution={resolution}")
+        if not data or len(data) == 0:
+            raise HTTPException(status_code=404, detail=f"No price data for {t}")
 
-        timestamps = data.get("t", [])
-        opens      = data.get("o", [])
-        highs      = data.get("h", [])
-        lows       = data.get("l", [])
-        closes_raw = data.get("c", [])
-        volumes    = data.get("v", [])
+        company_data = data[0]
+        cols = company_data.get("columns", [])
+        rows = company_data.get("data", [])
 
-        if not timestamps:
-            raise HTTPException(status_code=404, detail="Empty candle response")
+        if not cols or not rows:
+            raise HTTPException(status_code=404, detail=f"Empty price data for {t}")
 
-        candles = []
-        for i in range(len(timestamps)):
-            c_open  = clean_value(opens[i])      if i < len(opens)      else None
-            c_high  = clean_value(highs[i])      if i < len(highs)      else None
-            c_low   = clean_value(lows[i])       if i < len(lows)       else None
-            c_close = clean_value(closes_raw[i]) if i < len(closes_raw) else None
-            c_vol   = int(volumes[i])            if i < len(volumes) and volumes[i] else 0
+        col_map = {c.lower(): i for i, c in enumerate(cols)}
 
-            if c_close is None:
+        def get_col(row, *names):
+            for name in names:
+                idx = col_map.get(name.lower())
+                if idx is not None and idx < len(row) and row[idx] is not None:
+                    try:
+                        return float(row[idx])
+                    except (TypeError, ValueError):
+                        continue
+            return None
+
+        # Parse toate zilele
+        daily = []
+        for row in rows:
+            date_idx = col_map.get("date", 0)
+            date_str = str(row[date_idx]) if date_idx < len(row) else None
+            if not date_str:
                 continue
 
-            candles.append({
-                "time":   timestamps[i],
-                "open":   c_open,
-                "high":   c_high,
-                "low":    c_low,
-                "close":  c_close,
-                "volume": c_vol,
+            close_val = get_col(row, "adj. close", "close", "last closing price")
+            if close_val is None:
+                continue
+
+            open_val   = get_col(row, "open")   or close_val
+            high_val   = get_col(row, "high")   or close_val
+            low_val    = get_col(row, "low")    or close_val
+            volume_val = get_col(row, "volume") or 0
+
+            try:
+                dt = datetime.strptime(date_str, "%Y-%m-%d")
+                ts = int(dt.timestamp())
+            except ValueError:
+                continue
+
+            daily.append({
+                "time":   ts,
+                "date":   date_str,
+                "open":   open_val,
+                "high":   high_val,
+                "low":    low_val,
+                "close":  close_val,
+                "volume": int(volume_val),
             })
 
-        if not candles:
-            raise HTTPException(status_code=404, detail="No valid candles found")
+        if not daily:
+            raise HTTPException(status_code=404, detail=f"No valid OHLCV data for {t}")
 
-        # ── Calculeaza indicatori pe serie completa ──────────
+        daily.sort(key=lambda x: x["time"])
+
+        # ── Agregare W / M ────────────────────────────────
+        def aggregate(rows_in, period):
+            buckets = {}
+            for r in rows_in:
+                dt = datetime.strptime(r["date"], "%Y-%m-%d")
+                if period == "W":
+                    monday = dt - timedelta(days=dt.weekday())
+                    key = monday.strftime("%Y-%m-%d")
+                else:  # M
+                    key = dt.strftime("%Y-%m-01")
+
+                if key not in buckets:
+                    buckets[key] = []
+                buckets[key].append(r)
+
+            out = []
+            for key in sorted(buckets.keys()):
+                group = buckets[key]
+                try:
+                    ts = int(datetime.strptime(key, "%Y-%m-%d").timestamp())
+                except ValueError:
+                    continue
+                out.append({
+                    "time":   ts,
+                    "date":   key,
+                    "open":   group[0]["open"],
+                    "high":   max(r["high"]  for r in group),
+                    "low":    min(r["low"]   for r in group),
+                    "close":  group[-1]["close"],
+                    "volume": sum(r["volume"] for r in group),
+                })
+            return out
+
+        if resolution == "W":
+            candles = aggregate(daily, "W")
+        elif resolution == "M":
+            candles = aggregate(daily, "M")
+        else:
+            candles = daily
+
+        if not candles:
+            raise HTTPException(status_code=404, detail="No candles after aggregation")
+
+        # ── Calculeaza indicatori pe serie aggregata ──────
         closes_series = pd.Series([c["close"] for c in candles])
 
         ma21  = closes_series.rolling(21).mean()
@@ -726,9 +791,9 @@ def get_candles(
         ma200 = closes_series.rolling(200).mean()
 
         bb_upper, bb_mid, bb_lower = calculate_bollinger_bands(closes_series)
-        rsi_series = calculate_rsi(closes_series)
+        rsi_series  = calculate_rsi(closes_series)
         macd_line, signal_line = calculate_macd(closes_series)
-        macd_hist = macd_line - signal_line
+        macd_hist   = macd_line - signal_line
 
         def safe(series, i):
             try:
@@ -738,16 +803,17 @@ def get_candles(
                 return None
 
         for i, c in enumerate(candles):
-            c["ma21"]        = safe(ma21, i)
-            c["ma50"]        = safe(ma50, i)
-            c["ma200"]       = safe(ma200, i)
-            c["bb_upper"]    = safe(bb_upper, i)
-            c["bb_mid"]      = safe(bb_mid, i)
-            c["bb_lower"]    = safe(bb_lower, i)
-            c["rsi"]         = safe(rsi_series, i)
-            c["macd"]        = safe(macd_line, i)
-            c["macd_signal"] = safe(signal_line, i)
-            c["macd_hist"]   = safe(macd_hist, i)
+            c["ma21"]        = safe(ma21,        i)
+            c["ma50"]        = safe(ma50,         i)
+            c["ma200"]       = safe(ma200,        i)
+            c["bb_upper"]    = safe(bb_upper,     i)
+            c["bb_mid"]      = safe(bb_mid,       i)
+            c["bb_lower"]    = safe(bb_lower,     i)
+            c["rsi"]         = safe(rsi_series,   i)
+            c["macd"]        = safe(macd_line,    i)
+            c["macd_signal"] = safe(signal_line,  i)
+            c["macd_hist"]   = safe(macd_hist,    i)
+            c.pop("date", None)  # frontend foloseste doar "time" (unix ts)
 
         return {
             "ticker":     t,
