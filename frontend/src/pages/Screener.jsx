@@ -560,12 +560,12 @@ export default function Screener() {
               {stocks.length > 0 ? `${stocks.length} ${t('screener.subtitle')}` : t('screener.subtitleLoading')}
               {Object.keys(livePrices).length > 0 && (
                 <span className="text-green-600 ml-2">
-                  · {Object.keys(livePrices).length} preturi live
+                  · {t('screener.livePricesCount', { count: Object.keys(livePrices).length })}
                 </span>
               )}
               {updatedAt && (
                 <span className="text-gray-600 ml-2">
-                  · Date din {new Date(updatedAt).toLocaleDateString('ro-RO', { day: '2-digit', month: 'short', year: 'numeric' })}
+                  · {t('screener.dataFrom')} {new Date(updatedAt).toLocaleDateString('ro-RO', { day: '2-digit', month: 'short', year: 'numeric' })}
                 </span>
               )}
             </p>
@@ -735,11 +735,11 @@ export default function Screener() {
                 <div className="w-4 h-4 border-2 border-yellow-400 border-t-transparent rounded-full animate-spin shrink-0" />
                 <div>
                   <p className="text-yellow-300 text-sm font-medium">
-                    Se sincronizeaza datele...
-                    {dbCount > 0 ? ` (${dbCount.toLocaleString()} companii)` : ''}
+                    {t('screener.syncingData')}
+                    {dbCount > 0 ? ` (${dbCount.toLocaleString()} ${t('screener.companies')})` : ''}
                     {elapsed ? ` · ${Math.floor(elapsed / 60)}m${elapsed % 60}s` : ''}
                   </p>
-                  <p className="text-yellow-500/70 text-xs">Pagina se actualizeaza automat la finalizare.</p>
+                  <p className="text-yellow-500/70 text-xs">{t('screener.pageAutoUpdate')}</p>
                 </div>
               </div>
             )}
