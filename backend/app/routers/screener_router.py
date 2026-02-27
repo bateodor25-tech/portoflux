@@ -211,13 +211,10 @@ def _load_all_simfin_data() -> dict:
     print("[SCREENER] Loading shareprices latest...", flush=True)
     prices = sf.load_shareprices(variant='latest', market='us', refresh_days=RD).reset_index()
     
-    # Also load daily prices for 52-week high/low calculation (SimFin Starter feature)
-    print("[SCREENER] Loading shareprices daily (for 52W high/low)...", flush=True)
-    try:
-        prices_daily = sf.load_shareprices(variant='daily', market='us', refresh_days=RD).reset_index()
-    except Exception as e:
-        print(f"[SCREENER] Could not load daily prices: {e}", flush=True)
-        prices_daily = None
+    # SKIP daily prices - they take too long to load and cause timeouts
+    # 52-week high/low will come from a different source or be skipped
+    print("[SCREENER] Skipping daily prices (too slow) - 52W data will use fallback", flush=True)
+    prices_daily = None
 
     # Log exact coloanele disponibile
     print(f"[SF_COLS] income:   {sorted(income.columns.tolist())}", flush=True)
@@ -250,15 +247,20 @@ def _compute_screener_metrics(data: dict) -> list:
     QUARTERS = ['Q1','Q2','Q3','Q4']
     QMAP     = {'Q1':1,'Q2':2,'Q3':3,'Q4':4}
 
-    def prep(df, want_cols):
+    def prep(df, want_cols, name="df"):
         base = ['Ticker','Fiscal Year','Fiscal Period']
-        keep = base + [c for c in want_cols if c in df.columns]
+        available = [c for c in want_cols if c in df.columns]
+        missing = [c for c in want_cols if c not in df.columns]
+        if missing:
+            print(f"[PREP_{name}] Missing columns: {missing}", flush=True)
+        keep = base + available
         out  = df[keep].copy()
         out  = out[out['Ticker'].isin(valid_tickers)]
         out  = out[out['Fiscal Period'].isin(QUARTERS)]
         out  = out[out['Fiscal Year'] >= MIN_FISCAL_YEAR]
         out['qn'] = out['Fiscal Period'].map(QMAP)
         out['PK'] = out['Fiscal Year'] * 10 + out['qn']
+        print(f"[PREP_{name}] Input: {len(df)} rows, Output: {len(out)} rows, Columns: {available}", flush=True)
         return out.drop(columns=['qn'])
 
     inc = prep(income, [
@@ -266,7 +268,7 @@ def _compute_screener_metrics(data: dict) -> list:
         'Operating Income (Loss)', 'EBIT',
         'Interest Expense, Net',
         'Shares (Basic)', 'Shares (Diluted)',
-    ])
+    ], "income")
 
     # Coloane corecte verificate din CSV real SimFin
     # Expand search to include alternate column names
@@ -276,13 +278,13 @@ def _compute_screener_metrics(data: dict) -> list:
                 'Long Term Debt', 'Short Term Debt',
                 'Cash & Cash Equivalents', 'Cash, Cash Equivalents & Short Term Investments',
                 'Shares (Basic)', 'Shares (Diluted)']
-    bal = prep(balance, bal_cols)
+    bal = prep(balance, bal_cols, "balance")
 
     cf = prep(cashflow, [
         'Net Cash from Operating Activities',
         'Change in Fixed Assets & Intangibles',
         'Dividends Paid', 'Common Dividends',
-    ])
+    ], "cashflow")
 
     # ── Merge ─────────────────────────────────────────────────────────────────
     MK = ['Ticker','Fiscal Year','Fiscal Period','PK']
@@ -291,10 +293,17 @@ def _compute_screener_metrics(data: dict) -> list:
     # This ensures we have price and shares for all companies
     bal_rename = {c: f'b_{c}' for c in bal.columns if c not in MK and c in inc.columns}
     bal = bal.rename(columns=bal_rename)
+    
+    print(f"[MERGE] Income rows: {len(inc)}, Balance rows: {len(bal)}", flush=True)
+    print(f"[MERGE] Balance rename mapping: {bal_rename}", flush=True)
 
     df = inc.merge(bal, on=MK, how='left')  # Changed from 'inner' to 'left'
+    print(f"[MERGE] After income+balance merge: {len(df)} rows, {df['Ticker'].nunique()} tickers", flush=True)
+    
     cf_extra = [c for c in cf.columns if c not in MK + list(df.columns)]
     df = df.merge(cf[MK + cf_extra], on=MK, how='left')
+    print(f"[MERGE] After adding cashflow: {len(df)} rows", flush=True)
+    
     df = df.sort_values(['Ticker','PK']).reset_index(drop=True)
 
     print(f"[SCREENER] Merged: {len(df):,} rows, {df['Ticker'].nunique():,} tickers", flush=True)
