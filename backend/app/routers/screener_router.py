@@ -460,6 +460,12 @@ def upsert_screener_rows(db: Session, rows: list):
     db.execute(stmt)
     db.commit()
 
+def clear_screener_data(db: Session):
+    """Clear all screener data - use when switching to S&P 500 only"""
+    db.query(models.ScreenerData).delete()
+    db.commit()
+    print("[SCREENER] Database cleared", flush=True)
+
 
 # ─── FINNHUB ENRICHMENT ───────────────────────────────────────────────────────
 _fh_sem = asyncio.Semaphore(5)
@@ -532,9 +538,12 @@ async def do_refresh(use_cache=False):
 
         db = SessionLocal()
         try:
+            # Clear old data (non-S&P 500 stocks)
+            clear_screener_data(db)
+            # Insert new S&P 500 data
             for i in range(0, len(rows), 200):
                 upsert_screener_rows(db, rows[i:i + 200])
-            print(f"[SCREENER] Saved {len(rows)} rows", flush=True)
+            print(f"[SCREENER] Saved {len(rows)} S&P 500 rows", flush=True)
         finally:
             db.close()
 
@@ -557,11 +566,22 @@ def get_optional_user(token: Optional[str] = Depends(oauth2_scheme_optional), db
 
 
 # ─── API ENDPOINTS ────────────────────────────────────────────────────────────
+@router.post("/clear")
+def clear_all_screener_data(
+    db: Session = Depends(get_db),
+    current_user: Optional[models.User] = Depends(get_optional_user)
+):
+    """Clear all screener data - useful when switching from full universe to S&P 500"""
+    clear_screener_data(db)
+    return {"status": "cleared", "message": "All screener data cleared. Run refresh to reload."}
+
+
 @router.get("/stocks")
 def get_screener_stocks(db: Session = Depends(get_db), background_tasks: BackgroundTasks = None,
     current_user: Optional[models.User] = Depends(get_optional_user)):
     
-    count = db.query(models.ScreenerData).count()
+    # Filter to S&P 500 only (in case old data is still in DB)
+    count = db.query(models.ScreenerData).filter(models.ScreenerData.ticker.in_(SP500_TICKERS)).count()
     latest = db.query(models.ScreenerData.updated_at).order_by(models.ScreenerData.updated_at.desc()).first()
 
     age_hours = 999
@@ -577,7 +597,10 @@ def get_screener_stocks(db: Session = Depends(get_db), background_tasks: Backgro
     if should_refresh and background_tasks:
         background_tasks.add_task(do_refresh)
 
-    db_rows = db.query(models.ScreenerData).order_by(models.ScreenerData.market_cap.desc().nullslast()).all()
+    # Only return S&P 500 stocks
+    db_rows = db.query(models.ScreenerData).filter(
+        models.ScreenerData.ticker.in_(SP500_TICKERS)
+    ).order_by(models.ScreenerData.market_cap.desc().nullslast()).all()
 
     stocks = [{"ticker": r.ticker, "name": r.name, "sector": r.sector, "price": r.price,
                "market_cap": r.market_cap, "pe": r.pe, "pb": r.pb, "ps": r.ps, "peg": r.peg,
