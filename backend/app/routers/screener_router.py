@@ -307,16 +307,6 @@ def _compute_screener_metrics(data: dict) -> list:
     df = df.sort_values(['Ticker','PK']).reset_index(drop=True)
 
     print(f"[SCREENER] Merged: {len(df):,} rows, {df['Ticker'].nunique():,} tickers", flush=True)
-    
-    # Check equity data availability
-    if equity_col and equity_col in df.columns:
-        equity_count = df[equity_col].notna().sum()
-        print(f"[SCREENER] Equity column '{equity_col}' has data for {equity_count}/{len(df)} rows", flush=True)
-    else:
-        print(f"[SCREENER] WARNING: Equity column not found! Looking for alternatives...", flush=True)
-        # Find any column that might be equity
-        equity_candidates = [c for c in df.columns if 'quity' in c.lower()]
-        print(f"[SCREENER] Columns containing 'quity': {equity_candidates}", flush=True)
 
     # ── Identifica coloanele dupa merge ───────────────────────────────────────
     def first_col(candidates, search_df=None):
@@ -332,6 +322,16 @@ def _compute_screener_metrics(data: dict) -> list:
                              'b_Shares (Basic)', 'b_Shares (Diluted)'])
     # FIX: Try original names first (columns not renamed if not in income)
     equity_col = first_col(['Total Equity', 'b_Total Equity'])
+    
+    # Check equity data availability (AFTER defining equity_col)
+    if equity_col and equity_col in df.columns:
+        equity_count = df[equity_col].notna().sum()
+        print(f"[SCREENER] Equity column '{equity_col}' has data for {equity_count}/{len(df)} rows", flush=True)
+    else:
+        print(f"[SCREENER] WARNING: Equity column not found! Looking for alternatives...", flush=True)
+        # Find any column that might be equity
+        equity_candidates = [c for c in df.columns if 'quity' in c.lower()]
+        print(f"[SCREENER] Columns containing 'quity': {equity_candidates}", flush=True)
     assets_col = first_col(['Total Assets', 'b_Total Assets'])
     liab_col   = first_col(['Total Liabilities', 'b_Total Liabilities'])
     # Expand current assets/liabilities to include both naming variants
