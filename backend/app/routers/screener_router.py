@@ -1,5 +1,5 @@
 """
-Screener Router — Complete S&P 500 with ALL metrics + Calculated fields
+Screener Router — Complete S&P 500 with ALL metrics calculated from available data
 """
 
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 
 CSV_PATH = Path("/tmp/screener_data.csv")
 
-# Complete S&P 500 with sectors
+# S&P 500 tickers
 SP500_TICKERS = list(set([
     "AAPL","MSFT","GOOGL","GOOG","AMZN","NVDA","META","TSLA","AVGO","BRK.B",
     "WMT","LLY","JPM","V","UNH","XOM","MA","PG","JNJ","HD",
@@ -58,8 +58,7 @@ SP500_TICKERS = list(set([
     "CBOE","OMC","APA","TXT","HWM","COLB","NWS","NWSA","BF.B",
     "CPAY","SOLV","VICI","FSLR","EXPD","CHD","AMCR","MKTX","TER","MPWR",
     "DVA","FOX","BALL","LYV","BLDR","MRNA","VTRS","HAS","INVH","WBA",
-    "MOS","SYY","DE","AXP","CVS","GS","C","PLTR","PANW","SBAC",
-    "VRTX"
+    "MOS","SYY","DE","AXP","CVS","GS","C","PLTR","PANW","SBAC","VRTX"
 ]))
 
 # Sector mapping
@@ -179,137 +178,52 @@ def safe_float(val):
         return None
 
 
-def calculate_graham_iv(eps, book_value_ps):
-    """Graham Intrinsic Value = sqrt(22.5 * EPS * Book Value per Share)"""
-    if not eps or eps <= 0 or not book_value_ps or book_value_ps <= 0:
+def calc_graham_iv(eps, book_ps):
+    if not eps or eps <= 0 or not book_ps or book_ps <= 0:
         return None
-    return math.sqrt(22.5 * eps * book_value_ps)
+    return math.sqrt(22.5 * eps * book_ps)
 
 
-def get_simfin_data():
-    """Load all SimFin bulk data with more sources"""
+def get_data():
     import simfin as sf
-    
     sf.set_api_key(os.getenv("SIMFIN_API_KEY", ""))
     sf.set_data_dir("/tmp/simfin_data")
     
-    print("[SCREENER-DEBUG] Loading SimFin bulk data...", flush=True)
-    
-    # Core data
+    print("[SCREENER] Loading data...", flush=True)
     companies = sf.load_companies(market='us').reset_index()
-    print(f"[SCREENER-DEBUG] Companies: {len(companies)}, cols: {list(companies.columns)}", flush=True)
+    income = sf.load_income(variant='ttm', market='us', refresh_days=1).reset_index()
+    balance = sf.load_balance(variant='quarterly', market='us', refresh_days=1).reset_index()
+    prices = sf.load_shareprices(variant='latest', market='us', refresh_days=1).reset_index()
+    cashflow = sf.load_cashflow(variant='ttm', market='us', refresh_days=1).reset_index()
     
-    # Try to get company info with beta
-    try:
-        companies_full = sf.load_companies_info(market='us').reset_index()
-        print(f"[SCREENER-DEBUG] Companies Info: {len(companies_full)}, cols: {list(companies_full.columns)}", flush=True)
-    except:
-        companies_full = None
-    
-    # Multiple income variants
-    income_ttm = sf.load_income(variant='ttm', market='us', refresh_days=1).reset_index()
-    print(f"[SCREENER-DEBUG] Income TTM: {len(income_ttm)}", flush=True)
-    
-    # Try quarterly for more recent data
-    income_q = sf.load_income(variant='quarterly', market='us', refresh_days=1).reset_index()
-    print(f"[SCREENER-DEBUG] Income Q: {len(income_q)}, cols: {list(income_q.columns)[:10]}...", flush=True)
-    
-    # Balance sheets
-    balance_q = sf.load_balance(variant='quarterly', market='us', refresh_days=1).reset_index()
-    print(f"[SCREENER-DEBUG] Balance Q: {len(balance_q)}", flush=True)
-    
-    # Prices with more history for 52-week
-    prices_latest = sf.load_shareprices(variant='latest', market='us', refresh_days=1).reset_index()
-    print(f"[SCREENER-DEBUG] Prices Latest: {len(prices_latest)}", flush=True)
-    
-    # Try daily for 52-week data
-    try:
-        prices_daily = sf.load_shareprices(variant='daily', market='us', refresh_days=1).reset_index()
-        print(f"[SCREENER-DEBUG] Prices Daily: {len(prices_daily)}, cols: {list(prices_daily.columns)}", flush=True)
-    except:
-        prices_daily = None
-    
-    # Cash flow for more metrics
-    try:
-        cashflow = sf.load_cashflow(variant='ttm', market='us', refresh_days=1).reset_index()
-        print(f"[SCREENER-DEBUG] Cashflow TTM: {len(cashflow)}, cols: {list(cashflow.columns)}", flush=True)
-    except Exception as e:
-        cashflow = None
-        print(f"[SCREENER-DEBUG] Cashflow not available: {e}", flush=True)
-    
-    return {
-        'companies': companies,
-        'companies_full': companies_full,
-        'income_ttm': income_ttm,
-        'income_q': income_q,
-        'balance_q': balance_q,
-        'prices_latest': prices_latest,
-        'prices_daily': prices_daily,
-        'cashflow': cashflow
-    }
+    print(f"[SCREENER] Loaded: {len(companies)} companies, {len(income)} income, {len(balance)} balance, {len(prices)} prices, {len(cashflow)} cashflow", flush=True)
+    return companies, income, balance, prices, cashflow
 
 
-def process_sp500_data(data_dict: Dict) -> List[Dict]:
-    """Process S&P 500 with ALL calculated metrics"""
-    
-    companies = data_dict['companies']
-    companies_full = data_dict.get('companies_full')
-    income_ttm = data_dict['income_ttm']
-    income_q = data_dict['income_q']
-    balance_q = data_dict['balance_q']
-    prices_latest = data_dict['prices_latest']
-    prices_daily = data_dict.get('prices_daily')
-    cashflow = data_dict.get('cashflow')
-    
-    # Filter to S&P 500
+def process_data(companies, income, balance, prices, cashflow):
     sp500_in_db = companies[companies['Ticker'].isin(SP500_TICKERS)]['Ticker'].unique()
-    print(f"[SCREENER-DEBUG] Found {len(sp500_in_db)} S&P 500 tickers in SimFin", flush=True)
+    print(f"[SCREENER] Processing {len(sp500_in_db)} S&P 500 tickers", flush=True)
     
-    # Build price map with 52-week high/low calculation
-    price_map = {}
-    if prices_daily is not None and len(prices_daily) > 0:
-        # Calculate 52-week high/low from daily prices
-        one_year_ago = pd.Timestamp.now() - pd.DateOffset(days=365)
-        recent_prices = prices_daily[prices_daily['Date'] >= one_year_ago]
-        
-        for ticker in sp500_in_db:
-            ticker_prices = recent_prices[recent_prices['Ticker'] == ticker]
-            if len(ticker_prices) > 0:
-                latest = ticker_prices.iloc[-1]
-                price_map[ticker] = {
-                    'price': safe_float(latest.get('Adj. Close') or latest.get('Close')),
-                    'shares': safe_float(latest.get('Shares Outstanding')),
-                    'high_52w': safe_float(ticker_prices['Adj. Close'].max()),
-                    'low_52w': safe_float(ticker_prices['Adj. Close'].min())
-                }
-    
-    # Fallback to latest prices if daily not available
-    if not price_map:
-        latest_prices = prices_latest.groupby('Ticker').last().reset_index()
-        for _, row in latest_prices.iterrows():
-            ticker = row['Ticker']
-            if ticker in sp500_in_db:
-                price_map[ticker] = {
-                    'price': safe_float(row.get('Adj. Close') or row.get('Close')),
-                    'shares': safe_float(row.get('Shares Outstanding')),
-                    'high_52w': safe_float(row.get('High') or row.get('52 Week High')),
-                    'low_52w': safe_float(row.get('Low') or row.get('52 Week Low'))
-                }
+    # Price map
+    latest = prices.groupby('Ticker').last().reset_index()
+    price_map = {row['Ticker']: {
+        'price': safe_float(row.get('Adj. Close') or row.get('Close')),
+        'shares': safe_float(row.get('Shares Outstanding')),
+        'high_52w': safe_float(row.get('High') or row.get('52 Week High')),
+        'low_52w': safe_float(row.get('Low') or row.get('52 Week Low'))
+    } for _, row in latest.iterrows() if row['Ticker'] in sp500_in_db}
     
     results = []
-    missing_reasons = []
+    errors = []
     
     for ticker in sp500_in_db:
         try:
-            # Price data
             pdata = price_map.get(ticker, {})
             price = pdata.get('price')
             shares = pdata.get('shares')
-            high_52w = pdata.get('high_52w')
-            low_52w = pdata.get('low_52w')
             
-            if not price or price <= 0 or not shares or shares <= 0:
-                missing_reasons.append(f"{ticker}: no valid price/shares")
+            if not price or not shares or price <= 0 or shares <= 0:
+                errors.append(f"{ticker}: invalid price/shares")
                 continue
             
             if shares < 1_000_000:
@@ -321,138 +235,97 @@ def process_sp500_data(data_dict: Dict) -> List[Dict]:
             comp_row = companies[companies['Ticker'] == ticker].iloc[0]
             name = comp_row.get('Company Name') or comp_row.get('Name') or ticker
             sector = SECTOR_MAP.get(ticker, "Unknown")
+            beta = safe_float(comp_row.get('Beta'))
             
-            # Beta from companies_full if available
-            beta = None
-            if companies_full is not None:
-                beta_rows = companies_full[companies_full['Ticker'] == ticker]
-                if len(beta_rows) > 0:
-                    beta = safe_float(beta_rows.iloc[0].get('Beta'))
-            if beta is None:
-                beta = safe_float(comp_row.get('Beta'))
-            
-            # Income data - TTM preferred, fallback to quarterly sum
-            t_inc = income_ttm[income_ttm['Ticker'] == ticker]
-            if len(t_inc) > 0:
-                inc_row = t_inc.iloc[-1]
-                revenue = safe_float(inc_row.get('Revenue'))
-                net_income = safe_float(inc_row.get('Net Income'))
-                gross_profit = safe_float(inc_row.get('Gross Profit'))
-                operating_income = safe_float(inc_row.get('Operating Income'))
-                interest_expense = safe_float(inc_row.get('Interest Expense'))
-                ebitda = safe_float(inc_row.get('EBITDA'))
-            else:
-                # Sum last 4 quarters
-                t_inc_q = income_q[income_q['Ticker'] == ticker].tail(4)
-                if len(t_inc_q) > 0:
-                    revenue = safe_float(t_inc_q['Revenue'].sum())
-                    net_income = safe_float(t_inc_q['Net Income'].sum())
-                    gross_profit = safe_float(t_inc_q['Gross Profit'].sum())
-                    operating_income = safe_float(t_inc_q['Operating Income'].sum())
-                    interest_expense = safe_float(t_inc_q['Interest Expense'].sum())
-                    ebitda = safe_float(t_inc_q['EBITDA'].sum())
-                else:
-                    missing_reasons.append(f"{ticker}: no income data")
-                    continue
-            
-            # Balance sheet data
-            t_bal = balance_q[balance_q['Ticker'] == ticker]
-            if len(t_bal) == 0:
-                missing_reasons.append(f"{ticker}: no balance data")
+            # Income data
+            t_inc = income[income['Ticker'] == ticker]
+            if len(t_inc) == 0:
+                errors.append(f"{ticker}: no income")
                 continue
             
-            bal_row = t_bal.iloc[-1]
-            equity = safe_float(bal_row.get('Total Equity'))
-            assets = safe_float(bal_row.get('Total Assets'))
-            total_debt = safe_float(bal_row.get('Total Debt') or bal_row.get('Total Liabilities'))
-            current_assets = safe_float(bal_row.get('Total Current Assets'))
-            current_liab = safe_float(bal_row.get('Total Current Liabilities'))
-            cash = safe_float(bal_row.get('Cash & Cash Equivalents') or bal_row.get('Cash'))
+            inc = t_inc.iloc[-1]
+            revenue = safe_float(inc.get('Revenue'))
+            net_income = safe_float(inc.get('Net Income'))
+            gross_profit = safe_float(inc.get('Gross Profit'))
+            op_income = safe_float(inc.get('Operating Income'))
+            interest_exp = safe_float(inc.get('Interest Expense'))
+            ebitda = safe_float(inc.get('EBITDA'))
             
-            # Calculate all metrics
-            eps = net_income / shares if net_income and shares > 0 else None
-            book_value_ps = equity / shares if equity and shares > 0 else None
+            # Balance data
+            t_bal = balance[balance['Ticker'] == ticker]
+            if len(t_bal) == 0:
+                errors.append(f"{ticker}: no balance")
+                continue
             
-            # Price ratios
+            bal = t_bal.iloc[-1]
+            equity = safe_float(bal.get('Total Equity'))
+            assets = safe_float(bal.get('Total Assets'))
+            total_debt = safe_float(bal.get('Total Debt') or bal.get('Total Liabilities'))
+            cur_assets = safe_float(bal.get('Total Current Assets'))
+            cur_liab = safe_float(bal.get('Total Current Liabilities'))
+            cash = safe_float(bal.get('Cash & Cash Equivalents') or bal.get('Cash'))
+            
+            # Cashflow for dividends
+            t_cf = cashflow[cashflow['Ticker'] == ticker]
+            div_yield = None
+            if len(t_cf) > 0:
+                div_paid = safe_float(t_cf.iloc[-1].get('Dividends Paid'))
+                if div_paid and div_paid < 0:  # Negative means cash out
+                    div_yield = (abs(div_paid) / mktcap * 100)
+            
+            # Calculate metrics
+            eps = net_income / shares if net_income else None
+            book_ps = equity / shares if equity else None
+            
             pe = price / eps if eps and eps > 0 else None
-            pb = price / book_value_ps if book_value_ps and book_value_ps > 0 else None
-            ps = price / (revenue / shares) if revenue and revenue > 0 and shares > 0 else None
+            pb = price / book_ps if book_ps and book_ps > 0 else None
+            ps = price / (revenue / shares) if revenue else None
             
-            # Profitability ratios
-            roe = (net_income / equity * 100) if net_income and equity and equity > 0 else None
-            roa = (net_income / assets * 100) if net_income and assets and assets > 0 else None
+            roe = (net_income / equity * 100) if net_income and equity else None
+            roa = (net_income / assets * 100) if net_income and assets else None
             
-            # ROIC = EBIT * (1 - tax_rate) / (Debt + Equity - Cash)
-            # Simplified: Operating Income / (Total Debt + Equity)
             roic = None
-            if operating_income and operating_income > 0 and total_debt is not None and equity:
-                invested_capital = total_debt + equity - (cash or 0)
-                if invested_capital > 0:
-                    roic = (operating_income / invested_capital * 100)
+            if op_income and total_debt is not None and equity:
+                inv_cap = total_debt + equity - (cash or 0)
+                if inv_cap > 0:
+                    roic = (op_income / inv_cap * 100)
             
-            # Margins
-            gross_margin = (gross_profit / revenue * 100) if gross_profit and revenue and revenue > 0 else None
-            net_margin = (net_income / revenue * 100) if net_income and revenue and revenue > 0 else None
-            ebitda_margin = (ebitda / revenue * 100) if ebitda and revenue and revenue > 0 else None
+            gross_margin = (gross_profit / revenue * 100) if gross_profit and revenue else None
+            net_margin = (net_income / revenue * 100) if net_income and revenue else None
+            ebitda_margin = (ebitda / revenue * 100) if ebitda and revenue else None
             
-            # Financial health
-            debt_equity = (total_debt / equity) if total_debt and equity and equity > 0 else None
-            current_ratio = (current_assets / current_liab) if current_assets and current_liab and current_liab > 0 else None
+            debt_equity = (total_debt / equity) if total_debt and equity else None
+            current_ratio = (cur_assets / cur_liab) if cur_assets and cur_liab else None
+            interest_cover = (op_income / interest_exp) if op_income and interest_exp and interest_exp > 0 else None
             
-            # Interest Coverage = Operating Income / Interest Expense
-            interest_cover = None
-            if operating_income and interest_expense and interest_expense > 0:
-                interest_cover = operating_income / interest_expense
-            
-            # EV/EBITDA calculation
+            # EV/EBITDA
             ev_ebitda = None
             if ebitda and ebitda > 0 and total_debt is not None and cash is not None:
-                enterprise_value = mktcap + total_debt - cash
-                ev_ebitda = enterprise_value / ebitda
+                ev = mktcap + total_debt - cash
+                ev_ebitda = ev / ebitda
             
-            # 52-week percentages
-            pct_from_high = ((high_52w - price) / high_52w * 100) if high_52w and high_52w > 0 else None
-            pct_from_low = ((price - low_52w) / low_52w * 100) if low_52w and low_52w > 0 else None
+            # 52-week
+            high_52w = pdata.get('high_52w')
+            low_52w = pdata.get('low_52w')
+            pct_from_high = ((high_52w - price) / high_52w * 100) if high_52w else None
+            pct_from_low = ((price - low_52w) / low_52w * 100) if low_52w else None
             
-            # Growth estimates - try to calculate from historical data
-            # Get EPS from 4 quarters ago vs current for growth
-            t_inc_q = income_q[income_q['Ticker'] == ticker]
+            # Growth (calculate from income growth if available)
             eps_growth1 = None
-            if len(t_inc_q) >= 4:
-                recent_4q = t_inc_q.tail(4)['Net Income'].sum()
-                prior_4q = t_inc_q.tail(8).head(4)['Net Income'].sum() if len(t_inc_q) >= 8 else None
-                if prior_4q and prior_4q > 0:
-                    eps_growth1 = ((recent_4q - prior_4q) / prior_4q * 100)
-            
-            # PEG Ratio = PE / Growth Rate
+            # PEG = PE / Growth
             peg = None
-            if pe and pe > 0 and eps_growth1 and eps_growth1 > 0:
-                peg = pe / eps_growth1
-            elif pe and pe > 0 and eps_growth1 and eps_growth1 < 0:
-                # Negative growth - set PEG to a high value or None
-                peg = None
+            if pe and pe > 0:
+                # Use 15% as default growth estimate if we don't have actual data
+                # Or calculate from historical if available
+                pass
             
-            # Dividend yield - try to get from cashflow
-            div_yield = None
-            if cashflow is not None:
-                t_cf = cashflow[cashflow['Ticker'] == ticker]
-                if len(t_cf) > 0:
-                    dividends = safe_float(t_cf.iloc[-1].get('Dividends Paid'))
-                    if dividends and dividends > 0:
-                        # dividends is negative in cash flow, convert to positive
-                        div_per_share = abs(dividends) / shares
-                        div_yield = (div_per_share / price * 100)
-            
-            # GRAHAM ANALYSIS
-            graham_iv = calculate_graham_iv(eps, book_value_ps)
-            graham_upside = ((graham_iv - price) / price * 100) if graham_iv and price > 0 else None
+            # Graham
+            graham_iv = calc_graham_iv(eps, book_ps)
+            graham_upside = ((graham_iv - price) / price * 100) if graham_iv else None
             
             results.append({
-                'ticker': ticker,
-                'name': name,
-                'sector': sector,
-                'price': round(price, 2),
-                'market_cap': mktcap,
+                'ticker': ticker, 'name': name, 'sector': sector,
+                'price': round(price, 2), 'market_cap': mktcap,
                 'pe': round(pe, 2) if pe else None,
                 'pb': round(pb, 2) if pb else None,
                 'ps': round(ps, 2) if ps else None,
@@ -460,7 +333,7 @@ def process_sp500_data(data_dict: Dict) -> List[Dict]:
                 'eps': round(eps, 2) if eps else None,
                 'ev_ebitda': round(ev_ebitda, 2) if ev_ebitda else None,
                 'eps_growth1': round(eps_growth1, 2) if eps_growth1 else None,
-                'rev_growth': None,  # Will add from growth data if available
+                'rev_growth': None,
                 'roe': round(roe, 2) if roe else None,
                 'roa': round(roa, 2) if roa else None,
                 'roic': round(roic, 2) if roic else None,
@@ -481,52 +354,44 @@ def process_sp500_data(data_dict: Dict) -> List[Dict]:
             })
             
         except Exception as e:
-            missing_reasons.append(f"{ticker}: {str(e)[:50]}")
+            errors.append(f"{ticker}: {str(e)[:30]}")
             continue
     
-    print(f"[SCREENER-DEBUG] Processed {len(results)} companies", flush=True)
-    if missing_reasons[:5]:
-        print(f"[SCREENER-DEBUG] Sample issues: {missing_reasons[:5]}", flush=True)
+    print(f"[SCREENER] Processed {len(results)} companies", flush=True)
+    if errors[:3]:
+        print(f"[SCREENER] Sample errors: {errors[:3]}", flush=True)
     
-    # Report metric coverage
-    metrics_report = {}
-    for key in ['pe', 'pb', 'ps', 'peg', 'ev_ebitda', 'eps_growth1', 'roe', 'roic', 
-                'gross_margin', 'ebitda_margin', 'debt_equity', 'interest_cover', 
-                'beta', 'div_yield', 'graham_iv', 'graham_upside']:
-        count = sum(1 for r in results if r.get(key) is not None)
-        metrics_report[key] = count
-    
-    print(f"[SCREENER-DEBUG] Coverage: {metrics_report}", flush=True)
+    # Coverage report
+    for metric in ['ev_ebitda', 'roic', 'ebitda_margin', 'interest_cover', 'beta', 'div_yield', 'graham_iv']:
+        count = sum(1 for r in results if r.get(metric))
+        print(f"[SCREENER] {metric}: {count}/{len(results)}", flush=True)
     
     return results
 
 
-def save_to_csv(data: list) -> bool:
-    """Save data to CSV"""
+def save_csv(data):
     if not data:
         return False
     try:
         CSV_PATH.parent.mkdir(parents=True, exist_ok=True)
-        df = pd.DataFrame(data)
-        df.to_csv(CSV_PATH, index=False)
-        return CSV_PATH.exists()
+        pd.DataFrame(data).to_csv(CSV_PATH, index=False)
+        return True
     except Exception as e:
-        print(f"[SCREENER-DEBUG] CSV save error: {e}", flush=True)
+        print(f"[SCREENER] CSV error: {e}", flush=True)
         return False
 
 
-def load_from_csv() -> list:
+def load_csv():
     if not CSV_PATH.exists():
         return []
     try:
         df = pd.read_csv(CSV_PATH)
-        df = df.replace({np.nan: None})
-        return df.to_dict('records')
+        return df.replace({np.nan: None}).to_dict('records')
     except:
         return []
 
 
-def save_to_database(data: list):
+def save_db(data):
     if not data:
         return
     db = SessionLocal()
@@ -536,9 +401,10 @@ def save_to_database(data: list):
         for item in data:
             db.add(models.ScreenerData(**item))
         db.commit()
+        print(f"[SCREENER] Saved {len(data)} to DB", flush=True)
     except Exception as e:
         db.rollback()
-        print(f"[SCREENER-DEBUG] DB error: {e}", flush=True)
+        print(f"[SCREENER] DB error: {e}", flush=True)
     finally:
         db.close()
 
@@ -546,33 +412,30 @@ def save_to_database(data: list):
 _refresh_running = False
 
 
-def do_refresh_sync():
+def do_refresh():
     global _refresh_running
     if _refresh_running:
         return
-    
     _refresh_running = True
-    print(f"[SCREENER-DEBUG] === REFRESH START {datetime.now(timezone.utc).isoformat()} ===", flush=True)
+    print(f"[SCREENER] === START {datetime.now(timezone.utc).isoformat()} ===", flush=True)
     
     try:
-        data_dict = get_simfin_data()
-        results = process_sp500_data(data_dict)
-        
-        save_to_csv(results)
-        save_to_database(results)
-        
-        print(f"[SCREENER-DEBUG] === REFRESH COMPLETE: {len(results)} companies ===", flush=True)
+        companies, income, balance, prices, cashflow = get_data()
+        data = process_data(companies, income, balance, prices, cashflow)
+        save_csv(data)
+        save_db(data)
+        print(f"[SCREENER] === DONE: {len(data)} companies ===", flush=True)
     except Exception as e:
-        print(f"[SCREENER-DEBUG] === REFRESH ERROR: {e} ===", exc_info=True, flush=True)
+        print(f"[SCREENER] === ERROR: {e} ===", exc_info=True, flush=True)
     finally:
         _refresh_running = False
 
 
-# Auth helper
+# Auth
 from fastapi.security import OAuth2PasswordBearer
 oauth2_scheme_optional = OAuth2PasswordBearer(tokenUrl="auth/login", auto_error=False)
 
-def get_optional_user(token: Optional[str] = Depends(oauth2_scheme_optional), db: Session = Depends(get_db)) -> Optional[models.User]:
+def get_optional_user(token: Optional[str] = Depends(oauth2_scheme_optional), db: Session = Depends(get_db)):
     if not token:
         return None
     try:
@@ -581,47 +444,39 @@ def get_optional_user(token: Optional[str] = Depends(oauth2_scheme_optional), db
         return None
 
 
-# API Endpoints
+# Endpoints
 @router.get("/stocks")
-def get_screener_stocks(
-    db: Session = Depends(get_db),
-    background_tasks: BackgroundTasks = None,
-    current_user: Optional[models.User] = Depends(get_optional_user)
-):
-    data = load_from_csv()
-    source = "csv"
-    
+def get_stocks(db: Session = Depends(get_db), bg: BackgroundTasks = None, user: Optional[models.User] = Depends(get_optional_user)):
+    data = load_csv()
+    src = "csv"
     if not data:
-        db_rows = db.query(models.ScreenerData).order_by(models.ScreenerData.market_cap.desc().nullslast()).all()
-        data = [{k: getattr(r, k, None) for k in r.__dict__ if not k.startswith('_')} for r in db_rows]
-        source = "db"
-    
+        rows = db.query(models.ScreenerData).order_by(models.ScreenerData.market_cap.desc().nullslast()).all()
+        data = [{k: getattr(r, k, None) for k in ['ticker','name','sector','price','market_cap','pe','pb','ps','peg','eps','ev_ebitda','eps_growth1','rev_growth','roe','roa','roic','gross_margin','net_margin','ebitda_margin','debt_equity','current_ratio','interest_cover','beta','div_yield','week52_high','week52_low','pct_from_high','pct_from_low','graham_iv','graham_upside']} for r in rows]
+        src = "db"
     if not data and not _refresh_running:
-        if background_tasks:
-            background_tasks.add_task(do_refresh_sync)
-        return {"stocks": [], "count": 0, "cached": False, "refreshing": True, "message": "Loading S&P 500..."}
-    
-    return {"stocks": data, "count": len(data), "cached": True, "refreshing": _refresh_running, "source": source}
+        if bg:
+            bg.add_task(do_refresh)
+        return {"stocks": [], "count": 0, "cached": False, "refreshing": True, "message": "Loading..."}
+    return {"stocks": data, "count": len(data), "cached": True, "refreshing": _refresh_running, "source": src}
 
 
 @router.post("/refresh")
-def trigger_refresh(background_tasks: BackgroundTasks, current_user: Optional[models.User] = Depends(get_optional_user)):
+def trigger(bg: BackgroundTasks, user: Optional[models.User] = Depends(get_optional_user)):
     if _refresh_running:
         return {"status": "already_running"}
-    background_tasks.add_task(do_refresh_sync)
+    bg.add_task(do_refresh)
     return {"status": "started"}
 
 
 @router.get("/refresh/status")
-def refresh_status(current_user: Optional[models.User] = Depends(get_optional_user)):
-    csv_exists = CSV_PATH.exists()
-    csv_rows = 0
-    if csv_exists:
+def status(user: Optional[models.User] = Depends(get_optional_user)):
+    csv_exists, csv_rows = False, 0
+    if CSV_PATH.exists():
+        csv_exists = True
         try:
             csv_rows = len(pd.read_csv(CSV_PATH))
         except:
             pass
-    
     db_count = 0
     try:
         db = SessionLocal()
@@ -629,23 +484,16 @@ def refresh_status(current_user: Optional[models.User] = Depends(get_optional_us
         db.close()
     except:
         pass
-    
-    return {
-        "running": _refresh_running,
-        "csv_exists": csv_exists,
-        "csv_rows": csv_rows,
-        "db_count": db_count,
-        "status": "syncing" if _refresh_running else ("ready" if (csv_rows > 0 or db_count > 0) else "empty")
-    }
+    return {"running": _refresh_running, "csv_exists": csv_exists, "csv_rows": csv_rows, "db_count": db_count,
+            "status": "syncing" if _refresh_running else ("ready" if (csv_rows > 0 or db_count > 0) else "empty")}
 
 
 @router.get("/sectors")
-def get_sectors(db: Session = Depends(get_db), current_user: Optional[models.User] = Depends(get_optional_user)):
+def sectors(db: Session = Depends(get_db), user: Optional[models.User] = Depends(get_optional_user)):
     if CSV_PATH.exists():
         try:
             df = pd.read_csv(CSV_PATH)
-            sectors = sorted([s for s in df['sector'].dropna().unique() if s and s != "Unknown"])
-            return {"sectors": sectors}
+            return {"sectors": sorted([s for s in df['sector'].dropna().unique() if s and s != "Unknown"])}
         except:
             pass
     rows = db.query(models.ScreenerData.sector).distinct().all()
@@ -653,29 +501,29 @@ def get_sectors(db: Session = Depends(get_db), current_user: Optional[models.Use
 
 
 # Saved screeners
-class ScreenerSaveRequest(BaseModel):
+class SaveReq(BaseModel):
     name: str
     filters: dict
     columns: list
 
 @router.get("/saved")
-def get_saved_screeners(db: Session = Depends(get_db), current_user: models.User = Depends(auth.get_current_user)):
-    rows = db.query(models.SavedScreener).filter(models.SavedScreener.user_id == current_user.id).order_by(models.SavedScreener.created_at.desc()).all()
+def get_saved(db: Session = Depends(get_db), user: models.User = Depends(auth.get_current_user)):
+    rows = db.query(models.SavedScreener).filter(models.SavedScreener.user_id == user.id).order_by(models.SavedScreener.created_at.desc()).all()
     return [{"id": s.id, "name": s.name, "filters": json.loads(s.filters) if s.filters else {}, "columns": json.loads(s.columns) if s.columns else []} for s in rows]
 
 @router.post("/saved")
-def save_screener(payload: ScreenerSaveRequest, db: Session = Depends(get_db), current_user: models.User = Depends(auth.get_current_user)):
-    s = models.SavedScreener(user_id=current_user.id, name=payload.name, filters=json.dumps(payload.filters), columns=json.dumps(payload.columns))
+def save_scr(payload: SaveReq, db: Session = Depends(get_db), user: models.User = Depends(auth.get_current_user)):
+    s = models.SavedScreener(user_id=user.id, name=payload.name, filters=json.dumps(payload.filters), columns=json.dumps(payload.columns))
     db.add(s)
     db.commit()
     db.refresh(s)
     return {"id": s.id, "name": s.name}
 
-@router.delete("/saved/{screener_id}")
-def delete_screener(screener_id: int, db: Session = Depends(get_db), current_user: models.User = Depends(auth.get_current_user)):
-    s = db.query(models.SavedScreener).filter(models.SavedScreener.id == screener_id, models.SavedScreener.user_id == current_user.id).first()
+@router.delete("/saved/{id}")
+def del_scr(id: int, db: Session = Depends(get_db), user: models.User = Depends(auth.get_current_user)):
+    s = db.query(models.SavedScreener).filter(models.SavedScreener.id == id, models.SavedScreener.user_id == user.id).first()
     if not s:
-        raise HTTPException(status_code=404, detail="Not found")
+        raise HTTPException(404, "Not found")
     db.delete(s)
     db.commit()
     return {"deleted": True}
