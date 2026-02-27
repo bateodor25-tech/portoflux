@@ -287,15 +287,27 @@ def _compute_screener_metrics(data: dict) -> list:
     # ── Merge ─────────────────────────────────────────────────────────────────
     MK = ['Ticker','Fiscal Year','Fiscal Period','PK']
 
+    # FIX: Use left join to keep all income data even if balance data is missing
+    # This ensures we have price and shares for all companies
     bal_rename = {c: f'b_{c}' for c in bal.columns if c not in MK and c in inc.columns}
     bal = bal.rename(columns=bal_rename)
 
-    df = inc.merge(bal, on=MK, how='inner')
+    df = inc.merge(bal, on=MK, how='left')  # Changed from 'inner' to 'left'
     cf_extra = [c for c in cf.columns if c not in MK + list(df.columns)]
     df = df.merge(cf[MK + cf_extra], on=MK, how='left')
     df = df.sort_values(['Ticker','PK']).reset_index(drop=True)
 
     print(f"[SCREENER] Merged: {len(df):,} rows, {df['Ticker'].nunique():,} tickers", flush=True)
+    
+    # Check equity data availability
+    if equity_col and equity_col in df.columns:
+        equity_count = df[equity_col].notna().sum()
+        print(f"[SCREENER] Equity column '{equity_col}' has data for {equity_count}/{len(df)} rows", flush=True)
+    else:
+        print(f"[SCREENER] WARNING: Equity column not found! Looking for alternatives...", flush=True)
+        # Find any column that might be equity
+        equity_candidates = [c for c in df.columns if 'quity' in c.lower()]
+        print(f"[SCREENER] Columns containing 'quity': {equity_candidates}", flush=True)
 
     # ── Identifica coloanele dupa merge ───────────────────────────────────────
     def first_col(candidates, search_df=None):
@@ -303,12 +315,16 @@ def _compute_screener_metrics(data: dict) -> list:
         for c in candidates:
             if c in src.columns: return c
         return None
+    
+    # Print all columns to debug
+    print(f"[SCREENER] Available columns after merge: {sorted(df.columns.tolist())}", flush=True)
 
     shares_col = first_col(['Shares (Basic)', 'Shares (Diluted)',
                              'b_Shares (Basic)', 'b_Shares (Diluted)'])
-    equity_col = first_col(['Total Equity',              'b_Total Equity'])
-    assets_col = first_col(['Total Assets',               'b_Total Assets'])
-    liab_col   = first_col(['Total Liabilities',          'b_Total Liabilities'])
+    # FIX: Try original names first (columns not renamed if not in income)
+    equity_col = first_col(['Total Equity', 'b_Total Equity'])
+    assets_col = first_col(['Total Assets', 'b_Total Assets'])
+    liab_col   = first_col(['Total Liabilities', 'b_Total Liabilities'])
     # Expand current assets/liabilities to include both naming variants
     cur_a_col  = first_col(['Total Current Assets', 'Current Assets',
                             'b_Total Current Assets', 'b_Current Assets'])
@@ -453,6 +469,11 @@ def _compute_screener_metrics(data: dict) -> list:
         print(f"[SCREENER] EPS growth calculated: {eps_growth_count} rows with data", flush=True)
 
     # ── Latest snapshot ───────────────────────────────────────────────────────
+    # Check equity availability before groupby
+    if equity_col and equity_col in df.columns:
+        tickers_with_equity = df[df[equity_col].notna()]['Ticker'].nunique()
+        print(f"[SCREENER] Tickers with equity data: {tickers_with_equity}/{df['Ticker'].nunique()}", flush=True)
+    
     latest = df.groupby('Ticker').last().reset_index()
     print(f"[SCREENER] Snapshot: {len(latest)} tickers", flush=True)
 
@@ -578,6 +599,17 @@ def _compute_screener_metrics(data: dict) -> list:
         ni_M     = fv(row.get('ttm_Net Income'))
         rev_M    = fv(row.get('ttm_Revenue'))
         gp_M     = fv(row.get('ttm_Gross Profit'))
+        
+        # Debug: Check what's in the row for equity
+        if ticker in ['AAPL', 'MSFT', 'AMZN', 'RADI', 'AMCIU']:  # Sample debug for top tickers and problematic ones
+            print(f"[DEBUG_ROW] {ticker}: equity_col={equity_col}, row has it={equity_col in row.index if equity_col else False}", flush=True)
+            if equity_col and equity_col in row.index:
+                raw_val = row[equity_col]
+                print(f"[DEBUG_ROW] {ticker}: raw equity value={raw_val}, type={type(raw_val)}", flush=True)
+            # Also show available columns that contain 'equity'
+            equity_cols_in_row = [c for c in row.index if 'quity' in c.lower()]
+            print(f"[DEBUG_ROW] {ticker}: columns containing 'quity': {equity_cols_in_row}", flush=True)
+        
         equity_M = fv(row.get(equity_col) if equity_col else None)
         assets_M = fv(row.get(assets_col) if assets_col else None)
         liab_M   = fv(row.get(liab_col)   if liab_col   else None)
