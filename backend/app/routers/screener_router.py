@@ -301,20 +301,43 @@ def _compute_screener_metrics(data: dict) -> list:
     cap = df.get('ttm_Change in Fixed Assets & Intangibles', pd.Series(dtype=float))
     df['ttm_FCF'] = ocf.fillna(0) + cap.fillna(0)
 
-    # FIX #4: EPS calculat din NI/Shares (SimFin nu are coloana EPS in bulk data)
-    # Formula: EPS = NI_millions / shares_millions = NI_raw / Shares_raw
-    # Calculam quarterly EPS, apoi TTM sum
+    # EPS TTM calculat din NI/Shares
+    # SimFin Python API: NI in milioane USD, Shares in unitati reale (raw)
+    # Formula robusta: incercam ambele variante si folosim cea rezonabila
     if shares_col and 'Net Income' in df.columns:
-        df['_eps_q'] = np.where(
-            df[shares_col] > 0,
-            df['Net Income'] / (df[shares_col] / 1_000_000),  # NI_M / shares_M
+        sh = df[shares_col].replace(0, np.nan)
+        ni = df['Net Income']
+
+        # Varianta A: NI_M / shares_M  (NI=milioane, shares=raw → /1e6)
+        eps_a = ni / (sh / 1_000_000)
+        # Varianta B: NI_raw / shares_raw (ambele raw)
+        eps_b = ni / sh
+
+        # Alegem varianta cu valori rezonabile (EPS intre -1000 si +1000 $/share)
+        eps_a_ok = (eps_a.abs() <= 1000) & (eps_a.abs() > 0)
+        df['_eps_q'] = np.where(sh > 0,
+            np.where(eps_a_ok, eps_a, eps_b),
             np.nan
         )
+
         df['ttm_EPS_calc'] = (
             df.groupby('Ticker')['_eps_q']
               .transform(lambda x: x.rolling(4, min_periods=4).sum())
         )
-        print("[SCREENER] EPS TTM calculated from NI/Shares", flush=True)
+
+        # Sample debug
+        for dbgt in ['NVDA', 'AAPL', 'MSFT']:
+            sample = df[df['Ticker'] == dbgt].tail(1)
+            if len(sample):
+                r = sample.iloc[0]
+                print(f"[EPS_DBG] {dbgt}: NI={r.get('Net Income')} "
+                      f"shares={r.get(shares_col)} "
+                      f"eps_a={eps_a[sample.index[0]]:.4f} "
+                      f"eps_b={eps_b[sample.index[0]]:.6f} "
+                      f"eps_q={r.get('_eps_q')} "
+                      f"ttm_eps={r.get('ttm_EPS_calc')}", flush=True)
+
+        print("[SCREENER] EPS TTM calculated", flush=True)
 
     # ── Growth rates ──────────────────────────────────────────────────────────
     if 'ttm_Revenue' in df.columns:
@@ -423,11 +446,21 @@ def _compute_screener_metrics(data: dict) -> list:
         if not equity_M or equity_M <= 0: skipped['quality'] += 1; continue
         if mktcap < MIN_MARKET_CAP:       skipped['mktcap']  += 1; continue
 
-        # EPS TTM (calculat din NI/Shares, verificat matematic)
+        # EPS TTM — cu fallback robust
         eps_ttm = fv(row.get('ttm_EPS_calc'))
-        # Fallback direct daca rolling nu a produs valoare
-        if (eps_ttm is None or abs(eps_ttm) < 0.0001) and ni_M is not None and shares_M > 0:
-            eps_ttm = ni_M / shares_M
+
+        # Daca rolling a produs valoare aberanta (>1000 = formula gresita),
+        # sau None, recalculam direct din NI_TTM / shares
+        if eps_ttm is None or abs(eps_ttm) > 1000:
+            if ni_M is not None and shares_raw_v > 0:
+                # ni_M e TTM NI; shares_raw_v e shares raw
+                # Incercam ni_M / shares_M (NI in milioane / shares in milioane)
+                eps_candidate = ni_M / shares_M  # shares_M = shares_raw_v / 1e6
+                if abs(eps_candidate) <= 1000:
+                    eps_ttm = eps_candidate
+                else:
+                    # NI probabil raw, nu milioane
+                    eps_ttm = ni_M / shares_raw_v
 
         # Per-share calculations (formula: X_M / shares_M → $/share)
         book_ps = ratio(equity_M, shares_M, -1e6, 1e6)
@@ -479,10 +512,12 @@ def _compute_screener_metrics(data: dict) -> list:
             ie = abs(int_M)
             if ie > 0: int_cov = sv(ebit_M / ie, -1000, 1000)
 
-        # Current ratio (FIX #1: folosim Total Current Assets/Liabilities)
+        # Current ratio (Total Current Assets / Total Current Liabilities)
         cur_ratio = None
-        if cur_a_M is not None and cur_l_M is not None and cur_l_M > 0:
-            cur_ratio = sv(cur_a_M / cur_l_M, 0, 100)
+        if cur_a_col and cur_l_col:
+            if cur_a_M is not None and cur_l_M is not None and cur_l_M > 0:
+                cur_ratio = sv(cur_a_M / cur_l_M, 0, 100)
+        # else: cur_a_col/cur_l_col not found in df — logged at start
 
         # Debt/equity
         debt_eq = ratio(liab_M, equity_M, -100, 1000) if (liab_M and equity_M) else None
