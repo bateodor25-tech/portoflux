@@ -471,8 +471,8 @@ def process_sp500_data(companies_df, income_df, balance_df, prices_df, growth_df
                 'eps': round(eps, 2) if eps else None,
                 'peg': round(peg, 2) if peg else None,
                 'ev_ebitda': round(ev_ebitda, 2) if ev_ebitda else None,
-                'eps_growth_1y': round(eps_growth_1y, 2) if eps_growth_1y else None,
-                'eps_growth_5y': round(eps_growth_5y, 2) if eps_growth_5y else None,
+                'eps_growth1': round(eps_growth_1y, 2) if eps_growth_1y else None,
+                'eps_growth5': round(eps_growth_5y, 2) if eps_growth_5y else None,
                 'rev_growth': round(rev_growth, 2) if rev_growth else None,
                 'roe': round(roe, 2) if roe else None,
                 'roa': round(roa, 2) if roa else None,
@@ -502,7 +502,7 @@ def process_sp500_data(companies_df, income_df, balance_df, prices_df, growth_df
         print(f"[SCREENER-DEBUG] Sample missing: {missing_data[:10]}", flush=True)
     
     # Report coverage for key metrics
-    metrics = ['pe', 'pb', 'ps', 'peg', 'ev_ebitda', 'eps_growth_1y', 'rev_growth', 
+    metrics = ['pe', 'pb', 'ps', 'peg', 'ev_ebitda', 'eps_growth1', 'rev_growth', 
                'roe', 'roic', 'gross_margin', 'beta', 'debt_equity', 'div_yield',
                'week52_high', 'graham_iv', 'graham_upside']
     for m in metrics:
@@ -519,12 +519,22 @@ def save_to_csv(data: list):
         return False
     
     try:
+        # Ensure directory exists
+        CSV_PATH.parent.mkdir(parents=True, exist_ok=True)
+        
         df = pd.DataFrame(data)
         df.to_csv(CSV_PATH, index=False)
-        print(f"[SCREENER-DEBUG] Saved {len(data)} companies to CSV: {CSV_PATH}", flush=True)
-        return True
+        
+        # Verify file was created
+        if CSV_PATH.exists():
+            file_size = CSV_PATH.stat().st_size
+            print(f"[SCREENER-DEBUG] Saved {len(data)} companies to CSV: {CSV_PATH} ({file_size} bytes)", flush=True)
+            return True
+        else:
+            print(f"[SCREENER-DEBUG] ERROR: CSV file not found after save", flush=True)
+            return False
     except Exception as e:
-        print(f"[SCREENER-DEBUG] ERROR saving CSV: {e}", flush=True)
+        print(f"[SCREENER-DEBUG] ERROR saving CSV: {e}", exc_info=True, flush=True)
         return False
 
 
@@ -626,8 +636,8 @@ def get_screener_stocks(
             "price": r.price, "market_cap": r.market_cap,
             "pe": r.pe, "pb": r.pb, "ps": r.ps, "eps": r.eps,
             "peg": getattr(r, 'peg', None), "ev_ebitda": getattr(r, 'ev_ebitda', None),
-            "eps_growth_1y": getattr(r, 'eps_growth_1y', None),
-            "eps_growth_5y": getattr(r, 'eps_growth_5y', None),
+            "eps_growth1": getattr(r, 'eps_growth1', None),
+            "eps_growth5": getattr(r, 'eps_growth5', None),
             "rev_growth": getattr(r, 'rev_growth', None),
             "roe": r.roe, "roa": r.roa, "roic": getattr(r, 'roic', None),
             "gross_margin": getattr(r, 'gross_margin', None),
