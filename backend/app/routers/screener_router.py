@@ -5,7 +5,6 @@ Screener Router — S&P 500 with SimFin BULK data, saved to CSV
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
-from sqlalchemy.dialects.postgresql import insert as pg_insert
 import os, time, math, json, logging
 from typing import Optional
 from datetime import datetime, timezone
@@ -20,48 +19,129 @@ from database import get_db, SessionLocal
 router = APIRouter(prefix="/screener", tags=["Screener"])
 logger = logging.getLogger(__name__)
 
-# Paths
+# Paths - use /tmp for Cloud Run
 CSV_PATH = Path("/tmp/screener_data.csv")
 
-# S&P 500 tickers
-SP500_TICKERS = set([
-    "AAPL","MSFT","GOOGL","GOOG","AMZN","NVDA","META","TSLA","AVGO","BRK.B",
-    "WMT","LLY","JPM","V","UNH","XOM","MA","PG","JNJ","HD",
-    "COST","ABBV","BAC","KO","MRK","CVX","PEP","ADBE","WFC","TMO",
-    "CSCO","ACN","ABT","MCD","CRM","LIN","NKE","DIS","TXN","VZ",
-    "NEE","PM","RTX","HON","BMY","QCOM","UNP","LOW","SPGI","IBM",
-    "UPS","INTC","GS","LMT","AMGN","ELV","CAT","SYK","AMAT","T",
-    "BLK","GILD","PLD","DUK","MDT","BA","AXP","GE","NOW","ISRG",
-    "PFE","MS","VRTX","REGN","SO","MMC","ZTS","CCI","BSX","SLB",
-    "HUM","MO","F","ETN","CI","MU","C","APD","ICE","PGR",
-    "TGT","PNC","TJX","USB","ITW","CB","MDLZ","CL","CME","NSC",
-    "ADP","ECL","GM","EW","AON","BDX","MNST","CSX","VRTX","AIG",
-    "EMR","WM","MET","COF","AJG","ROP","HCA","MCO","FCX","PSA",
-    "SCHW","FDX","NOC","OXY","TFC","TRV","STZ","AEP","MSI","DXCM",
-    "D","MAR","NEM","GPN","KMI","HSY","IDXX","EXC","KHC","LHX",
-    "WELL","PEG","YUM","PCAR","CTVA","ROST","HLT","CNC","VLO","ED",
-    "SRE","AVB","WEC","KR","GIS","VST","CAG","MCK","WAB","DHI",
-    "BIIB","AMP","PPG","GLW","APTV","LYB","CPRT","EBAY","IFF","WBD",
-    "MTD","WAT","STT","HES","CDW","KEYS","NUE","FITB","DAL",
-    "WY","VRSN","WST","TFX","HPE","EQR","DOV","OKE","CCL","HPQ",
-    "PCG","VTR","AEE","VRSK","AWK","WDC","WRB","BAX","EXR","FE",
-    "CNP","HBAN","IRM","LUV","RF","ATO","HOLX","NTRS","TYL",
-    "NVR","PPL","MKC","CMS","DTE","ES","FAST","CTAS","CDNS",
-    "DRI","PHM","RJF","TDG","VMC","NDAQ","BBY","CEG","EIX","LH",
-    "GRMN","LRCX","KMX","LW","CPT","RCL","CLX","EFX","CFG",
-    "EPAM","HIG","MRO","NRG","UDR","JKHY","SYF","IPG","AZO","DGX",
-    "INCY","K","ULTA","BKR","PAYC","ALLE","RE","RSG","TRMB","ETR",
-    "AOS","GPC","MGM","EVRG","EXPE","CZR","FANG","NDSN","RL",
-    "HST","BXP","LNT","AES","MTCH","ALGN","ANET","TTWO","ENPH",
-    "JBHT","ILMN","SJM","KEY","QRVO","JNPR","IP","FOXA","NI",
-    "SNA","REG","DVN","PFG","KIM","PKG","MAS","LDOS","CINF","WYNN",
-    "BEN","WRK","UHS","CMA","FFIV","BWA","SWK","EMN","RHI",
-    "TAP","AAL","TPR","CPB","IVZ","ROL","FDS","CG","FRT",
-    "CBOE","OMC","APA","TXT","HWM","COLB","NWS","NWSA","BF.B",
-    "CPAY","SOLV","VICI","FSLR","EXPD","CHD","AMCR","MKTX","TER","MPWR",
-    "DVA","FOX","BALL","LYV","BLDR","MRNA","VTRS","HAS","INVH","WBA",
-    "MOS","SYY","DE","AXP","CVS","GS","C","PLTR","PANW","SBAC"
-])
+# S&P 500 tickers with sectors (top 200 most common)
+SP500_SECTORS = {
+    "AAPL": "Technology", "MSFT": "Technology", "GOOGL": "Technology", "GOOG": "Technology",
+    "AMZN": "Consumer Discretionary", "NVDA": "Technology", "META": "Technology",
+    "TSLA": "Consumer Discretionary", "AVGO": "Technology", "BRK.B": "Financials",
+    "WMT": "Consumer Staples", "LLY": "Health Care", "JPM": "Financials",
+    "V": "Financials", "UNH": "Health Care", "XOM": "Energy", "MA": "Financials",
+    "PG": "Consumer Staples", "JNJ": "Health Care", "HD": "Consumer Discretionary",
+    "COST": "Consumer Staples", "ABBV": "Health Care", "BAC": "Financials",
+    "KO": "Consumer Staples", "MRK": "Health Care", "CVX": "Energy",
+    "PEP": "Consumer Staples", "ADBE": "Technology", "WFC": "Financials",
+    "TMO": "Health Care", "CSCO": "Technology", "ACN": "Technology",
+    "ABT": "Health Care", "MCD": "Consumer Discretionary", "CRM": "Technology",
+    "LIN": "Materials", "NKE": "Consumer Discretionary", "DIS": "Communication Services",
+    "TXN": "Technology", "VZ": "Communication Services", "NEE": "Utilities",
+    "PM": "Consumer Staples", "RTX": "Industrials", "HON": "Industrials",
+    "BMY": "Health Care", "QCOM": "Technology", "UNP": "Industrials",
+    "LOW": "Consumer Discretionary", "SPGI": "Financials", "IBM": "Technology",
+    "UPS": "Industrials", "INTC": "Technology", "GS": "Financials",
+    "LMT": "Industrials", "AMGN": "Health Care", "ELV": "Health Care",
+    "CAT": "Industrials", "SYK": "Health Care", "AMAT": "Technology",
+    "T": "Communication Services", "BLK": "Financials", "GILD": "Health Care",
+    "PLD": "Real Estate", "DUK": "Utilities", "MDT": "Health Care",
+    "BA": "Industrials", "AXP": "Financials", "GE": "Industrials",
+    "NOW": "Technology", "ISRG": "Health Care", "PFE": "Health Care",
+    "MS": "Financials", "VRTX": "Health Care", "REGN": "Health Care",
+    "SO": "Utilities", "MMC": "Financials", "ZTS": "Health Care",
+    "CCI": "Real Estate", "BSX": "Health Care", "SLB": "Energy",
+    "HUM": "Health Care", "MO": "Consumer Staples", "F": "Consumer Discretionary",
+    "ETN": "Industrials", "CI": "Health Care", "MU": "Technology",
+    "C": "Financials", "APD": "Materials", "ICE": "Financials",
+    "PGR": "Financials", "TGT": "Consumer Discretionary", "PNC": "Financials",
+    "TJX": "Consumer Discretionary", "USB": "Financials", "ITW": "Industrials",
+    "CB": "Financials", "MDLZ": "Consumer Staples", "CL": "Consumer Staples",
+    "CME": "Financials", "NSC": "Industrials", "ADP": "Technology",
+    "ECL": "Materials", "GM": "Consumer Discretionary", "EW": "Health Care",
+    "AON": "Financials", "BDX": "Health Care", "MNST": "Consumer Staples",
+    "CSX": "Industrials", "AIG": "Financials", "EMR": "Industrials",
+    "WM": "Industrials", "MET": "Financials", "COF": "Financials",
+    "AJG": "Financials", "ROP": "Technology", "HCA": "Health Care",
+    "MCO": "Financials", "FCX": "Materials", "PSA": "Real Estate",
+    "SCHW": "Financials", "FDX": "Industrials", "NOC": "Industrials",
+    "OXY": "Energy", "TFC": "Financials", "TRV": "Financials",
+    "STZ": "Consumer Staples", "AEP": "Utilities", "MSI": "Technology",
+    "DXCM": "Health Care", "D": "Utilities", "MAR": "Consumer Discretionary",
+    "NEM": "Materials", "GPN": "Technology", "KMI": "Energy",
+    "HSY": "Consumer Staples", "IDXX": "Health Care", "EXC": "Utilities",
+    "KHC": "Consumer Staples", "LHX": "Industrials", "WELL": "Real Estate",
+    "PEG": "Utilities", "YUM": "Consumer Discretionary", "PCAR": "Industrials",
+    "CTVA": "Materials", "ROST": "Consumer Discretionary", "HLT": "Consumer Discretionary",
+    "CNC": "Health Care", "VLO": "Energy", "ED": "Utilities", "SRE": "Utilities",
+    "AVB": "Real Estate", "WEC": "Utilities", "KR": "Consumer Staples",
+    "GIS": "Consumer Staples", "VST": "Utilities", "CAG": "Consumer Staples",
+    "MCK": "Health Care", "WAB": "Industrials", "DHI": "Consumer Discretionary",
+    "BIIB": "Health Care", "AMP": "Financials", "PPG": "Materials",
+    "GLW": "Technology", "APTV": "Consumer Discretionary", "LYB": "Materials",
+    "CPRT": "Industrials", "EBAY": "Consumer Discretionary", "IFF": "Materials",
+    "WBD": "Communication Services", "MTD": "Health Care", "WAT": "Health Care",
+    "STT": "Financials", "HES": "Energy", "CDW": "Technology",
+    "KEYS": "Technology", "NUE": "Materials", "FITB": "Financials",
+    "DAL": "Industrials", "WY": "Real Estate", "VRSN": "Technology",
+    "WST": "Health Care", "TFX": "Health Care", "HPE": "Technology",
+    "EQR": "Real Estate", "DOV": "Industrials", "OKE": "Energy",
+    "CCL": "Consumer Discretionary", "HPQ": "Technology", "PCG": "Utilities",
+    "VTR": "Real Estate", "AEE": "Utilities", "VRSK": "Industrials",
+    "AWK": "Utilities", "WDC": "Technology", "WRB": "Financials",
+    "BAX": "Health Care", "EXR": "Real Estate", "FE": "Utilities",
+    "CNP": "Utilities", "HBAN": "Financials", "IRM": "Real Estate",
+    "LUV": "Industrials", "RF": "Financials", "ATO": "Utilities",
+    "HOLX": "Health Care", "NTRS": "Financials", "TYL": "Technology",
+    "NVR": "Consumer Discretionary", "PPL": "Utilities", "MKC": "Consumer Staples",
+    "CMS": "Utilities", "DTE": "Utilities", "ES": "Utilities",
+    "FAST": "Industrials", "CTAS": "Industrials", "CDNS": "Technology",
+    "DRI": "Consumer Discretionary", "PHM": "Consumer Discretionary",
+    "RJF": "Financials", "TDG": "Industrials", "VMC": "Materials",
+    "NDAQ": "Financials", "BBY": "Consumer Discretionary", "CEG": "Utilities",
+    "EIX": "Utilities", "LH": "Health Care", "GRMN": "Technology",
+    "LRCX": "Technology", "KMX": "Consumer Discretionary", "LW": "Consumer Staples",
+    "CPT": "Real Estate", "RCL": "Consumer Discretionary", "CLX": "Consumer Staples",
+    "EFX": "Industrials", "CFG": "Financials", "EPAM": "Technology",
+    "HIG": "Financials", "MRO": "Energy", "NRG": "Utilities",
+    "UDR": "Real Estate", "JKHY": "Technology", "SYF": "Financials",
+    "IPG": "Communication Services", "AZO": "Consumer Discretionary",
+    "DGX": "Health Care", "INCY": "Health Care", "K": "Consumer Staples",
+    "ULTA": "Consumer Discretionary", "BKR": "Energy", "PAYC": "Technology",
+    "ALLE": "Industrials", "RE": "Financials", "RSG": "Industrials",
+    "TRMB": "Technology", "ETR": "Utilities", "AOS": "Industrials",
+    "GPC": "Consumer Discretionary", "MGM": "Consumer Discretionary",
+    "EVRG": "Utilities", "EXPE": "Consumer Discretionary", "CZR": "Consumer Discretionary",
+    "FANG": "Energy", "NDSN": "Technology", "RL": "Consumer Discretionary",
+    "HST": "Real Estate", "BXP": "Real Estate", "LNT": "Utilities",
+    "AES": "Utilities", "MTCH": "Technology", "ALGN": "Health Care",
+    "ANET": "Technology", "TTWO": "Communication Services", "ENPH": "Technology",
+    "JBHT": "Industrials", "ILMN": "Health Care", "SJM": "Consumer Staples",
+    "KEY": "Financials", "QRVO": "Technology", "JNPR": "Technology",
+    "IP": "Materials", "FOXA": "Communication Services", "NI": "Utilities",
+    "SNA": "Industrials", "REG": "Real Estate", "DVN": "Energy",
+    "PFG": "Financials", "KIM": "Real Estate", "PKG": "Materials",
+    "MAS": "Industrials", "LDOS": "Industrials", "CINF": "Financials",
+    "WYNN": "Consumer Discretionary", "BEN": "Financials", "WRK": "Materials",
+    "UHS": "Health Care", "CMA": "Financials", "FFIV": "Technology",
+    "BWA": "Consumer Discretionary", "SWK": "Industrials", "EMN": "Materials",
+    "RHI": "Industrials", "TAP": "Consumer Staples", "AAL": "Industrials",
+    "TPR": "Consumer Discretionary", "CPB": "Consumer Staples", "IVZ": "Financials",
+    "ROL": "Industrials", "FDS": "Technology", "CG": "Financials",
+    "FRT": "Real Estate", "CBOE": "Financials", "OMC": "Communication Services",
+    "APA": "Energy", "TXT": "Industrials", "HWM": "Industrials",
+    "COLB": "Financials", "NWS": "Communication Services", "NWSA": "Communication Services",
+    "BF.B": "Consumer Staples", "CPAY": "Technology", "SOLV": "Health Care",
+    "VICI": "Real Estate", "FSLR": "Technology", "EXPD": "Industrials",
+    "CHD": "Consumer Staples", "AMCR": "Materials", "MKTX": "Financials",
+    "TER": "Technology", "MPWR": "Technology", "DVA": "Health Care",
+    "FOX": "Communication Services", "BALL": "Materials", "LYV": "Communication Services",
+    "BLDR": "Industrials", "MRNA": "Health Care", "VTRS": "Health Care",
+    "HAS": "Consumer Discretionary", "INVH": "Real Estate", "WBA": "Consumer Staples",
+    "MOS": "Materials", "SYY": "Consumer Discretionary", "DE": "Industrials",
+    "AXP": "Financials", "CVS": "Health Care", "GS": "Financials",
+    "C": "Financials", "PLTR": "Technology", "PANW": "Technology",
+    "SBAC": "Real Estate",
+}
 
 
 def safe_float(val):
@@ -100,11 +180,9 @@ def get_simfin_data():
 def process_sp500_data(companies_df, income_df, balance_df, prices_df):
     """Process S&P 500 data and return list of dicts"""
     
-    # Debug: print available columns
-    print(f"[SCREENER DEBUG] Companies columns: {list(companies_df.columns)}", flush=True)
-    
     # Filter to S&P 500
-    companies_df = companies_df[companies_df['Ticker'].isin(SP500_TICKERS)].copy()
+    sp500_list = list(SP500_SECTORS.keys())
+    companies_df = companies_df[companies_df['Ticker'].isin(sp500_list)].copy()
     print(f"[SCREENER] S&P 500 companies found: {len(companies_df)}", flush=True)
     
     # Get latest price per ticker
@@ -134,18 +212,17 @@ def process_sp500_data(companies_df, income_df, balance_df, prices_df):
             
             mktcap = price * shares
             
-            # Get company info - try multiple column names
-            comp_row = companies_df[companies_df['Ticker'] == ticker].iloc[0]
-            name = comp_row.get('Company Name') or comp_row.get('Name') or ticker
+            # Get company info from our sector map
+            name = SP500_SECTORS.get(ticker, ticker)
+            sector = SP500_SECTORS.get(ticker, "Unknown")
             
-            # Try multiple possible sector/industry columns
-            sector = 'Unknown'
-            for col in ['Sector', 'Industry', 'GICS Sector', 'GICS Sub-Industry', 'industry', 'sector']:
-                if col in comp_row.index:
-                    val = comp_row.get(col)
-                    if val and str(val) not in ('nan', 'None', '', 'Unknown'):
-                        sector = str(val)
-                        break
+            # Also try to get better name from SimFin
+            comp_rows = companies_df[companies_df['Ticker'] == ticker]
+            if len(comp_rows) > 0:
+                comp_row = comp_rows.iloc[0]
+                sf_name = comp_row.get('Company Name') or comp_row.get('Name')
+                if sf_name:
+                    name = sf_name
             
             # Get TTM income data
             t_inc = income_df[income_df['Ticker'] == ticker]
@@ -205,23 +282,32 @@ def process_sp500_data(companies_df, income_df, balance_df, prices_df):
 def save_to_csv(data: list):
     """Save data to CSV file"""
     if not data:
-        return
+        print("[SCREENER] No data to save to CSV", flush=True)
+        return False
     
-    df = pd.DataFrame(data)
-    df.to_csv(CSV_PATH, index=False)
-    print(f"[SCREENER] Saved {len(data)} companies to {CSV_PATH}", flush=True)
+    try:
+        df = pd.DataFrame(data)
+        df.to_csv(CSV_PATH, index=False)
+        print(f"[SCREENER] Saved {len(data)} companies to {CSV_PATH}", flush=True)
+        return True
+    except Exception as e:
+        print(f"[SCREENER ERROR] Saving CSV: {e}", flush=True)
+        return False
 
 
 def load_from_csv() -> list:
     """Load data from CSV file"""
     if not CSV_PATH.exists():
+        print(f"[SCREENER] CSV not found at {CSV_PATH}", flush=True)
         return []
     
     try:
         df = pd.read_csv(CSV_PATH)
         # Replace NaN with None
         df = df.replace({np.nan: None})
-        return df.to_dict('records')
+        data = df.to_dict('records')
+        print(f"[SCREENER] Loaded {len(data)} companies from CSV", flush=True)
+        return data
     except Exception as e:
         print(f"[SCREENER ERROR] Loading CSV: {e}", flush=True)
         return []
@@ -264,6 +350,10 @@ def save_to_database(data: list):
         db.close()
 
 
+# Global flag
+_refresh_running = False
+
+
 def do_refresh_sync():
     """Synchronous refresh function"""
     global _refresh_running
@@ -282,21 +372,20 @@ def do_refresh_sync():
         data = process_sp500_data(companies, income, balance, prices)
         
         # Save to CSV
-        save_to_csv(data)
+        csv_ok = save_to_csv(data)
         
-        # Save to database
+        # Save to database (backup)
         save_to_database(data)
         
-        print(f"[SCREENER] Refresh complete: {len(data)} companies", flush=True)
+        if csv_ok:
+            print(f"[SCREENER] Refresh complete: {len(data)} companies saved to CSV and DB", flush=True)
+        else:
+            print(f"[SCREENER] Refresh complete: {len(data)} companies (CSV failed, DB OK)", flush=True)
         
     except Exception as e:
         print(f"[SCREENER ERROR] Refresh failed: {e}", exc_info=True, flush=True)
     finally:
         _refresh_running = False
-
-
-# Global flag
-_refresh_running = False
 
 
 # Optional auth helper
@@ -323,9 +412,11 @@ def get_screener_stocks(
     
     # Try CSV first (fastest)
     data = load_from_csv()
+    source = "csv"
     
     # Fall back to database
     if not data:
+        print("[SCREENER] Falling back to database", flush=True)
         db_rows = db.query(models.ScreenerData).order_by(models.ScreenerData.market_cap.desc().nullslast()).all()
         data = [{
             "ticker": r.ticker,
@@ -340,6 +431,7 @@ def get_screener_stocks(
             "roe": r.roe,
             "roa": r.roa,
         } for r in db_rows]
+        source = "db"
     
     # Auto-refresh if empty and not already running
     if not data and not _refresh_running:
@@ -357,7 +449,8 @@ def get_screener_stocks(
         "stocks": data,
         "count": len(data),
         "cached": True,
-        "refreshing": _refresh_running
+        "refreshing": _refresh_running,
+        "source": source
     }
 
 
