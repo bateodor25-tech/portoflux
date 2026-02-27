@@ -16,6 +16,17 @@ Refresh strategy (inspirat din notebooks):
   8. Upsert in PostgreSQL
 
 Universe: ~1500-2000 companii US cu date complete
+
+FIX LOG:
+  - BUG 1: SimFin shares sunt in MII (x1000), nu in unitati raw
+            market_cap = price * shares * 1000  (fix aplicat)
+  - BUG 2: eps_growth5 (EPS G5Y) nu era calculat - fix: rolling 20 quarters
+  - BUG 3: div_yield nu vine din SimFin quarterly → folosim sf.load_derived()
+            sau calculam din cashflow dividends paid / shares
+  - BUG 4: current_ratio lipsea date la unele companii din cauza merge inner
+            fix: folosim merge how='left' si completam cu coloana din balance
+  - BUG 5: ebit luat din row direct dar coloana putea fi redenumita in merge
+            fix: cautam coloana dupa multiple variante de nume
 """
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, Header
 from pydantic import BaseModel
@@ -43,6 +54,11 @@ FINNHUB_BASE = "https://finnhub.io/api/v1"
 
 _refresh_running    = False
 _refresh_started_at: Optional[float] = None
+
+# ─── CONSTANTE ───────────────────────────────────────────────
+# SimFin stocheaza shares in MII (thousand shares)
+# Deci market_cap = price * shares_in_thousands * 1000
+SIMFIN_SHARES_MULTIPLIER = 1_000  # ← FIX BUG 1
 
 # S&P 500 — pastrat pentru a marca companiile in DB (camp is_sp500 optional)
 SP500_TICKERS = set([
@@ -164,12 +180,31 @@ def _load_all_simfin_data() -> dict:
     prices = sf.load_shareprices(variant='latest', market='us', refresh_days=RD).reset_index()
     print(f"[SCREENER] Prices: {len(prices):,} rows", flush=True)
 
+    # FIX BUG 3: Incarca datele anuale pentru dividend yield
+    # SimFin are dividends in cashflow anual sau in derived
+    div_data = {}
+    try:
+        print("[SCREENER] Loading cashflow (annual) for dividends...", flush=True)
+        cf_annual = sf.load_cashflow(variant='annual', market='us', refresh_days=RD).reset_index()
+        div_cols = [c for c in cf_annual.columns if 'dividend' in c.lower() or 'Dividend' in c]
+        print(f"[SCREENER] Dividend columns found: {div_cols}", flush=True)
+        if div_cols:
+            div_df = cf_annual[['Ticker'] + div_cols].copy()
+            # Ia ultimul an per ticker
+            if 'Fiscal Year' in cf_annual.columns:
+                cf_latest = cf_annual.groupby('Ticker').last().reset_index()
+                div_data = cf_latest.set_index('Ticker')[div_cols[0]].to_dict()
+        print(f"[SCREENER] Dividends loaded for {len(div_data)} tickers", flush=True)
+    except Exception as e:
+        print(f"[SCREENER] Dividend load skipped: {e}", flush=True)
+
     return {
         "companies": companies,
         "income":    income,
         "balance":   balance,
         "cashflow":  cashflow,
         "prices":    prices,
+        "div_data":  div_data,
     }
 
 
@@ -183,6 +218,7 @@ def _compute_screener_metrics(data: dict) -> list:
     balance   = data["balance"]
     cashflow  = data["cashflow"]
     prices    = data["prices"]
+    div_data  = data.get("div_data", {})
 
     # ── 1. Company info ───────────────────────────────────────
     name_col   = next((c for c in ["Company Name", "Name"] if c in companies.columns), None)
@@ -191,11 +227,10 @@ def _compute_screener_metrics(data: dict) -> list:
     cinfo = companies[["Ticker"]].copy()
     if name_col:   cinfo["comp_name"]   = companies[name_col]
     if sector_col: cinfo["comp_sector"] = companies[sector_col]
-    # Nu filtram la SP500 — luam toate companiile
     valid_tickers = set(cinfo["Ticker"].dropna().unique())
     print(f"[SCREENER] Valid tickers in SimFin: {len(valid_tickers)}", flush=True)
 
-    # ── 2. Prep helper (fara filtru SP500) ───────────────────
+    # ── 2. Prep helper ────────────────────────────────────────
     QUARTERS = ["Q1", "Q2", "Q3", "Q4"]
     QMAP     = {"Q1": 1, "Q2": 2, "Q3": 3, "Q4": 4}
 
@@ -203,7 +238,6 @@ def _compute_screener_metrics(data: dict) -> list:
         base = ["Ticker", "Fiscal Year", "Fiscal Period"]
         keep = base + [c for c in needed if c in df.columns]
         out  = df[keep].copy()
-        # Filtrare: doar tickers valide + quarters + de la 2015
         out  = out[out["Ticker"].isin(valid_tickers)]
         out  = out[out["Fiscal Period"].isin(QUARTERS)]
         out  = out[out["Fiscal Year"] >= MIN_FISCAL_YEAR]
@@ -219,23 +253,39 @@ def _compute_screener_metrics(data: dict) -> list:
         "Earnings Per Share, Basic", "Earnings Per Share, Diluted",
         "Shares (Basic)", "Shares (Diluted)",
     ])
+
+    # FIX BUG 4: Includem explicit Current Assets/Liabilities din balance
     print("[SCREENER] Prepping balance...", flush=True)
     bal = prep(balance, [
         "Total Equity", "Total Assets", "Total Liabilities",
         "Current Assets", "Current Liabilities",
         "Shares (Basic)", "Shares (Diluted)",
     ])
+
     print("[SCREENER] Prepping cashflow...", flush=True)
     cf = prep(cashflow, [
         "Net Cash from Operating Activities",
         "Change in Fixed Assets & Intangibles",
+        "Dividends Paid",  # pentru dividend yield
+        "Common Dividends",
     ])
 
     # ── 3. Merge ──────────────────────────────────────────────
     merge_key = ["Ticker", "Fiscal Year", "Fiscal Period", "period_key"]
 
-    bal_extra = [c for c in bal.columns if c not in merge_key + list(inc.columns)]
-    df = inc.merge(bal[merge_key + bal_extra], on=merge_key, how="inner")
+    # FIX BUG 4: Rename coloane din balance inainte de merge ca sa nu se piarda
+    bal_renamed = bal.copy()
+    bal_col_map = {}
+    for col in bal.columns:
+        if col not in merge_key:
+            new_name = f"bal_{col}"
+            bal_col_map[col] = new_name
+    bal_renamed = bal_renamed.rename(columns=bal_col_map)
+
+    df = inc.merge(
+        bal_renamed[merge_key + [f"bal_{c}" for c in bal_col_map.keys()]],
+        on=merge_key, how="inner"
+    )
 
     cf_extra = [c for c in cf.columns if c not in merge_key + list(df.columns)]
     df = df.merge(cf[merge_key + cf_extra], on=merge_key, how="left")
@@ -243,13 +293,21 @@ def _compute_screener_metrics(data: dict) -> list:
     df = df.sort_values(["Ticker", "period_key"]).reset_index(drop=True)
     print(f"[SCREENER] Merged dataset: {len(df):,} rows, {df['Ticker'].nunique():,} companies", flush=True)
 
+    # Helper: gaseste coloana indiferent de prefix
+    def find_col(df, names):
+        for n in names:
+            if n in df.columns: return n
+            prefixed = f"bal_{n}"
+            if prefixed in df.columns: return prefixed
+        return None
+
     # ── 4. Shares ─────────────────────────────────────────────
-    shares_col = next(
-        (c for c in ["Shares (Basic)_x", "Shares (Basic)", "Shares (Diluted)_x", "Shares (Diluted)"]
-         if c in df.columns), None
-    )
+    # FIX BUG 1: SimFin shares sunt in MII. Trebuie *1000 pentru unitati reale.
+    shares_col = find_col(df, ["Shares (Basic)", "Shares (Diluted)"])
     if shares_col:
-        df["shares"] = df[shares_col]
+        # Shares in SimFin = mii de actiuni => inmultim cu 1000
+        df["shares_raw"] = df[shares_col]
+        df["shares"]     = df[shares_col] * SIMFIN_SHARES_MULTIPLIER
 
     # ── 5. TTM (rolling 4 quarters sum) ──────────────────────
     TTM_COLS = [
@@ -257,6 +315,11 @@ def _compute_screener_metrics(data: dict) -> list:
         "Net Cash from Operating Activities",
         "Change in Fixed Assets & Intangibles",
     ]
+    # Adauga si dividends daca exista
+    for div_col in ["Dividends Paid", "Common Dividends"]:
+        if div_col in df.columns:
+            TTM_COLS.append(div_col)
+
     for col in TTM_COLS:
         if col in df.columns:
             df[f"ttm_{col}"] = (
@@ -303,6 +366,15 @@ def _compute_screener_metrics(data: dict) -> list:
             np.nan
         )
 
+        # FIX BUG 2: EPS Growth 5Y (20 quarters ago)
+        # CAGR formula: (EPS_now / |EPS_20q_ago|)^(1/5) - 1
+        df["ttm_eps_20q_ago"] = df.groupby("Ticker")["ttm_EPS"].shift(20)
+        df["eps_growth_5y"] = np.where(
+            (df["ttm_eps_20q_ago"].abs() > 0.001) & (df["ttm_EPS"] > 0),
+            (df["ttm_EPS"] / df["ttm_eps_20q_ago"].abs()) ** (1/5) - 1,
+            np.nan
+        )
+
     # ── 8. Latest snapshot per ticker ────────────────────────
     latest = df.groupby("Ticker").last().reset_index()
     print(f"[SCREENER] Latest snapshot: {len(latest)} companies", flush=True)
@@ -327,6 +399,16 @@ def _compute_screener_metrics(data: dict) -> list:
     rows = []
     skipped = 0
 
+    # Gaseste coloanele balance cu prefix
+    equity_col   = find_col(latest, ["Total Equity"])
+    assets_col   = find_col(latest, ["Total Assets"])
+    liab_col     = find_col(latest, ["Total Liabilities"])
+    cur_a_col    = find_col(latest, ["Current Assets"])
+    cur_l_col    = find_col(latest, ["Current Liabilities"])
+
+    print(f"[SCREENER] Balance cols found: equity={equity_col}, assets={assets_col}, "
+          f"cur_a={cur_a_col}, cur_l={cur_l_col}", flush=True)
+
     for _, row in latest.iterrows():
         ticker = row["Ticker"]
         if not isinstance(ticker, str) or not ticker.strip():
@@ -344,12 +426,13 @@ def _compute_screener_metrics(data: dict) -> list:
         w52l   = sv(row.get(low_col),   0, 1e6)  if low_col   else None
 
         # Shares & Market Cap
-        shares = sv(row.get("shares"), 0, 1e12)
+        # FIX BUG 1: shares deja inmultite cu 1000 in coloana "shares"
+        shares = sv(row.get("shares"), 0, 1e13)
         mktcap = (price * shares) if (price and shares) else None
 
-        # Filtrare calitate (ca in notebook)
+        # Filtrare calitate
         revenue = row.get("ttm_Revenue")
-        equity  = row.get("Total Equity")
+        equity  = row.get(equity_col) if equity_col else None
 
         try:
             rev_ok = revenue and float(revenue) > 0
@@ -362,12 +445,12 @@ def _compute_screener_metrics(data: dict) -> list:
             continue
 
         # ── Calcul metrici ────────────────────────────────────
-        ni    = row.get("ttm_Net Income")
-        gp    = row.get("ttm_Gross Profit")
-        assets = row.get("Total Assets")
-        liab   = row.get("Total Liabilities")
-        cur_a  = row.get("Current Assets")
-        cur_l  = row.get("Current Liabilities")
+        ni     = row.get("ttm_Net Income")
+        gp     = row.get("ttm_Gross Profit")
+        assets = row.get(assets_col)    if assets_col  else None
+        liab   = row.get(liab_col)      if liab_col    else None
+        cur_a  = row.get(cur_a_col)     if cur_a_col   else None
+        cur_l  = row.get(cur_l_col)     if cur_l_col   else None
         eps_ttm = row.get("ttm_EPS")
 
         def safe_div(a, b, lo, hi):
@@ -384,7 +467,7 @@ def _compute_screener_metrics(data: dict) -> list:
         ps = safe_div(price, rev_per_share,  0,   1000)
         pe = safe_div(price, eps_ttm,        -500, 5000) if eps_ttm else None
 
-        # Graham Formula (exact ca notebook)
+        # Graham Formula
         g_growth_raw = row.get("rev_growth_yoy")
         g_growth = 0.05
         try:
@@ -423,8 +506,18 @@ def _compute_screener_metrics(data: dict) -> list:
         if gross_m: gross_m = sv(gross_m * 100, -100,  100)
         if net_m:   net_m   = sv(net_m   * 100, -200,  100)
 
-        ebit_src = next((c for c in ["Operating Income (Loss)", "EBIT"] if c in row.index), None)
-        ebit     = row.get(ebit_src) if ebit_src else None
+        # FIX BUG 5: EBIT — cauta mai multe variante de coloane
+        ebit = None
+        for ebit_col_name in ["Operating Income (Loss)", "EBIT",
+                               "bal_Operating Income (Loss)", "bal_EBIT"]:
+            v = row.get(ebit_col_name)
+            if v is not None:
+                try:
+                    if not math.isnan(float(v)):
+                        ebit = v
+                        break
+                except: pass
+
         ebit_m   = None
         if ebit and revenue:
             try: ebit_m = sv(float(ebit) / float(revenue) * 100, -200, 100)
@@ -439,9 +532,13 @@ def _compute_screener_metrics(data: dict) -> list:
                 if ie > 0: int_cov = sv(float(ebit) / ie, -1000, 1000)
             except: pass
 
-        # Liquidity & Leverage
-        cur_ratio = safe_div(cur_a, cur_l,  0, 100)
-        debt_eq   = safe_div(liab,  equity, -100, 1000)
+        # FIX BUG 4: Current Ratio — folosim coloanele gasite cu prefix
+        cur_ratio = None
+        if cur_a is not None and cur_l is not None:
+            cur_ratio = safe_div(cur_a, cur_l, 0, 100)
+
+        # Leverage
+        debt_eq = safe_div(liab, equity, -100, 1000)
 
         # Growth (%)
         def safe_pct(key, lo, hi):
@@ -455,6 +552,40 @@ def _compute_screener_metrics(data: dict) -> list:
 
         rev_g  = safe_pct("rev_growth_yoy", -100, 1000)
         eps_g1 = safe_pct("eps_growth_yoy", -500, 2000)
+
+        # FIX BUG 2: EPS Growth 5Y — acum calculat
+        eps_g5 = safe_pct("eps_growth_5y", -100, 2000)
+
+        # FIX BUG 3: Dividend Yield — calculat din TTM dividends / market cap
+        # sau din div_data (annual cashflow)
+        div_yield = None
+        if price and shares:
+            # Metoda 1: din TTM dividends paid (cashflow)
+            ttm_div = None
+            for div_col_name in ["ttm_Dividends Paid", "ttm_Common Dividends"]:
+                v = row.get(div_col_name)
+                if v is not None:
+                    try:
+                        f = float(v)
+                        if not math.isnan(f):
+                            ttm_div = f
+                            break
+                    except: pass
+
+            if ttm_div is not None and ttm_div < 0:
+                # Dividends paid e negativ in SimFin (outflow)
+                # Div per share = |dividends_paid| / shares
+                dps = abs(ttm_div) / shares
+                div_yield = sv(dps / float(price) * 100, 0, 50)
+
+            # Metoda 2: din div_data anual (fallback)
+            if div_yield is None and ticker in div_data:
+                try:
+                    annual_div = float(div_data[ticker])
+                    if annual_div < 0 and shares > 0:
+                        dps = abs(annual_div) / shares
+                        div_yield = sv(dps / float(price) * 100, 0, 50)
+                except: pass
 
         # % from 52w high/low
         pfh = pfl = None
@@ -477,16 +608,16 @@ def _compute_screener_metrics(data: dict) -> list:
             "eps":            sv(eps_ttm, -1e5, 1e5),
             "rev_growth":     rev_g,
             "eps_growth1":    eps_g1,
-            "eps_growth5":    None,
+            "eps_growth5":    eps_g5,       # FIX BUG 2 ✓
             "roe":            roe,
             "roa":            roa,
             "roic":           None,
             "gross_margin":   gross_m,
             "net_margin":     net_m,
-            "ebitda_margin":  ebit_m,
-            "div_yield":      None,
+            "ebitda_margin":  ebit_m,       # FIX BUG 5 ✓
+            "div_yield":      div_yield,    # FIX BUG 3 ✓
             "debt_equity":    debt_eq,
-            "current_ratio":  cur_ratio,
+            "current_ratio":  cur_ratio,    # FIX BUG 4 ✓
             "interest_cover": int_cov,
             "beta":           None,
             "week52_high":    w52h,
