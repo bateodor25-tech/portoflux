@@ -1,12 +1,17 @@
 """
-Screener Router — All US companies from SimFin with proper ratios
+Screener Router — S&P 500 only, ratios via SimFin bulk load
+Uses:
+  sf.load_derived_shareprices(variant='latest') → P/Book, P/Sales, P/Earnings, Dividend Yield
+  sf.load_derived(variant='ttm')               → ROE, ROA, margins, EPS, Current Ratio, D/E
+  sf.load_shareprices(variant='latest')         → price, shares outstanding
+  sf.load_companies()                           → name, sector
+  Wikipedia                                     → S&P 500 ticker list
 """
 
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-import httpx
 import asyncio
 import os, time, math, json, logging
 from typing import Optional
@@ -22,379 +27,403 @@ import numpy as np
 router = APIRouter(prefix="/screener", tags=["Screener"])
 logger = logging.getLogger(__name__)
 
-SIMFIN_KEY = os.getenv("SIMFIN_API_KEY", "")
-SIMFIN_BASE = "https://backend.simfin.com/api/v3"
+SIMFIN_KEY      = os.getenv("SIMFIN_API_KEY", "")
+SIMFIN_DATA_DIR = "/tmp/simfin_data"
 
-_refresh_running = False
+_refresh_running    = False
 _refresh_started_at: Optional[float] = None
 
-# Constants
-MIN_MARKET_CAP = 50_000_000   # $50M minimum
-MAX_MARKET_CAP = 5_000_000_000_000  # $5T max
 
+# ─── HELPERS ─────────────────────────────────────────────────
 
 def clean_value(val):
     if val is None:
         return None
-    if isinstance(val, float) and (np.isnan(val) or np.isinf(val)):
+    if isinstance(val, float) and (math.isnan(val) or math.isinf(val)):
         return None
     return val
 
 
-def simfin_get(path: str, params: dict = {}):
-    headers = {"Authorization": f"api-key {SIMFIN_KEY}"}
-    with httpx.Client(timeout=30) as client:
-        res = client.get(f"{SIMFIN_BASE}{path}", params=params, headers=headers)
-        res.raise_for_status()
-        return res.json()
-
-
-async def fetch_company_ratios(ticker: str) -> dict:
-    """Fetch P/B, P/S and other ratios from SimFin API (same as stocks router)"""
-    result = {}
+def to_float(val) -> Optional[float]:
+    if val is None or (isinstance(val, float) and math.isnan(val)):
+        return None
     try:
-        sf_ratios = simfin_get("/companies/ratios/compact", {"ticker": ticker})
-        if sf_ratios and len(sf_ratios) > 0:
-            r = sf_ratios[0]
-            cols = r.get("columns", [])
-            rows = r.get("data", [])
-            if cols and rows:
-                rd = dict(zip(cols, rows[-1]))
-                
-                # P/B ratio
-                for key in ["P/B", "Price to Book Value", "Price/Book", "PB Ratio"]:
-                    v = rd.get(key)
-                    if v is not None:
-                        try:
-                            fv = float(v)
-                            if not (np.isnan(fv) or np.isinf(fv)) and fv > 0:
-                                result["pb"] = fv
-                                break
-                        except:
-                            pass
-                
-                # P/S ratio
-                for key in ["P/S", "Price to Sales", "Price/Sales", "PS Ratio"]:
-                    v = rd.get(key)
-                    if v is not None:
-                        try:
-                            fv = float(v)
-                            if not (np.isnan(fv) or np.isinf(fv)) and fv > 0:
-                                result["ps"] = fv
-                                break
-                        except:
-                            pass
-                
-                # P/E ratio
-                for key in ["P/E", "Price to Earnings", "PE Ratio", "P/E (Diluted)"]:
-                    v = rd.get(key)
-                    if v is not None:
-                        try:
-                            fv = float(v)
-                            if not (np.isnan(fv) or np.isinf(fv)) and fv > 0:
-                                result["pe"] = fv
-                                break
-                        except:
-                            pass
-                
-                # ROE
-                for key in ["Return on Equity", "ROE"]:
-                    v = rd.get(key)
-                    if v is not None:
-                        try:
-                            fv = float(v)
-                            if not (np.isnan(fv) or np.isinf(fv)):
-                                result["roe"] = fv if abs(fv) > 1 else fv * 100
-                                break
-                        except:
-                            pass
-                
-                # ROA
-                for key in ["Return on Assets", "ROA"]:
-                    v = rd.get(key)
-                    if v is not None:
-                        try:
-                            fv = float(v)
-                            if not (np.isnan(fv) or np.isinf(fv)):
-                                result["roa"] = fv if abs(fv) > 1 else fv * 100
-                                break
-                        except:
-                            pass
-                
-                # Debt to Equity
-                for key in ["Debt to Equity", "D/E", "Debt/Equity"]:
-                    v = rd.get(key)
-                    if v is not None:
-                        try:
-                            fv = float(v)
-                            if not (np.isnan(fv) or np.isinf(fv)):
-                                result["debt_equity"] = fv
-                                break
-                        except:
-                            pass
-                
-                # Current Ratio
-                for key in ["Current Ratio"]:
-                    v = rd.get(key)
-                    if v is not None:
-                        try:
-                            fv = float(v)
-                            if not (np.isnan(fv) or np.isinf(fv)) and fv > 0:
-                                result["current_ratio"] = fv
-                                break
-                        except:
-                            pass
-                
-                # Dividend Yield
-                for key in ["Dividend Yield"]:
-                    v = rd.get(key)
-                    if v is not None:
-                        try:
-                            fv = float(v)
-                            if not (np.isnan(fv) or np.isinf(fv)) and fv >= 0:
-                                result["div_yield"] = fv if abs(fv) > 1 else fv * 100
-                                break
-                        except:
-                            pass
-                
-                # EPS
-                for key in ["EPS", "EPS Diluted", "Earnings Per Share"]:
-                    v = rd.get(key)
-                    if v is not None:
-                        try:
-                            fv = float(v)
-                            if not (np.isnan(fv) or np.isinf(fv)):
-                                result["eps"] = fv
-                                break
-                        except:
-                            pass
+        f = float(val)
+        return None if (math.isnan(f) or math.isinf(f)) else f
+    except (TypeError, ValueError):
+        return None
+
+
+def pct(val: Optional[float]) -> Optional[float]:
+    """SimFin derived returns decimals (0.15 = 15%). Normalise to percentage points."""
+    if val is None:
+        return None
+    return val if abs(val) > 1 else val * 100
+
+
+def first_col(df: pd.DataFrame, candidates: list) -> Optional[str]:
+    for c in candidates:
+        if c in df.columns:
+            return c
+    return None
+
+
+# ─── S&P 500 TICKERS ─────────────────────────────────────────
+
+def get_sp500_tickers() -> list:
+    try:
+        tables = pd.read_html(
+            "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies",
+            flavor="lxml",
+        )
+        df  = tables[0]
+        col = "Symbol" if "Symbol" in df.columns else df.columns[0]
+        tickers = (
+            df[col]
+            .astype(str)
+            .str.replace(".", "-", regex=False)
+            .str.strip()
+            .tolist()
+        )
+        tickers = [t for t in tickers if t and len(t) <= 10]
+        print(f"[SCREENER] S&P 500 from Wikipedia: {len(tickers)} tickers", flush=True)
+        return tickers
     except Exception as e:
-        print(f"[RATIOS_ERROR] {ticker}: {e}", flush=True)
-    
-    return result
+        print(f"[SCREENER] Wikipedia failed ({e}), using fallback", flush=True)
+        return [
+            "AAPL","MSFT","NVDA","AMZN","GOOGL","META","TSLA","BRK-B","AVGO","JPM",
+            "LLY","UNH","V","XOM","MA","COST","HD","PG","JNJ","ABBV",
+            "BAC","MRK","ORCL","CVX","KO","WMT","CRM","NFLX","AMD","TMO",
+        ]
 
 
-def load_all_companies_list():
-    """Load list of all US companies from SimFin"""
+# ─── BULK SIMFIN LOAD ────────────────────────────────────────
+
+def load_sp500_data(sp500_set: set) -> pd.DataFrame:
     sf.set_api_key(SIMFIN_KEY)
-    sf.set_data_dir("/tmp/simfin_data")
-    
-    companies = sf.load_companies(market='us').reset_index()
-    print(f"[SCREENER] Total companies in SimFin: {len(companies)}", flush=True)
-    
-    # Get latest prices
-    prices = sf.load_shareprices(variant='latest', market='us', refresh_days=1).reset_index()
-    
-    # Get price column
-    price_col = 'Adj. Close' if 'Adj. Close' in prices.columns else 'Close'
-    
-    # Get latest price per ticker
-    latest_prices = prices.groupby('Ticker').last().reset_index()
-    price_map = dict(zip(latest_prices['Ticker'], latest_prices[price_col]))
-    shares_map = dict(zip(latest_prices['Ticker'], latest_prices.get('Shares Outstanding', latest_prices.get('Shares (Basic)', 0))))
-    
-    valid_companies = []
-    for _, row in companies.iterrows():
-        ticker = row.get('Ticker')
-        if not ticker:
+    sf.set_data_dir(SIMFIN_DATA_DIR)
+
+    # 1. Company names & sectors
+    print("[SCREENER] Loading companies...", flush=True)
+    companies = sf.load_companies(market="us").reset_index()
+    companies = companies[companies["Ticker"].isin(sp500_set)][
+        ["Ticker", "Company Name", "Sector"]
+    ].copy()
+    companies.rename(columns={"Company Name": "name", "Sector": "sector"}, inplace=True)
+    print(f"[SCREENER] Companies in SimFin matching S&P 500: {len(companies)}", flush=True)
+
+    # 2. Latest prices + shares outstanding
+    print("[SCREENER] Loading latest prices...", flush=True)
+    prices_raw = sf.load_shareprices(variant="latest", market="us", refresh_days=1).reset_index()
+    prices_raw = prices_raw[prices_raw["Ticker"].isin(sp500_set)]
+    prices_raw = prices_raw.sort_values("Date").groupby("Ticker").last().reset_index()
+
+    price_col  = first_col(prices_raw, ["Adj. Close", "Close", "Last Closing Price"])
+    shares_col = first_col(prices_raw, [
+        "Shares Outstanding", "Common Shares Outstanding",
+        "Shares (Basic)", "Shares (Diluted)",
+    ])
+
+    keep = ["Ticker"]
+    if price_col:  keep.append(price_col)
+    if shares_col: keep.append(shares_col)
+    prices = prices_raw[keep].copy()
+    if price_col:  prices.rename(columns={price_col:  "price"},  inplace=True)
+    if shares_col: prices.rename(columns={shares_col: "shares"}, inplace=True)
+    print(f"[SCREENER] Prices: {len(prices)} rows (price={price_col}, shares={shares_col})", flush=True)
+
+    # 3. Price-derived ratios: P/Book, P/Sales, P/Earnings, Dividend Yield
+    # SimFin column names in load_derived_shareprices:
+    #   "P/Book", "P/Sales", "P/Earnings", "P/Free Cash Flow", "Dividend Yield"
+    print("[SCREENER] Loading price ratios (P/B, P/S, P/E)...", flush=True)
+    price_ratios = pd.DataFrame()
+    try:
+        pr = sf.load_derived_shareprices(variant="latest", market="us", refresh_days=1).reset_index()
+        pr = pr[pr["Ticker"].isin(sp500_set)]
+        pr = pr.sort_values("Date").groupby("Ticker").last().reset_index()
+
+        pr_map = {
+            "P/Book":         "pb",
+            "P/Sales":        "ps",
+            "P/Earnings":     "pe",
+            "Dividend Yield": "div_yield",
+        }
+        keep = ["Ticker"] + [c for c in pr_map if c in pr.columns]
+        price_ratios = pr[keep].rename(columns=pr_map)
+        found = [v for k, v in pr_map.items() if k in pr.columns]
+        print(f"[SCREENER] Price ratios found: {found}", flush=True)
+    except Exception as e:
+        print(f"[SCREENER] load_derived_shareprices failed: {e}", flush=True)
+
+    # 4. Fundamental derived ratios (TTM)
+    # SimFin column names in load_derived:
+    #   "Return on Equity", "Return on Assets", "Current Ratio",
+    #   "Liabilities to Equity Ratio", "Earnings Per Share, Diluted",
+    #   "Earnings Per Share, Basic", "Net Profit Margin", "Gross Profit Margin"
+    print("[SCREENER] Loading fundamental ratios (ROE, ROA, EPS)...", flush=True)
+    fund_ratios = pd.DataFrame()
+    try:
+        fr = sf.load_derived(variant="ttm", market="us", refresh_days=1).reset_index()
+        fr = fr[fr["Ticker"].isin(sp500_set)]
+        date_col = first_col(fr, ["Report Date", "Publish Date"])
+        if date_col:
+            fr = fr.sort_values(date_col).groupby("Ticker").last().reset_index()
+
+        fr_map = {
+            "Return on Equity":             "roe",
+            "Return on Assets":             "roa",
+            "Current Ratio":                "current_ratio",
+            "Liabilities to Equity Ratio":  "debt_equity",
+            "Earnings Per Share, Diluted":  "eps",
+            "Earnings Per Share, Basic":    "eps_basic",
+            "Net Profit Margin":            "net_margin",
+            "Gross Profit Margin":          "gross_margin",
+        }
+        keep = ["Ticker"] + [c for c in fr_map if c in fr.columns]
+        fund_ratios = fr[keep].rename(columns=fr_map)
+        # Prefer diluted EPS; if diluted not present, use basic
+        if "eps" not in fund_ratios.columns and "eps_basic" in fund_ratios.columns:
+            fund_ratios.rename(columns={"eps_basic": "eps"}, inplace=True)
+        elif "eps_basic" in fund_ratios.columns:
+            fund_ratios.drop(columns=["eps_basic"], inplace=True)
+        fund_ratios = fund_ratios.loc[:, ~fund_ratios.columns.duplicated()]
+        found = [v for k, v in fr_map.items() if k in fr.columns]
+        print(f"[SCREENER] Fundamental ratios found: {found}", flush=True)
+    except Exception as e:
+        print(f"[SCREENER] load_derived failed: {e}", flush=True)
+
+    # 5. Merge all
+    df = companies.copy()
+    df = df.merge(prices, on="Ticker", how="left")
+    if not price_ratios.empty:
+        df = df.merge(price_ratios, on="Ticker", how="left")
+    if not fund_ratios.empty:
+        df = df.merge(fund_ratios,  on="Ticker", how="left")
+
+    print(f"[SCREENER] Merged: {len(df)} rows | columns: {list(df.columns)}", flush=True)
+    return df
+
+
+# ─── BUILD DB ROWS ───────────────────────────────────────────
+
+def build_rows(df: pd.DataFrame, sp500_set: set) -> list:
+    rows = []
+    for _, row in df.iterrows():
+        ticker = row.get("Ticker")
+        if not ticker or ticker not in sp500_set:
             continue
-        
-        price = price_map.get(ticker)
-        shares = shares_map.get(ticker)
-        
-        if not price or not shares or price <= 0 or shares <= 0:
+
+        price = to_float(row.get("price"))
+        if not price or price <= 0:
             continue
-        
-        # Calculate market cap
-        if shares < 1_000_000:
-            shares = shares * 1_000_000
-        
-        mktcap = price * shares
-        
-        # Filter by market cap
-        if mktcap < MIN_MARKET_CAP or mktcap > MAX_MARKET_CAP:
-            continue
-        
-        valid_companies.append({
-            'ticker': ticker,
-            'name': row.get('Company Name') or row.get('Name') or ticker,
-            'sector': row.get('Sector', 'Unknown'),
-            'price': price,
-            'shares': shares,
-            'market_cap': mktcap
+
+        # Market cap — SimFin shares_outstanding is in raw or thousands
+        shares = to_float(row.get("shares"))
+        mktcap = None
+        if shares and shares > 0:
+            if shares < 100_000:          # stored in millions → convert
+                shares *= 1_000_000
+            elif shares < 500_000_000:    # stored in thousands → convert
+                shares *= 1_000
+            mktcap = price * shares
+
+        def ratio(key, lo=None, hi=None):
+            v = to_float(row.get(key))
+            if v is None:
+                return None
+            if lo is not None and v < lo:
+                return None
+            if hi is not None and v > hi:
+                return None
+            return v
+
+        pb = ratio("pb", lo=0.01, hi=500)
+        ps = ratio("ps", lo=0.01, hi=500)
+        pe = ratio("pe", lo=0.01, hi=2000)
+
+        # Dividend yield — SimFin may return as decimal or percentage
+        div_raw = to_float(row.get("div_yield"))
+        div_yield = None
+        if div_raw is not None and div_raw >= 0:
+            div_yield = div_raw if div_raw > 1 else div_raw * 100
+            if div_yield > 30:
+                div_yield = None
+
+        # Fundamental ratios come as decimals → %
+        roe          = pct(to_float(row.get("roe")))
+        roa          = pct(to_float(row.get("roa")))
+        net_margin   = pct(to_float(row.get("net_margin")))
+        gross_margin = pct(to_float(row.get("gross_margin")))
+
+        debt_equity   = to_float(row.get("debt_equity"))
+        current_ratio = ratio("current_ratio", lo=0.01)
+        eps           = to_float(row.get("eps"))
+
+        rows.append({
+            "ticker":        ticker,
+            "name":          str(row.get("name") or ticker),
+            "sector":        str(row.get("sector") or "Unknown"),
+            "price":         clean_value(price),
+            "market_cap":    clean_value(mktcap),
+            "pe":            clean_value(pe),
+            "pb":            clean_value(pb),
+            "ps":            clean_value(ps),
+            "eps":           clean_value(eps),
+            "roe":           clean_value(roe),
+            "roa":           clean_value(roa),
+            "debt_equity":   clean_value(debt_equity),
+            "current_ratio": clean_value(current_ratio),
+            "div_yield":     clean_value(div_yield),
+            "beta":          None,
+            "week52_high":   None,
+            "week52_low":    None,
+            "pct_from_high": None,
+            "pct_from_low":  None,
+            "graham_iv":     None,
+            "graham_upside": None,
         })
-    
-    print(f"[SCREENER] Companies with valid price/shares: {len(valid_companies)}", flush=True)
-    return valid_companies
+
+    return rows
 
 
-async def fetch_all_ratios(companies: list) -> list:
-    """Fetch ratios for all companies concurrently"""
-    semaphore = asyncio.Semaphore(10)  # Limit concurrent requests
-    
-    async def fetch_with_limit(company):
-        async with semaphore:
-            await asyncio.sleep(0.05)  # Small delay to be nice to API
-            ratios = await asyncio.to_thread(fetch_company_ratios, company['ticker'])
-            return {**company, **ratios}
-    
-    tasks = [fetch_with_limit(c) for c in companies]
-    results = await asyncio.gather(*tasks, return_exceptions=True)
-    
-    # Filter out exceptions
-    valid_results = []
-    for r in results:
-        if isinstance(r, dict):
-            valid_results.append(r)
-    
-    return valid_results
-
+# ─── DB UPSERT ───────────────────────────────────────────────
 
 def upsert_screener_rows(db: Session, rows: list):
     if not rows:
         return
-    
-    # Clear old data first
     db.query(models.ScreenerData).delete()
     db.commit()
-    
-    # Insert new data
     stmt = pg_insert(models.ScreenerData).values(rows)
     stmt = stmt.on_conflict_do_update(
-        index_elements=['ticker'],
-        set_={c.name: c for c in stmt.excluded if c.name not in ('id', 'ticker')},
+        index_elements=["ticker"],
+        set_={c.name: c for c in stmt.excluded if c.name not in ("id", "ticker")},
     )
     db.execute(stmt)
     db.commit()
 
 
+# ─── MAIN REFRESH ────────────────────────────────────────────
+
 async def do_refresh():
     global _refresh_running, _refresh_started_at
-    _refresh_running = True
+    _refresh_running    = True
     _refresh_started_at = time.time()
-    
     print(f"[SCREENER] START {datetime.now(timezone.utc).isoformat()}", flush=True)
-    
+
     try:
-        # Step 1: Load all companies
-        companies = await asyncio.to_thread(load_all_companies_list)
-        print(f"[SCREENER] Loaded {len(companies)} companies", flush=True)
-        
-        # Step 2: Fetch ratios for all companies
-        print(f"[SCREENER] Fetching ratios for all companies...", flush=True)
-        companies_with_ratios = await fetch_all_ratios(companies)
-        print(f"[SCREENER] Fetched ratios for {len(companies_with_ratios)} companies", flush=True)
-        
-        # Step 3: Format for database
-        rows = []
-        for c in companies_with_ratios:
-            rows.append({
-                "ticker": c['ticker'],
-                "name": c['name'],
-                "sector": c['sector'],
-                "price": clean_value(c['price']),
-                "market_cap": clean_value(c['market_cap']),
-                "pe": clean_value(c.get('pe')),
-                "pb": clean_value(c.get('pb')),
-                "ps": clean_value(c.get('ps')),
-                "eps": clean_value(c.get('eps')),
-                "roe": clean_value(c.get('roe')),
-                "roa": clean_value(c.get('roa')),
-                "debt_equity": clean_value(c.get('debt_equity')),
-                "current_ratio": clean_value(c.get('current_ratio')),
-                "div_yield": clean_value(c.get('div_yield')),
-                "beta": None,
-                "week52_high": None,
-                "week52_low": None,
-                "pct_from_high": None,
-                "pct_from_low": None,
-                "graham_iv": None,
-                "graham_upside": None,
-            })
-        
-        # Step 4: Save to database
+        sp500_tickers = await asyncio.to_thread(get_sp500_tickers)
+        sp500_set     = set(sp500_tickers)
+
+        df   = await asyncio.to_thread(load_sp500_data, sp500_set)
+        rows = build_rows(df, sp500_set)
+        print(f"[SCREENER] Valid rows: {len(rows)}", flush=True)
+
         db = SessionLocal()
         try:
             upsert_screener_rows(db, rows)
-            print(f"[SCREENER] Saved {len(rows)} companies to database", flush=True)
         finally:
             db.close()
-        
-        # Report coverage
-        pb_count = sum(1 for r in rows if r['pb'] is not None)
-        ps_count = sum(1 for r in rows if r['ps'] is not None)
-        pe_count = sum(1 for r in rows if r['pe'] is not None)
-        print(f"[SCREENER] COVERAGE: PE={pe_count}/{len(rows)}, PB={pb_count}/{len(rows)}, PS={ps_count}/{len(rows)}", flush=True)
-        
+
+        total = len(rows)
+        def cov(key):
+            n = sum(1 for r in rows if r[key] is not None)
+            return f"{n}/{total} ({n*100//total if total else 0}%)"
+
+        print(
+            f"[SCREENER] COVERAGE — "
+            f"PE={cov('pe')} | PB={cov('pb')} | PS={cov('ps')} | "
+            f"ROE={cov('roe')} | ROA={cov('roa')} | EPS={cov('eps')} | "
+            f"DIV={cov('div_yield')}",
+            flush=True,
+        )
+
     except Exception as e:
         logger.error(f"Refresh error: {e}", exc_info=True)
         print(f"[SCREENER] ERROR: {e}", flush=True)
     finally:
-        _refresh_running = False
+        _refresh_running    = False
         _refresh_started_at = None
 
 
-# Optional auth
+# ─── OPTIONAL AUTH ───────────────────────────────────────────
+
 from fastapi.security import OAuth2PasswordBearer
 oauth2_scheme_optional = OAuth2PasswordBearer(tokenUrl="auth/login", auto_error=False)
 
-def get_optional_user(token: Optional[str] = Depends(oauth2_scheme_optional), db: Session = Depends(get_db)) -> Optional[models.User]:
+def get_optional_user(
+    token: Optional[str] = Depends(oauth2_scheme_optional),
+    db: Session = Depends(get_db),
+) -> Optional[models.User]:
     if not token:
         return None
     try:
         return auth.get_current_user(token, db)
-    except:
+    except Exception:
         return None
 
 
-# API Endpoints
+# ─── ENDPOINTS ───────────────────────────────────────────────
+
 @router.get("/stocks")
 def get_screener_stocks(
     db: Session = Depends(get_db),
     background_tasks: BackgroundTasks = None,
-    current_user: Optional[models.User] = Depends(get_optional_user)
+    current_user: Optional[models.User] = Depends(get_optional_user),
 ):
-    count = db.query(models.ScreenerData).count()
-    latest = db.query(models.ScreenerData.updated_at).order_by(models.ScreenerData.updated_at.desc()).first()
-    
+    count  = db.query(models.ScreenerData).count()
+    latest = (
+        db.query(models.ScreenerData.updated_at)
+        .order_by(models.ScreenerData.updated_at.desc())
+        .first()
+    )
+
     if count == 0 and not _refresh_running:
-        # Auto-start refresh if empty
         if background_tasks:
             background_tasks.add_task(do_refresh)
-        return {"stocks": [], "count": 0, "cached": False, "refreshing": True, "message": "Loading all companies..."}
-    
-    db_rows = db.query(models.ScreenerData).order_by(models.ScreenerData.market_cap.desc().nullslast()).all()
-    
-    stocks = [{
-        "ticker": r.ticker,
-        "name": r.name,
-        "sector": r.sector,
-        "price": r.price,
-        "market_cap": r.market_cap,
-        "pe": r.pe,
-        "pb": r.pb,
-        "ps": r.ps,
-        "eps": r.eps,
-        "roe": r.roe,
-        "roa": r.roa,
-        "debt_equity": r.debt_equity,
-        "current_ratio": r.current_ratio,
-        "div_yield": r.div_yield,
-    } for r in db_rows]
-    
+        return {
+            "stocks": [], "count": 0, "cached": False,
+            "refreshing": True, "message": "Loading S&P 500 data...",
+        }
+
+    db_rows = (
+        db.query(models.ScreenerData)
+        .order_by(models.ScreenerData.market_cap.desc().nullslast())
+        .all()
+    )
+
+    stocks = [
+        {
+            "ticker":        r.ticker,
+            "name":          r.name,
+            "sector":        r.sector,
+            "price":         r.price,
+            "market_cap":    r.market_cap,
+            "pe":            r.pe,
+            "pb":            r.pb,
+            "ps":            r.ps,
+            "eps":           r.eps,
+            "roe":           r.roe,
+            "roa":           r.roa,
+            "debt_equity":   r.debt_equity,
+            "current_ratio": r.current_ratio,
+            "div_yield":     r.div_yield,
+        }
+        for r in db_rows
+    ]
+
     return {
-        "stocks": stocks,
-        "count": len(stocks),
-        "cached": True,
+        "stocks":     stocks,
+        "count":      len(stocks),
+        "cached":     True,
         "refreshing": _refresh_running,
-        "updated_at": latest[0].isoformat() if latest and latest[0] else None
+        "updated_at": latest[0].isoformat() if latest and latest[0] else None,
     }
 
 
 @router.post("/refresh")
 async def trigger_refresh(
     background_tasks: BackgroundTasks,
-    current_user: Optional[models.User] = Depends(get_optional_user)
+    current_user: Optional[models.User] = Depends(get_optional_user),
 ):
     if _refresh_running:
         return {"status": "already_running"}
@@ -409,74 +438,94 @@ def refresh_status(current_user: Optional[models.User] = Depends(get_optional_us
         db = SessionLocal()
         db_count = db.query(models.ScreenerData).count()
         db.close()
-    except:
+    except Exception:
         pass
+
+    elapsed = int(time.time() - _refresh_started_at) if (_refresh_running and _refresh_started_at) else None
+
     return {
-        "running": _refresh_running,
+        "running":         _refresh_running,
         "companies_in_db": db_count,
-        "status": "syncing" if _refresh_running else ("ready" if db_count > 0 else "empty")
+        "elapsed_seconds": elapsed,
+        "status": "syncing" if _refresh_running else ("ready" if db_count > 0 else "empty"),
     }
 
 
 @router.get("/sectors")
 def get_sectors(
     db: Session = Depends(get_db),
-    current_user: Optional[models.User] = Depends(get_optional_user)
+    current_user: Optional[models.User] = Depends(get_optional_user),
 ):
     db_rows = db.query(models.ScreenerData.sector).distinct().all()
-    sectors = sorted(set(r[0] for r in db_rows if r[0] and r[0] not in ('Unknown', 'None', '')))
+    sectors = sorted(
+        set(r[0] for r in db_rows if r[0] and r[0] not in ("Unknown", "None", ""))
+    )
     return {"sectors": sectors}
 
 
-# Saved screeners (keep existing)
+# ─── SAVED SCREENERS ─────────────────────────────────────────
+
 class ScreenerSaveRequest(BaseModel):
     name: str
     filters: dict
     columns: list
 
+
 @router.get("/saved")
 def get_saved_screeners(
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user)
+    current_user: models.User = Depends(auth.get_current_user),
 ):
-    rows = db.query(models.SavedScreener).filter(
-        models.SavedScreener.user_id == current_user.id
-    ).order_by(models.SavedScreener.created_at.desc()).all()
-    return [{
-        "id": s.id,
-        "name": s.name,
-        "filters": json.loads(s.filters) if s.filters else {},
-        "columns": json.loads(s.columns) if s.columns else [],
-        "created_at": s.created_at.isoformat() if s.created_at else None
-    } for s in rows]
+    rows = (
+        db.query(models.SavedScreener)
+        .filter(models.SavedScreener.user_id == current_user.id)
+        .order_by(models.SavedScreener.created_at.desc())
+        .all()
+    )
+    return [
+        {
+            "id":         s.id,
+            "name":       s.name,
+            "filters":    json.loads(s.filters)  if s.filters  else {},
+            "columns":    json.loads(s.columns)  if s.columns  else [],
+            "created_at": s.created_at.isoformat() if s.created_at else None,
+        }
+        for s in rows
+    ]
+
 
 @router.post("/saved")
 def save_screener(
     payload: ScreenerSaveRequest,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user)
+    current_user: models.User = Depends(auth.get_current_user),
 ):
     s = models.SavedScreener(
         user_id=current_user.id,
         name=payload.name,
         filters=json.dumps(payload.filters),
-        columns=json.dumps(payload.columns)
+        columns=json.dumps(payload.columns),
     )
     db.add(s)
     db.commit()
     db.refresh(s)
     return {"id": s.id, "name": s.name}
 
+
 @router.delete("/saved/{screener_id}")
 def delete_screener(
     screener_id: int,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(auth.get_current_user)
+    current_user: models.User = Depends(auth.get_current_user),
 ):
-    s = db.query(models.SavedScreener).filter(
-        models.SavedScreener.id == screener_id,
-        models.SavedScreener.user_id == current_user.id
-    ).first()
+    s = (
+        db.query(models.SavedScreener)
+        .filter(
+            models.SavedScreener.id == screener_id,
+            models.SavedScreener.user_id == current_user.id,
+        )
+        .first()
+    )
     if not s:
         raise HTTPException(status_code=404, detail="Not found")
     db.delete(s)
