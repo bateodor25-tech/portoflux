@@ -102,7 +102,13 @@ def load_data():
     industries = sf.load_industries().reset_index()
     
     # Merge companies cu industries pe IndustryId (ca în notebook)
+    print(f"[SCREENER] Companies columns before merge: {list(companies.columns)}", flush=True)
+    print(f"[SCREENER] Industries columns: {list(industries.columns)}", flush=True)
+    
     companies = companies.merge(industries, on='IndustryId', how='left')
+    
+    print(f"[SCREENER] Companies columns after merge: {list(companies.columns)}", flush=True)
+    print(f"[SCREENER] Sample sectors: {companies['Sector'].dropna().unique()[:10] if 'Sector' in companies.columns else 'No Sector column'}", flush=True)
     
     income = sf.load_income(variant='quarterly', market='us', refresh_days=1).reset_index()
     balance = sf.load_balance(variant='quarterly', market='us', refresh_days=1).reset_index()
