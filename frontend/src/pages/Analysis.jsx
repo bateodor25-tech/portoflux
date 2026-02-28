@@ -393,7 +393,7 @@ export default function Analysis() {
   return (
     <div className="min-h-screen bg-gray-950">
       <Navbar />
-      <div className="max-w-7xl mx-auto px-6 py-8">
+      <div className="pt-20 max-w-7xl mx-auto px-6 py-8">
 
         {/* Header */}
         <div className="flex items-center justify-between mb-6">

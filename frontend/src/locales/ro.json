@@ -38,7 +38,7 @@
   },
   "dashboard": {
     "title": "Portofoliile mele",
-    "newPortfolio": "+ Portofoliu nou",
+    "newPortfolio": "Portofoliu nou",
     "noPortfolios": "Nu ai niciun portofoliu inca.",
     "createFirst": "Creeaza primul portofoliu",
     "loading": "Se incarca...",
@@ -63,7 +63,7 @@
     "portfolioPct": "% Portof.",
     "buy": "Cumparare",
     "sell": "Vanzare",
-    "addTransaction": "+ Adauga tranzactie",
+    "addTransaction": "Adauga tranzactie",
     "addTransactionTitle": "Adauga tranzactie",
     "date": "Data",
     "fee": "Comision ($)",

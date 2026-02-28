@@ -38,7 +38,7 @@
   },
   "dashboard": {
     "title": "My Portfolios",
-    "newPortfolio": "+ New Portfolio",
+    "newPortfolio": "New Portfolio",
     "noPortfolios": "You have no portfolios yet.",
     "createFirst": "Create your first portfolio",
     "loading": "Loading...",
@@ -63,7 +63,7 @@
     "portfolioPct": "% Portfolio",
     "buy": "Buy",
     "sell": "Sell",
-    "addTransaction": "+ Add transaction",
+    "addTransaction": "Add transaction",
     "addTransactionTitle": "Add transaction",
     "date": "Date",
     "fee": "Fee ($)",
