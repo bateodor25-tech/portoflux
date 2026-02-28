@@ -27,7 +27,7 @@ export default function Navbar() {
     { path: '/transactions', label: t('nav.transactions') },
     { path: '/watchlist',    label: t('nav.watchlist') },
     { path: '/analysis',     label: t('nav.analysis') },
-    { path: '/screener',     label: 'Screener' },
+    { path: '/screener',     label: 'Screener (demo)' },
   ];
   
   const navLinks = user ? privateNavLinks : publicNavLinks;
