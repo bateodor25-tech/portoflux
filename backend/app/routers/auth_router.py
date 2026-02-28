@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from datetime import timedelta
+from pydantic import BaseModel
 import requests
 
 import models
@@ -137,7 +138,7 @@ def change_password(
 
 # ─── GOOGLE AUTH ────────────────────────────────────────────
 
-class GoogleAuthRequest(schemas.BaseModel):
+class GoogleAuthRequest(BaseModel):
     id_token: str
 
 @router.post("/google", response_model=schemas.Token)
