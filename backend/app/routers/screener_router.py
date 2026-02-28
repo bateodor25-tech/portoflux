@@ -97,13 +97,19 @@ def load_data():
     
     print("[SCREENER] Loading SimFin data...", flush=True)
     
+    # Load companies and industries (pentru sectoare - ca în notebook)
     companies = sf.load_companies(market='us').reset_index()
+    industries = sf.load_industries().reset_index()
+    
+    # Merge companies cu industries pe IndustryId (ca în notebook)
+    companies = companies.merge(industries, on='IndustryId', how='left')
+    
     income = sf.load_income(variant='quarterly', market='us', refresh_days=1).reset_index()
     balance = sf.load_balance(variant='quarterly', market='us', refresh_days=1).reset_index()
     cashflow = sf.load_cashflow(variant='quarterly', market='us', refresh_days=1).reset_index()
     prices = sf.load_shareprices(variant='latest', market='us', refresh_days=1).reset_index()
     
-    print(f"[SCREENER] Loaded: {len(companies)} companies, {len(income)} income, {len(balance)} balance, {len(cashflow)} cashflow, {len(prices)} prices", flush=True)
+    print(f"[SCREENER] Loaded: {len(companies)} companies, {len(industries)} industries, {len(income)} income, {len(balance)} balance, {len(cashflow)} cashflow, {len(prices)} prices", flush=True)
     
     return companies, income, balance, cashflow, prices
 
@@ -157,25 +163,22 @@ SP500_SECTOR_MAP = {
 }
 
 def get_sector_from_simfin(companies_df, ticker):
-    """Returnează sectorul din harta manuală sau încearcă din SimFin"""
+    """Returnează sectorul din datele SimFin (după merge cu industries)"""
     
-    # Încearcă harta manuală mai întâi
-    if ticker in SP500_SECTOR_MAP:
-        return SP500_SECTOR_MAP[ticker]
-    
-    # Fallback la datele SimFin
     comp_rows = companies_df[companies_df['Ticker'] == ticker]
     if len(comp_rows) == 0:
         return "Unknown"
     
     row = comp_rows.iloc[0]
     
-    # Încearcă mai multe coloane posibile
-    for col in ['Sector', 'Industry', 'GICS Sector', 'gics_sector', 'sector']:
-        if col in row.index:
-            val = row.get(col)
-            if val and str(val) not in ('nan', 'None', 'Unknown', ''):
-                return str(val)
+    # După merge cu industries, ar trebui să avem coloana 'Sector'
+    sector = row.get('Sector')
+    if sector and str(sector) not in ('nan', 'None', 'Unknown', '', 'NaN'):
+        return str(sector)
+    
+    # Fallback la harta manuală
+    if ticker in SP500_SECTOR_MAP:
+        return SP500_SECTOR_MAP[ticker]
     
     return "Unknown"
 
