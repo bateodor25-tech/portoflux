@@ -12,11 +12,22 @@ export const AuthProvider = ({ children }) => {
   useEffect(() => {
     const token = localStorage.getItem('token');
     const savedUser = localStorage.getItem('user');
-    if (token && savedUser && savedUser !== 'undefined') {
+    if (token && savedUser) {
       try {
-        setUser(JSON.parse(savedUser));
+        // Handle case where savedUser is "undefined" string or invalid JSON
+        if (savedUser === 'undefined' || savedUser === 'null') {
+          throw new Error('Invalid user data');
+        }
+        const parsedUser = JSON.parse(savedUser);
+        // Ensure parsed user is an object with id
+        if (parsedUser && typeof parsedUser === 'object' && parsedUser.id) {
+          setUser(parsedUser);
+        } else {
+          throw new Error('Invalid user object');
+        }
       } catch (e) {
         // Invalid JSON in localStorage, clear it
+        console.error('[Auth] Invalid user data in localStorage, clearing:', e);
         localStorage.removeItem('token');
         localStorage.removeItem('user');
       }
@@ -30,6 +41,11 @@ export const AuthProvider = ({ children }) => {
     localStorage.setItem('token', access_token);
     const userResponse = await authService.getMe();
     const userData = userResponse.data;
+    
+    if (!userData || !userData.id) {
+      throw new Error('Failed to get user data');
+    }
+    
     localStorage.setItem('user', JSON.stringify(userData));
     setUser(userData);
     return userData;
@@ -62,6 +78,11 @@ export const AuthProvider = ({ children }) => {
     });
     
     const { access_token, user: userData } = response.data;
+    
+    if (!userData || !userData.id) {
+      throw new Error('Invalid user data received from server');
+    }
+    
     localStorage.setItem('token', access_token);
     localStorage.setItem('user', JSON.stringify(userData));
     setUser(userData);
