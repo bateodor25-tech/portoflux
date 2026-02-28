@@ -544,7 +544,7 @@ export default function Screener() {
         <SaveModal visible onSave={handleSaveScreener} onClose={() => setShowSaveModal(false)} t={t} />
       )}
 
-      <div className="pt-20 max-w-screen-2xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
+      <div className="pt-24 relative max-w-screen-2xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
         {/* ── HEADER ─────────────────────────────────────── */}
         <ScrollReveal animation="slide-up">
           <div className="flex items-center justify-between mb-8 flex-wrap gap-4">

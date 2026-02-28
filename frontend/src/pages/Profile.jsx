@@ -240,7 +240,7 @@ export default function Profile() {
   return (
     <div className="min-h-screen bg-gray-950">
       <Navbar />
-      <div className="pt-20 max-w-3xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
+      <div className="pt-24 relative max-w-3xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
         <h1 className="text-2xl font-bold text-white mb-6">{t('profile.title')}</h1>
         <div className="flex gap-1 bg-gray-900 rounded-xl p-1 border border-gray-800 mb-6 w-fit">
           {tabs.map((tab) => (

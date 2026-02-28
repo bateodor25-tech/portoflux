@@ -405,7 +405,7 @@ export default function Dashboard() {
   return (
     <div className="min-h-screen bg-gray-950">
       <Navbar />
-      <div className="pt-20 max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
+      <div className="pt-24 relative max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
         <ScrollReveal animation="slide-up">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 sm:mb-8">
             <div>
