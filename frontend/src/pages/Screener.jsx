@@ -263,7 +263,7 @@ const FILTERS_INITIAL = {
   betaMin: '', betaMax: '', deMin: '', deMax: '',
   grahamMin: '', grahamMax: '',
   onlyDiv: false, onlyPositiveEps: false, onlyUnderGraham: false,
-  hideUnknownSector: true,
+  hideUnknownSector: false,
 };
 
 // ─── MAIN COMPONENT ──────────────────────────────────────────
