@@ -194,7 +194,6 @@ def google_auth(data: GoogleAuthRequest, db: Session = Depends(get_db)):
                 email=email,
                 username=username,
                 password_hash=auth.hash_password(random_password),
-                full_name=firebase_user.get("name") or "",
             )
             db.add(user)
             db.commit()
