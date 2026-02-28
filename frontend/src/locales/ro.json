@@ -223,7 +223,8 @@
       "sharpeAcceptable": "Sharpe 0-0.8 (acceptabil)",
       "sharpePoor": "Sharpe < 0 (slab)",
       "weightsTitle": "Comparatie ponderi recomandate",
-      "disclaimer": "* Optimizarea se bazeaza pe randamente istorice (2 ani). Rezultatele nu constituie recomandari de investitii."
+      "disclaimer": "* Optimizarea se bazeaza pe randamente istorice (2 ani). Rezultatele nu constituie recomandari de investitii.",
+      "frontierLabel": "Frontiera eficientă"
     }
   },
   "stock": {

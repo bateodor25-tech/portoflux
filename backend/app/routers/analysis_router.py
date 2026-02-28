@@ -378,7 +378,7 @@ def get_monte_carlo(
 @router.get("/{portfolio_id}/markowitz")
 def get_markowitz(
     portfolio_id: int,
-    n_portfolios: int = Query(default=2000, ge=500, le=5000),
+    n_portfolios: int = Query(default=2000, ge=500, le=10000),
     max_weight: int = Query(default=100, ge=10, le=100),
     min_weight: int = Query(default=0,   ge=0,  le=50),
     db: Session = Depends(get_db),
@@ -533,7 +533,7 @@ def get_markowitz(
     np.random.seed(42)
     scatter_results = []
     attempts = 0
-    while len(scatter_results) < min(n_portfolios, 2000) and attempts < n_portfolios * 10:
+    while len(scatter_results) < n_portfolios and attempts < n_portfolios * 10:
         attempts += 1
         w = np.random.dirichlet(np.ones(n))
         w = np.clip(w, min_w, max_w)
@@ -549,11 +549,7 @@ def get_markowitz(
             "sharpe":     round(sharpe, 3),
         })
 
-    # Subsample la 500 pentru frontend
-    if len(scatter_results) > 500:
-        import random
-        random.seed(42)
-        scatter_results = random.sample(scatter_results, 500)
+    # Returnam toate punctele - frontend-ul randeaza cu SVG custom eficient
 
     # ── 5. Stats finale ───────────────────────────────────────
     curr_ret, curr_vol, curr_sharpe = portfolio_stats(current_weights)

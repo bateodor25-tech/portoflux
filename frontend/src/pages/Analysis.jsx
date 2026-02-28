@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import {
   ResponsiveContainer, AreaChart, Area, XAxis, YAxis,
   Tooltip, CartesianGrid, PieChart, Pie, Cell, Legend,
-  ScatterChart, Scatter, ReferenceLine, BarChart, Bar,
+  ReferenceLine, BarChart, Bar,
 } from 'recharts';
 import Navbar from '../components/Navbar.jsx';
 import { portfolioService, analysisService } from '../services/api.js';
@@ -46,19 +46,6 @@ function MCTooltip({ active, payload, dayLabel }) {
           {p.name}: ${Number(p.value).toLocaleString('en-US', { maximumFractionDigits: 0 })}
         </p>
       ))}
-    </div>
-  );
-}
-
-function ScatterTooltip({ active, payload, volLabel }) {
-  if (!active || !payload?.length) return null;
-  const d = payload[0]?.payload;
-  if (!d) return null;
-  return (
-    <div className="bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-xs">
-      <p className="text-gray-300">Return: <span className="text-white font-semibold">{d.return?.toFixed(2)}%</span></p>
-      <p className="text-gray-300">{volLabel}: <span className="text-white font-semibold">{d.volatility?.toFixed(2)}%</span></p>
-      <p className="text-gray-300">Sharpe: <span className="text-white font-semibold">{d.sharpe?.toFixed(3)}</span></p>
     </div>
   );
 }
@@ -129,6 +116,201 @@ function WeightsTable({ label, weights, color, tickers }) {
   );
 }
 
+// ─── MARKOWITZ SVG CHART ──────────────────────────────────────
+function MarkowitzChart({ scatter, frontier, current, maxSharpe, minVol, t }) {
+  const [tooltip, setTooltip] = useState(null);
+
+  // Canvas dimensions
+  const W  = 920, H  = 430;
+  const ML = 64,  MR = 140, MT = 20, MB = 54;
+  const IW = W - ML - MR;
+  const IH = H - MT - MB;
+
+  // Domain from all data
+  const allPts = [...(scatter || []), ...(frontier || []), current, maxSharpe, minVol].filter(Boolean);
+  const xVals  = allPts.map(p => p.volatility).filter(v => v != null && isFinite(v));
+  const yVals  = allPts.map(p => p.return).filter(v => v != null && isFinite(v));
+  if (!xVals.length || !yVals.length) return null;
+
+  const xRng = Math.max(...xVals) - Math.min(...xVals) || 1;
+  const yRng = Math.max(...yVals) - Math.min(...yVals) || 1;
+  const xMin = Math.min(...xVals) - xRng * 0.05;
+  const xMax = Math.max(...xVals) + xRng * 0.05;
+  const yMin = Math.min(...yVals) - yRng * 0.05;
+  const yMax = Math.max(...yVals) + yRng * 0.08;
+
+  const sx = v => ((v - xMin) / (xMax - xMin)) * IW;
+  const sy = r => IH - ((r - yMin) / (yMax - yMin)) * IH;
+
+  const dotColor = s => s > 1.5 ? '#10b981' : s > 0.8 ? '#3b82f6' : s > 0 ? '#f59e0b' : '#ef4444';
+
+  // Efficient frontier path
+  const fSorted = [...(frontier || [])].sort((a, b) => a.volatility - b.volatility);
+  const fPath   = fSorted.length > 1
+    ? fSorted.map((p, i) => `${i === 0 ? 'M' : 'L'}${sx(p.volatility).toFixed(1)},${sy(p.return).toFixed(1)}`).join(' ')
+    : '';
+
+  // Axis ticks
+  const xTicks = Array.from({ length: 7 }, (_, i) => xMin + (i / 6) * (xMax - xMin));
+  const yTicks = Array.from({ length: 6 }, (_, i) => yMin + (i / 5) * (yMax - yMin));
+
+  // Special point coords
+  const C  = current   ? { x: sx(current.volatility),   y: sy(current.return)   } : null;
+  const MS = maxSharpe ? { x: sx(maxSharpe.volatility),  y: sy(maxSharpe.return)  } : null;
+  const MV = minVol    ? { x: sx(minVol.volatility),     y: sy(minVol.return)     } : null;
+
+  return (
+    <div className="w-full overflow-x-auto relative select-none">
+      <svg
+        viewBox={`0 0 ${W} ${H}`}
+        className="w-full"
+        style={{ minWidth: 560, maxHeight: 500 }}
+        onMouseLeave={() => setTooltip(null)}
+      >
+        <g transform={`translate(${ML},${MT})`}>
+
+          {/* ── Grid ─────────────────────────────── */}
+          {yTicks.map((v, i) => (
+            <line key={`gy${i}`} x1={0} y1={sy(v)} x2={IW} y2={sy(v)}
+              stroke="#1f2937" strokeDasharray="4 3" />
+          ))}
+          {xTicks.map((v, i) => (
+            <line key={`gx${i}`} x1={sx(v)} y1={0} x2={sx(v)} y2={IH}
+              stroke="#1f2937" strokeDasharray="4 3" />
+          ))}
+
+          {/* ── Scatter cloud (2000 dots) ─────────── */}
+          {(scatter || []).map((p, i) => (
+            <circle
+              key={i}
+              cx={sx(p.volatility)}
+              cy={sy(p.return)}
+              r={2.6}
+              fill={dotColor(p.sharpe)}
+              opacity={0.4}
+              style={{ cursor: 'crosshair' }}
+              onMouseEnter={(e) => {
+                const svgRect = e.currentTarget.closest('svg').getBoundingClientRect();
+                setTooltip({
+                  svgX: e.clientX - svgRect.left,
+                  svgY: e.clientY - svgRect.top,
+                  d: p,
+                });
+              }}
+            />
+          ))}
+
+          {/* ── Efficient frontier line ───────────── */}
+          {fPath && <>
+            {/* glow */}
+            <path d={fPath} fill="none" stroke="#93c5fd" strokeWidth={9}
+              opacity={0.1} strokeLinecap="round" strokeLinejoin="round" />
+            {/* line */}
+            <path d={fPath} fill="none" stroke="#60a5fa" strokeWidth={2.8}
+              opacity={0.92} strokeLinecap="round" strokeLinejoin="round" />
+          </>}
+
+          {/* ── Current ───────────────────────────── */}
+          {C && (
+            <g style={{ cursor: 'default' }}
+              onMouseEnter={e => {
+                const r = e.currentTarget.closest('svg').getBoundingClientRect();
+                setTooltip({ svgX: e.clientX - r.left, svgY: e.clientY - r.top, d: current, label: 'Current' });
+              }}>
+              <circle cx={C.x} cy={C.y} r={12} fill="#374151" stroke="#9ca3af" strokeWidth={2} />
+              <text x={C.x + 16} y={C.y + 4} fill="#d1d5db" fontSize={11} fontWeight="500">
+                {t('analysis.mkw.currentLabel')}
+              </text>
+            </g>
+          )}
+
+          {/* ── Min Volatility ────────────────────── */}
+          {MV && (
+            <g style={{ cursor: 'default' }}
+              onMouseEnter={e => {
+                const r = e.currentTarget.closest('svg').getBoundingClientRect();
+                setTooltip({ svgX: e.clientX - r.left, svgY: e.clientY - r.top, d: minVol, label: t('analysis.mkw.minVol') });
+              }}>
+              <polygon
+                points={`${MV.x},${MV.y - 13} ${MV.x - 11},${MV.y + 8} ${MV.x + 11},${MV.y + 8}`}
+                fill="#10b981" stroke="#6ee7b7" strokeWidth={1.5}
+              />
+              <text x={MV.x + 16} y={MV.y + 5} fill="#34d399" fontSize={11} fontWeight="500">
+                {t('analysis.mkw.minVolLabel')}
+              </text>
+            </g>
+          )}
+
+          {/* ── Max Sharpe ────────────────────────── */}
+          {MS && (
+            <g style={{ cursor: 'default' }}
+              onMouseEnter={e => {
+                const r = e.currentTarget.closest('svg').getBoundingClientRect();
+                setTooltip({ svgX: e.clientX - r.left, svgY: e.clientY - r.top, d: maxSharpe, label: t('analysis.mkw.maxSharpe') });
+              }}>
+              <circle cx={MS.x} cy={MS.y} r={13} fill="#eab308" stroke="#fde047" strokeWidth={2} />
+              <text x={MS.x} y={MS.y + 5} textAnchor="middle" fill="#000" fontSize={14} fontWeight="bold">★</text>
+              <text x={MS.x + 17} y={MS.y + 4} fill="#fbbf24" fontSize={11} fontWeight="500">
+                {t('analysis.mkw.maxSharpeLabel')}
+              </text>
+            </g>
+          )}
+
+          {/* ── X Axis ───────────────────────────── */}
+          <line x1={0} y1={IH} x2={IW} y2={IH} stroke="#374151" />
+          {xTicks.map((v, i) => (
+            <g key={`xt${i}`}>
+              <line x1={sx(v)} y1={IH} x2={sx(v)} y2={IH + 5} stroke="#4b5563" />
+              <text x={sx(v)} y={IH + 17} textAnchor="middle" fill="#6b7280" fontSize={10.5}>
+                {v.toFixed(1)}%
+              </text>
+            </g>
+          ))}
+          <text x={IW / 2} y={IH + 38} textAnchor="middle" fill="#6b7280" fontSize={12}>
+            {t('analysis.mkw.volAxis')}
+          </text>
+
+          {/* ── Y Axis ───────────────────────────── */}
+          <line x1={0} y1={0} x2={0} y2={IH} stroke="#374151" />
+          {yTicks.map((v, i) => (
+            <g key={`yt${i}`}>
+              <line x1={-5} y1={sy(v)} x2={0} y2={sy(v)} stroke="#4b5563" />
+              <text x={-9} y={sy(v) + 4} textAnchor="end" fill="#6b7280" fontSize={10.5}>
+                {v.toFixed(1)}%
+              </text>
+            </g>
+          ))}
+          <text transform={`translate(-50,${IH / 2}) rotate(-90)`} textAnchor="middle" fill="#6b7280" fontSize={12}>
+            {t('analysis.mkw.retAxis')}
+          </text>
+
+        </g>
+      </svg>
+
+      {/* ── HTML Tooltip overlay ─────────────── */}
+      {tooltip && (
+        <div
+          className="pointer-events-none absolute bg-gray-900/95 border border-gray-700 rounded-lg px-3 py-2 text-xs shadow-xl z-20 min-w-[120px]"
+          style={{ left: tooltip.svgX + 14, top: tooltip.svgY - 14 }}
+        >
+          {tooltip.label && (
+            <p className="text-gray-400 font-medium mb-1">{tooltip.label}</p>
+          )}
+          <p className="text-white">
+            Return: <span className="font-semibold text-green-400">{tooltip.d.return?.toFixed(2)}%</span>
+          </p>
+          <p className="text-white">
+            Vol: <span className="font-semibold text-orange-400">{tooltip.d.volatility?.toFixed(2)}%</span>
+          </p>
+          <p className="text-white">
+            Sharpe: <span className="font-semibold text-blue-400">{tooltip.d.sharpe?.toFixed(3)}</span>
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ─── MAIN COMPONENT ──────────────────────────────────────────
 export default function Analysis() {
   const { t } = useTranslation();
@@ -182,45 +364,31 @@ export default function Analysis() {
       .finally(() => setMkwLoading(false));
   }, [selectedId]);
 
-  const fmt     = (val, decimals = 2) => val != null ? Number(val).toFixed(decimals) : 'N/A';
-  const fmtMoney = (val) => val != null ? `$${Number(val).toLocaleString('en-US', { maximumFractionDigits: 0 })}` : 'N/A';
+  const fmt      = (val, dec = 2) => val != null ? Number(val).toFixed(dec) : 'N/A';
+  const fmtMoney = val => val != null ? `$${Number(val).toLocaleString('en-US', { maximumFractionDigits: 0 })}` : 'N/A';
 
   const sectorData  = stats?.sector_allocation?.map(s => ({ name: s.sector, value: s.percentage })) ?? [];
-  const weightsData = stats?.weights ? Object.entries(stats.weights).map(([ticker, pct]) => ({ name: ticker, value: pct })) : [];
+  const weightsData = stats?.weights
+    ? Object.entries(stats.weights).map(([ticker, pct]) => ({ name: ticker, value: pct }))
+    : [];
 
-  const renderCustomLabel = ({ cx, cy, midAngle, innerRadius, outerRadius, percent }) => {
+  const renderPieLabel = ({ cx, cy, midAngle, innerRadius, outerRadius, percent }) => {
     if (percent < 0.05) return null;
-    const RADIAN = Math.PI / 180;
-    const radius = innerRadius + (outerRadius - innerRadius) * 0.5;
-    const x = cx + radius * Math.cos(-midAngle * RADIAN);
-    const y = cy + radius * Math.sin(-midAngle * RADIAN);
+    const R = Math.PI / 180;
+    const r = innerRadius + (outerRadius - innerRadius) * 0.5;
     return (
-      <text x={x} y={y} fill="white" textAnchor="middle" dominantBaseline="central" fontSize={11}>
+      <text x={cx + r * Math.cos(-midAngle * R)} y={cy + r * Math.sin(-midAngle * R)}
+        fill="white" textAnchor="middle" dominantBaseline="central" fontSize={11}>
         {`${(percent * 100).toFixed(1)}%`}
       </text>
     );
   };
 
-  // MC chart — use fixed English keys as dataKey, translated names shown via `name` prop
-  const MC_KEYS = { p95: 'p95', p75: 'p75', p50: 'p50', p25: 'p25', p5: 'p5' };
-
   const mcChartData = mc ? mc.time_axis.map((day, i) => ({
     day,
-    p95: mc.paths.p95[i],
-    p75: mc.paths.p75[i],
-    p50: mc.paths.p50[i],
-    p25: mc.paths.p25[i],
-    p5:  mc.paths.p5[i],
+    p95: mc.paths.p95[i], p75: mc.paths.p75[i],
+    p50: mc.paths.p50[i], p25: mc.paths.p25[i], p5: mc.paths.p5[i],
   })) : [];
-
-  const mkwScatter = mkw?.scatter ?? [];
-
-  const getScatterColor = (sharpe) => {
-    if (sharpe > 1.5) return '#10b981';
-    if (sharpe > 0.8) return '#3b82f6';
-    if (sharpe > 0)   return '#f59e0b';
-    return '#ef4444';
-  };
 
   return (
     <div className="min-h-screen bg-gray-950">
@@ -230,11 +398,8 @@ export default function Analysis() {
         {/* Header */}
         <div className="flex items-center justify-between mb-6">
           <h1 className="text-2xl font-bold text-white">{t('analysis.title')}</h1>
-          <select
-            value={selectedId ?? ''}
-            onChange={(e) => setSelectedId(Number(e.target.value))}
-            className="bg-gray-800 border border-gray-700 rounded-lg px-4 py-2 text-white text-sm focus:outline-none focus:border-blue-500"
-          >
+          <select value={selectedId ?? ''} onChange={e => setSelectedId(Number(e.target.value))}
+            className="bg-gray-800 border border-gray-700 rounded-lg px-4 py-2 text-white text-sm focus:outline-none focus:border-blue-500">
             {portfolios.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
         </div>
@@ -242,7 +407,7 @@ export default function Analysis() {
         {loading && <p className="text-gray-500">{t('analysis.loading')}</p>}
         {error   && <p className="text-red-400">{error}</p>}
 
-        {/* ── STATISTICI DE BAZA ─────────────────────────── */}
+        {/* ── STATISTICI ─────────────────────────────────── */}
         {!loading && !error && stats && (
           <>
             <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-6">
@@ -276,7 +441,6 @@ export default function Analysis() {
                 positive={stats.metrics.calmar_ratio > 1} />
             </div>
 
-            {/* Evolutie portofoliu */}
             {stats.evolution?.length > 0 && (
               <div className="bg-gray-900 rounded-2xl p-6 border border-gray-800 mb-6">
                 <h2 className="text-lg font-semibold text-white mb-4">{t('analysis.evolution')}</h2>
@@ -289,8 +453,10 @@ export default function Analysis() {
                       </linearGradient>
                     </defs>
                     <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" />
-                    <XAxis dataKey="date" tick={{ fill: '#6b7280', fontSize: 11 }} tickFormatter={(d) => d.slice(5)} interval="preserveStartEnd" />
-                    <YAxis tick={{ fill: '#6b7280', fontSize: 11 }} tickFormatter={(v) => `${((v - 1) * 100).toFixed(0)}%`} domain={['auto', 'auto']} />
+                    <XAxis dataKey="date" tick={{ fill: '#6b7280', fontSize: 11 }}
+                      tickFormatter={d => d.slice(5)} interval="preserveStartEnd" />
+                    <YAxis tick={{ fill: '#6b7280', fontSize: 11 }}
+                      tickFormatter={v => `${((v - 1) * 100).toFixed(0)}%`} domain={['auto', 'auto']} />
                     <Tooltip content={<EvoTooltip />} />
                     <Area type="monotone" dataKey="value" stroke="#10b981" strokeWidth={2} fill="url(#colorEvo)" />
                   </AreaChart>
@@ -298,40 +464,29 @@ export default function Analysis() {
               </div>
             )}
 
-            {/* Ponderi + Sectoare */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
-              <div className="bg-gray-900 rounded-2xl p-6 border border-gray-800">
-                <h2 className="text-lg font-semibold text-white mb-4">{t('analysis.weights')}</h2>
-                {weightsData.length > 0 ? (
-                  <ResponsiveContainer width="100%" height={250}>
-                    <PieChart>
-                      <Pie data={weightsData} cx="50%" cy="50%" innerRadius={60} outerRadius={90} dataKey="value" labelLine={false} label={renderCustomLabel}>
-                        {weightsData.map((_, i) => <Cell key={i} fill={COLORS[i % COLORS.length]} />)}
-                      </Pie>
-                      <Tooltip formatter={(v) => `${v.toFixed(2)}%`} />
-                      <Legend formatter={(v) => <span className="text-gray-300 text-xs">{v}</span>} />
-                    </PieChart>
-                  </ResponsiveContainer>
-                ) : <p className="text-gray-500 text-sm">{t('analysis.noData')}</p>}
-              </div>
-
-              <div className="bg-gray-900 rounded-2xl p-6 border border-gray-800">
-                <h2 className="text-lg font-semibold text-white mb-4">{t('analysis.sectors')}</h2>
-                {sectorData.length > 0 ? (
-                  <ResponsiveContainer width="100%" height={250}>
-                    <PieChart>
-                      <Pie data={sectorData} cx="50%" cy="50%" innerRadius={60} outerRadius={90} dataKey="value" labelLine={false} label={renderCustomLabel}>
-                        {sectorData.map((_, i) => <Cell key={i} fill={COLORS[i % COLORS.length]} />)}
-                      </Pie>
-                      <Tooltip formatter={(v) => `${v.toFixed(2)}%`} />
-                      <Legend formatter={(v) => <span className="text-gray-300 text-xs">{v}</span>} />
-                    </PieChart>
-                  </ResponsiveContainer>
-                ) : <p className="text-gray-500 text-sm">{t('analysis.noData')}</p>}
-              </div>
+              {[
+                { title: t('analysis.weights'), data: weightsData },
+                { title: t('analysis.sectors'), data: sectorData },
+              ].map(({ title, data }) => (
+                <div key={title} className="bg-gray-900 rounded-2xl p-6 border border-gray-800">
+                  <h2 className="text-lg font-semibold text-white mb-4">{title}</h2>
+                  {data.length > 0 ? (
+                    <ResponsiveContainer width="100%" height={250}>
+                      <PieChart>
+                        <Pie data={data} cx="50%" cy="50%" innerRadius={60} outerRadius={90}
+                          dataKey="value" labelLine={false} label={renderPieLabel}>
+                          {data.map((_, i) => <Cell key={i} fill={COLORS[i % COLORS.length]} />)}
+                        </Pie>
+                        <Tooltip formatter={v => `${v.toFixed(2)}%`} />
+                        <Legend formatter={v => <span className="text-gray-300 text-xs">{v}</span>} />
+                      </PieChart>
+                    </ResponsiveContainer>
+                  ) : <p className="text-gray-500 text-sm">{t('analysis.noData')}</p>}
+                </div>
+              ))}
             </div>
 
-            {/* Corelatie */}
             {stats.correlation_matrix?.length > 0 && (
               <div className="bg-gray-900 rounded-2xl p-6 border border-gray-800 mb-6">
                 <h2 className="text-lg font-semibold text-white mb-4">{t('analysis.correlation')}</h2>
@@ -354,10 +509,7 @@ export default function Analysis() {
                   <label className="text-gray-400 text-xs">{t('analysis.mc.simulations')}:</label>
                   <select value={mcSimulations} onChange={e => setMcSimulations(Number(e.target.value))}
                     className="bg-gray-800 border border-gray-700 rounded px-2 py-1 text-white text-xs focus:outline-none focus:border-purple-500">
-                    <option value={200}>200</option>
-                    <option value={500}>500</option>
-                    <option value={1000}>1000</option>
-                    <option value={2000}>2000</option>
+                    {[200, 500, 1000, 2000].map(n => <option key={n} value={n}>{n}</option>)}
                   </select>
                 </div>
                 <div className="flex items-center gap-2">
@@ -398,26 +550,21 @@ export default function Analysis() {
             {mc && !mcLoading && (
               <>
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-                  <div className="bg-gray-800 rounded-xl p-4">
-                    <p className="text-gray-400 text-xs mb-1">{t('analysis.mc.initialValue')}</p>
-                    <p className="text-white font-semibold text-lg">{fmtMoney(mc.stats.initial_value)}</p>
-                  </div>
-                  <div className="bg-gray-800 rounded-xl p-4">
-                    <p className="text-gray-400 text-xs mb-1">{t('analysis.mc.expectedValue')}</p>
-                    <p className="text-white font-semibold text-lg">{fmtMoney(mc.stats.expected_value)}</p>
-                    <p className={`text-xs mt-1 ${mc.stats.expected_return_pct >= 0 ? 'text-green-400' : 'text-red-400'}`}>
-                      {mc.stats.expected_return_pct >= 0 ? '+' : ''}{mc.stats.expected_return_pct}%
-                    </p>
-                  </div>
-                  <div className="bg-gray-800 rounded-xl p-4">
-                    <p className="text-gray-400 text-xs mb-1">{t('analysis.mc.probProfit')}</p>
-                    <p className="text-green-400 font-semibold text-lg">{mc.stats.prob_profit}%</p>
-                  </div>
-                  <div className="bg-gray-800 rounded-xl p-4">
-                    <p className="text-gray-400 text-xs mb-1">{t('analysis.mc.var95')}</p>
-                    <p className="text-red-400 font-semibold text-lg">{mc.stats.var_95_pct}%</p>
-                    <p className="text-gray-500 text-xs mt-1">{t('analysis.mc.var95note')}</p>
-                  </div>
+                  {[
+                    { label: t('analysis.mc.initialValue'),  val: fmtMoney(mc.stats.initial_value),  cls: 'text-white' },
+                    { label: t('analysis.mc.expectedValue'), val: fmtMoney(mc.stats.expected_value),
+                      sub: `${mc.stats.expected_return_pct >= 0 ? '+' : ''}${mc.stats.expected_return_pct}%`,
+                      subCls: mc.stats.expected_return_pct >= 0 ? 'text-green-400' : 'text-red-400' },
+                    { label: t('analysis.mc.probProfit'),    val: `${mc.stats.prob_profit}%`,        cls: 'text-green-400' },
+                    { label: t('analysis.mc.var95'),         val: `${mc.stats.var_95_pct}%`,         cls: 'text-red-400',
+                      sub: t('analysis.mc.var95note'), subCls: 'text-gray-500' },
+                  ].map(({ label, val, cls = 'text-white', sub, subCls }) => (
+                    <div key={label} className="bg-gray-800 rounded-xl p-4">
+                      <p className="text-gray-400 text-xs mb-1">{label}</p>
+                      <p className={`font-semibold text-lg ${cls}`}>{val}</p>
+                      {sub && <p className={`text-xs mt-1 ${subCls}`}>{sub}</p>}
+                    </div>
+                  ))}
                 </div>
 
                 <div className="mb-6">
@@ -425,23 +572,17 @@ export default function Analysis() {
                   <ResponsiveContainer width="100%" height={280}>
                     <AreaChart data={mcChartData}>
                       <defs>
-                        <linearGradient id="mcP95" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%"  stopColor="#8b5cf6" stopOpacity={0.15} />
-                          <stop offset="95%" stopColor="#8b5cf6" stopOpacity={0} />
-                        </linearGradient>
-                        <linearGradient id="mcP75" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%"  stopColor="#3b82f6" stopOpacity={0.2} />
-                          <stop offset="95%" stopColor="#3b82f6" stopOpacity={0} />
-                        </linearGradient>
-                        <linearGradient id="mcP25" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%"  stopColor="#ef4444" stopOpacity={0.15} />
-                          <stop offset="95%" stopColor="#ef4444" stopOpacity={0} />
-                        </linearGradient>
+                        {[['mcP95','#8b5cf6',0.15],['mcP75','#3b82f6',0.2],['mcP25','#ef4444',0.15]].map(([id,c,o]) => (
+                          <linearGradient key={id} id={id} x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="5%" stopColor={c} stopOpacity={o} />
+                            <stop offset="95%" stopColor={c} stopOpacity={0} />
+                          </linearGradient>
+                        ))}
                       </defs>
                       <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" />
-                      <XAxis dataKey="day" tick={{ fill: '#6b7280', fontSize: 11 }} tickFormatter={(d) => `D${d}`} />
+                      <XAxis dataKey="day" tick={{ fill: '#6b7280', fontSize: 11 }} tickFormatter={d => `D${d}`} />
                       <YAxis tick={{ fill: '#6b7280', fontSize: 11 }}
-                        tickFormatter={(v) => `$${(v / 1000).toFixed(0)}k`} domain={['auto', 'auto']} />
+                        tickFormatter={v => `$${(v / 1000).toFixed(0)}k`} domain={['auto', 'auto']} />
                       <Tooltip content={<MCTooltip dayLabel={t('analysis.mc.day')} />} />
                       <Area type="monotone" dataKey="p95" name={t('analysis.mc.p95legend')} stroke="#8b5cf6" strokeWidth={1} strokeDasharray="4 2" fill="url(#mcP95)" dot={false} />
                       <Area type="monotone" dataKey="p75" name={t('analysis.mc.p75legend')} stroke="#3b82f6" strokeWidth={1.5} fill="url(#mcP75)" dot={false} />
@@ -453,13 +594,7 @@ export default function Analysis() {
                     </AreaChart>
                   </ResponsiveContainer>
                   <div className="flex flex-wrap gap-4 mt-2 text-xs text-gray-500 justify-center">
-                    {[
-                      { color: '#8b5cf6', key: 'p95legend' },
-                      { color: '#3b82f6', key: 'p75legend' },
-                      { color: '#10b981', key: 'p50legend' },
-                      { color: '#f59e0b', key: 'p25legend' },
-                      { color: '#ef4444', key: 'p5legend' },
-                    ].map(({ color, key }) => (
+                    {[['#8b5cf6','p95legend'],['#3b82f6','p75legend'],['#10b981','p50legend'],['#f59e0b','p25legend'],['#ef4444','p5legend']].map(([color, key]) => (
                       <span key={key} className="flex items-center gap-1">
                         <span className="w-3 h-0.5 inline-block rounded" style={{ backgroundColor: color }} />
                         {t(`analysis.mc.${key}`)}
@@ -469,36 +604,30 @@ export default function Analysis() {
                 </div>
 
                 <div>
-                  <h3 className="text-sm font-medium text-gray-300 mb-3">
-                    {t('analysis.mc.histTitle', { days: mc.days })}
-                  </h3>
+                  <h3 className="text-sm font-medium text-gray-300 mb-3">{t('analysis.mc.histTitle', { days: mc.days })}</h3>
                   <ResponsiveContainer width="100%" height={200}>
                     <BarChart data={mc.histogram} barCategoryGap="2%">
                       <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" vertical={false} />
                       <XAxis dataKey="range_low" tick={{ fill: '#6b7280', fontSize: 10 }}
-                        tickFormatter={(v) => `$${(v / 1000).toFixed(0)}k`} />
-                      <YAxis tick={{ fill: '#6b7280', fontSize: 10 }} tickFormatter={(v) => `${v}%`} />
-                      <Tooltip
-                        formatter={(v) => [`${v}%`, t('analysis.mc.frequency')]}
-                        labelFormatter={(v) => `$${Number(v).toLocaleString()}`}
-                      />
+                        tickFormatter={v => `$${(v / 1000).toFixed(0)}k`} />
+                      <YAxis tick={{ fill: '#6b7280', fontSize: 10 }} tickFormatter={v => `${v}%`} />
+                      <Tooltip formatter={v => [`${v}%`, t('analysis.mc.frequency')]}
+                        labelFormatter={v => `$${Number(v).toLocaleString()}`} />
                       <Bar dataKey="pct" fill="#8b5cf6" opacity={0.8} radius={[2, 2, 0, 0]} />
                       <ReferenceLine x={mc.stats.initial_value} stroke="#6b7280" strokeDasharray="4 2" />
                     </BarChart>
                   </ResponsiveContainer>
                   <div className="mt-3 grid grid-cols-3 gap-3 text-xs">
-                    <div className="bg-gray-800 rounded-lg px-3 py-2 text-center">
-                      <p className="text-gray-500">{t('analysis.mc.scenarioPessimist')}</p>
-                      <p className="text-red-400 font-semibold mt-0.5">{fmtMoney(mc.stats.p5_value)}</p>
-                    </div>
-                    <div className="bg-gray-800 rounded-lg px-3 py-2 text-center">
-                      <p className="text-gray-500">{t('analysis.mc.scenarioMedian')}</p>
-                      <p className="text-white font-semibold mt-0.5">{fmtMoney(mc.stats.median_value)}</p>
-                    </div>
-                    <div className="bg-gray-800 rounded-lg px-3 py-2 text-center">
-                      <p className="text-gray-500">{t('analysis.mc.scenarioOptimist')}</p>
-                      <p className="text-green-400 font-semibold mt-0.5">{fmtMoney(mc.stats.p95_value)}</p>
-                    </div>
+                    {[
+                      { label: t('analysis.mc.scenarioPessimist'), val: fmtMoney(mc.stats.p5_value),     cls: 'text-red-400' },
+                      { label: t('analysis.mc.scenarioMedian'),    val: fmtMoney(mc.stats.median_value),  cls: 'text-white' },
+                      { label: t('analysis.mc.scenarioOptimist'),  val: fmtMoney(mc.stats.p95_value),    cls: 'text-green-400' },
+                    ].map(({ label, val, cls }) => (
+                      <div key={label} className="bg-gray-800 rounded-lg px-3 py-2 text-center">
+                        <p className="text-gray-500">{label}</p>
+                        <p className={`font-semibold mt-0.5 ${cls}`}>{val}</p>
+                      </div>
+                    ))}
                   </div>
                 </div>
               </>
@@ -520,10 +649,7 @@ export default function Analysis() {
                   <select value={mkwMaxWeight} onChange={e => setMkwMaxWeight(Number(e.target.value))}
                     className="bg-gray-800 border border-gray-700 rounded px-2 py-1 text-white text-xs focus:outline-none focus:border-blue-500">
                     <option value={100}>{t('analysis.mkw.noLimit')}</option>
-                    <option value={50}>{t('analysis.mkw.max', { pct: 50 })}</option>
-                    <option value={40}>{t('analysis.mkw.max', { pct: 40 })}</option>
-                    <option value={30}>{t('analysis.mkw.max', { pct: 30 })}</option>
-                    <option value={25}>{t('analysis.mkw.max', { pct: 25 })}</option>
+                    {[50,40,30,25].map(p => <option key={p} value={p}>{t('analysis.mkw.max', { pct: p })}</option>)}
                   </select>
                 </div>
                 <div className="flex items-center gap-2">
@@ -531,9 +657,7 @@ export default function Analysis() {
                   <select value={mkwMinWeight} onChange={e => setMkwMinWeight(Number(e.target.value))}
                     className="bg-gray-800 border border-gray-700 rounded px-2 py-1 text-white text-xs focus:outline-none focus:border-blue-500">
                     <option value={0}>{t('analysis.mkw.noMin')}</option>
-                    <option value={5}>{t('analysis.mkw.min', { pct: 5 })}</option>
-                    <option value={10}>{t('analysis.mkw.min', { pct: 10 })}</option>
-                    <option value={15}>{t('analysis.mkw.min', { pct: 15 })}</option>
+                    {[5,10,15].map(p => <option key={p} value={p}>{t('analysis.mkw.min', { pct: p })}</option>)}
                   </select>
                 </div>
                 <button
@@ -564,6 +688,7 @@ export default function Analysis() {
 
             {mkw && !mkwLoading && (
               <>
+                {/* Stat cards */}
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
                   <div className="bg-gray-800 rounded-xl p-4 border-l-4 border-gray-500">
                     <p className="text-gray-400 text-xs mb-2 font-medium">📍 {t('analysis.mkw.current')}</p>
@@ -585,71 +710,39 @@ export default function Analysis() {
                   </div>
                 </div>
 
-                <div className="mb-6">
+                {/* SVG Chart */}
+                <div className="mb-2">
                   <h3 className="text-sm font-medium text-gray-300 mb-3">{t('analysis.mkw.riskReturn')}</h3>
-                  <ResponsiveContainer width="100%" height={320}>
-                    <ScatterChart margin={{ top: 10, right: 20, bottom: 20, left: 10 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" />
-                      <XAxis dataKey="volatility" type="number" domain={['auto', 'auto']}
-                        tick={{ fill: '#6b7280', fontSize: 11 }}
-                        tickFormatter={(v) => `${v.toFixed(1)}%`}
-                        label={{ value: t('analysis.mkw.volAxis'), position: 'insideBottom', offset: -10, fill: '#6b7280', fontSize: 11 }} />
-                      <YAxis dataKey="return" type="number" domain={['auto', 'auto']}
-                        tick={{ fill: '#6b7280', fontSize: 11 }}
-                        tickFormatter={(v) => `${v.toFixed(1)}%`}
-                        label={{ value: t('analysis.mkw.retAxis'), angle: -90, position: 'insideLeft', fill: '#6b7280', fontSize: 11 }} />
-                      <Tooltip content={<ScatterTooltip volLabel={t('analysis.volatility')} />} />
-
-                      <Scatter data={mkwScatter} fill="#3b82f6" opacity={0.35}
-                        shape={(props) => {
-                          const color = getScatterColor(props.payload?.sharpe);
-                          return <circle cx={props.cx} cy={props.cy} r={3} fill={color} opacity={0.4} />;
-                        }}
-                      />
-                      <Scatter data={[mkw.current_portfolio]} fill="#6b7280"
-                        shape={(props) => (
-                          <g>
-                            <circle cx={props.cx} cy={props.cy} r={8} fill="#6b7280" opacity={0.9} />
-                            <text x={props.cx + 12} y={props.cy + 4} fill="#9ca3af" fontSize={10}>{t('analysis.mkw.currentLabel')}</text>
-                          </g>
-                        )}
-                      />
-                      <Scatter data={[mkw.max_sharpe_portfolio]} fill="#eab308"
-                        shape={(props) => (
-                          <g>
-                            <circle cx={props.cx} cy={props.cy} r={10} fill="#eab308" opacity={0.9} />
-                            <text x={props.cx} y={props.cy + 4} textAnchor="middle" fill="black" fontSize={10} fontWeight="bold">★</text>
-                            <text x={props.cx + 14} y={props.cy + 4} fill="#eab308" fontSize={10}>{t('analysis.mkw.maxSharpeLabel')}</text>
-                          </g>
-                        )}
-                      />
-                      <Scatter data={[mkw.min_vol_portfolio]} fill="#10b981"
-                        shape={(props) => (
-                          <g>
-                            <circle cx={props.cx} cy={props.cy} r={10} fill="#10b981" opacity={0.9} />
-                            <text x={props.cx} y={props.cy + 4} textAnchor="middle" fill="white" fontSize={10} fontWeight="bold">▼</text>
-                            <text x={props.cx + 14} y={props.cy + 4} fill="#10b981" fontSize={10}>{t('analysis.mkw.minVolLabel')}</text>
-                          </g>
-                        )}
-                      />
-                    </ScatterChart>
-                  </ResponsiveContainer>
-
-                  <div className="flex flex-wrap gap-4 mt-2 text-xs text-gray-500 justify-center">
-                    {[
-                      { color: '#10b981', key: 'sharpeExcellent' },
-                      { color: '#3b82f6', key: 'sharpeGood' },
-                      { color: '#f59e0b', key: 'sharpeAcceptable' },
-                      { color: '#ef4444', key: 'sharpePoor' },
-                    ].map(({ color, key }) => (
-                      <span key={key} className="flex items-center gap-1">
-                        <span className="w-2 h-2 rounded-full inline-block" style={{ backgroundColor: color }} />
-                        {t(`analysis.mkw.${key}`)}
-                      </span>
-                    ))}
-                  </div>
+                  <MarkowitzChart
+                    scatter={mkw.scatter}
+                    frontier={mkw.frontier}
+                    current={mkw.current_portfolio}
+                    maxSharpe={mkw.max_sharpe_portfolio}
+                    minVol={mkw.min_vol_portfolio}
+                    t={t}
+                  />
                 </div>
 
+                {/* Legend */}
+                <div className="flex flex-wrap gap-5 mt-1 mb-6 text-xs text-gray-500 justify-center items-center">
+                  {[
+                    { color: '#10b981', key: 'sharpeExcellent' },
+                    { color: '#3b82f6', key: 'sharpeGood' },
+                    { color: '#f59e0b', key: 'sharpeAcceptable' },
+                    { color: '#ef4444', key: 'sharpePoor' },
+                  ].map(({ color, key }) => (
+                    <span key={key} className="flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 rounded-full inline-block" style={{ backgroundColor: color }} />
+                      {t(`analysis.mkw.${key}`)}
+                    </span>
+                  ))}
+                  <span className="flex items-center gap-1.5">
+                    <span className="inline-block w-7 h-0.5 rounded" style={{ backgroundColor: '#60a5fa' }} />
+                    {t('analysis.mkw.frontierLabel')}
+                  </span>
+                </div>
+
+                {/* Weights */}
                 <div>
                   <h3 className="text-sm font-medium text-gray-300 mb-4">{t('analysis.mkw.weightsTitle')}</h3>
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-6">

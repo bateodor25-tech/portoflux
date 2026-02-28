@@ -223,7 +223,8 @@
       "sharpeAcceptable": "Sharpe 0-0.8 (acceptable)",
       "sharpePoor": "Sharpe < 0 (poor)",
       "weightsTitle": "Recommended weights comparison",
-      "disclaimer": "* Optimization based on historical returns (2 years). Results do not constitute investment recommendations."
+      "disclaimer": "* Optimization based on historical returns (2 years). Results do not constitute investment recommendations.",
+      "frontierLabel": "Efficient frontier"
     }
   },
   "stock": {
