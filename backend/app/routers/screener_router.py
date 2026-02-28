@@ -102,13 +102,23 @@ def load_data():
     industries = sf.load_industries().reset_index()
     
     # Merge companies cu industries pe IndustryId (ca în notebook)
-    print(f"[SCREENER] Companies columns before merge: {list(companies.columns)}", flush=True)
+    print(f"[SCREENER] Companies columns: {list(companies.columns)}", flush=True)
     print(f"[SCREENER] Industries columns: {list(industries.columns)}", flush=True)
+    print(f"[SCREENER] Sample companies IndustryId: {companies['IndustryId'].head(3).tolist() if 'IndustryId' in companies.columns else 'No IndustryId'}", flush=True)
+    print(f"[SCREENER] Sample industries IndustryId: {industries['IndustryId'].head(3).tolist() if 'IndustryId' in industries.columns else 'No IndustryId'}", flush=True)
     
-    companies = companies.merge(industries, on='IndustryId', how='left')
-    
-    print(f"[SCREENER] Companies columns after merge: {list(companies.columns)}", flush=True)
-    print(f"[SCREENER] Sample sectors: {companies['Sector'].dropna().unique()[:10] if 'Sector' in companies.columns else 'No Sector column'}", flush=True)
+    # Check if IndustryId exists in both
+    if 'IndustryId' in companies.columns and 'IndustryId' in industries.columns:
+        companies = companies.merge(industries, on='IndustryId', how='left')
+        print(f"[SCREENER] After merge columns: {list(companies.columns)}", flush=True)
+        if 'Sector' in companies.columns:
+            sectors = companies['Sector'].dropna().unique()
+            print(f"[SCREENER] Found {len(sectors)} unique sectors", flush=True)
+            print(f"[SCREENER] Sample sectors: {sectors[:10]}", flush=True)
+        else:
+            print("[SCREENER] No Sector column after merge!", flush=True)
+    else:
+        print("[SCREENER] IndustryId not found in one of the datasets!", flush=True)
     
     income = sf.load_income(variant='quarterly', market='us', refresh_days=1).reset_index()
     balance = sf.load_balance(variant='quarterly', market='us', refresh_days=1).reset_index()
