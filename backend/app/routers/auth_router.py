@@ -1,11 +1,41 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from datetime import timedelta
+import requests
 
 import models
 import schemas
 import auth
 from database import get_db
+
+# Firebase Auth
+FIREBASE_API_KEY = "AIzaSyCDAhvz6rEWCoMbrVQAaprkubYdI_99rjU"
+
+def verify_firebase_token(id_token: str):
+    """Verify Firebase ID token using Firebase Auth REST API"""
+    try:
+        # Use Firebase Auth REST API to verify the token
+        url = f"https://identitytoolkit.googleapis.com/v1/accounts:lookup?key={FIREBASE_API_KEY}"
+        response = requests.post(url, json={"idToken": id_token})
+        
+        if response.status_code != 200:
+            return None
+            
+        data = response.json()
+        users = data.get("users", [])
+        if not users:
+            return None
+            
+        user = users[0]
+        return {
+            "uid": user.get("localId"),
+            "email": user.get("email"),
+            "name": user.get("displayName"),
+            "picture": user.get("photoUrl"),
+            "email_verified": user.get("emailVerified", False),
+        }
+    except Exception:
+        return None
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -103,3 +133,65 @@ def change_password(
     db.commit()
 
     return {"message": "Parola a fost schimbata cu succes"}
+
+
+# ─── GOOGLE AUTH ────────────────────────────────────────────
+
+class GoogleAuthRequest(schemas.BaseModel):
+    id_token: str
+
+@router.post("/google", response_model=schemas.Token)
+def google_auth(data: GoogleAuthRequest, db: Session = Depends(get_db)):
+    """Authenticate or register user with Firebase Google token"""
+    # Verify the Firebase ID token
+    firebase_user = verify_firebase_token(data.id_token)
+    
+    if not firebase_user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid Firebase token",
+        )
+    
+    email = firebase_user.get("email")
+    if not email:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Email not available from Google account",
+        )
+    
+    # Check if user exists
+    user = db.query(models.User).filter(models.User.email == email).first()
+    
+    if not user:
+        # Create new user from Google data
+        # Generate username from email or name
+        base_username = email.split("@")[0]
+        username = base_username
+        counter = 1
+        
+        # Ensure unique username
+        while db.query(models.User).filter(models.User.username == username).first():
+            username = f"{base_username}{counter}"
+            counter += 1
+        
+        # Create user with random password (they'll use Google to login)
+        import secrets
+        random_password = secrets.token_urlsafe(32)
+        
+        user = models.User(
+            email=email,
+            username=username,
+            password_hash=auth.hash_password(random_password),
+            full_name=firebase_user.get("name"),
+        )
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+    
+    # Create access token
+    access_token = auth.create_access_token(
+        data={"sub": user.email},
+        expires_delta=timedelta(minutes=auth.ACCESS_TOKEN_EXPIRE_MINUTES)
+    )
+    
+    return {"access_token": access_token, "token_type": "bearer"}
