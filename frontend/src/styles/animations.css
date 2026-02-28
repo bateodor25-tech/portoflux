@@ -8,13 +8,26 @@
   will-change: transform, opacity;
 }
 
-/* Smooth Transitions */
+/* Smooth Transitions - Optimized cubic-bezier */
 .transition-smooth { 
-  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1); 
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1); 
 }
 
 .transition-bounce {
   transition: all 0.4s cubic-bezier(0.68, -0.55, 0.265, 1.55);
+}
+
+/* GPU Acceleration */
+.gpu-accelerated { 
+  transform: translateZ(0); 
+  will-change: transform, opacity;
+  contain: layout style paint;
+}
+
+/* Content Visibility for performance */
+.content-visibility-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: 0 500px;
 }
 
 /* ========================================
@@ -108,15 +121,16 @@
   transform: translateY(-8px) rotateX(2deg) rotateY(-2deg);
 }
 
-/* Card lift effect */
+/* Card lift effect - Optimized */
 .card-lift {
-  transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1),
-              box-shadow 0.3s ease;
+  transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1),
+              box-shadow 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  will-change: transform, box-shadow;
 }
 
 .card-lift:hover {
-  transform: translateY(-6px);
-  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4);
+  transform: translateY(-4px);
+  box-shadow: 0 12px 24px -8px rgba(0, 0, 0, 0.4);
 }
 
 /* Magnetic button effect base */
@@ -250,10 +264,10 @@
 }
 
 /* ========================================
-   LOADING SKELETONS
+   LOADING SKELETONS - Optimized
    ======================================== */
 
-/* Shimmer Effect */
+/* Shimmer Effect - GPU Accelerated */
 .skeleton {
   background: linear-gradient(
     90deg,
@@ -262,8 +276,10 @@
     rgba(255, 255, 255, 0.05) 100%
   );
   background-size: 200% 100%;
-  animation: shimmer 1.5s ease-in-out infinite;
+  animation: shimmer 1.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
   border-radius: 4px;
+  transform: translateZ(0);
+  will-change: background-position;
 }
 
 @keyframes shimmer {
@@ -271,15 +287,42 @@
   100% { background-position: 200% 0; }
 }
 
-/* Pulse Effect */
+/* Pulse Effect - GPU Accelerated */
 .skeleton-pulse {
   background: rgba(255, 255, 255, 0.1);
-  animation: pulse 1.5s ease-in-out infinite;
+  animation: pulse 1.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  transform: translateZ(0);
+  will-change: opacity;
 }
 
 @keyframes pulse {
   0%, 100% { opacity: 1; }
-  50% { opacity: 0.5; }
+  50% { opacity: 0.4; }
+}
+
+/* Skeleton Card Layout */
+.skeleton-card {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.skeleton-header {
+  height: 20px;
+  width: 60%;
+  margin-bottom: 12px;
+  border-radius: 4px;
+}
+
+.skeleton-text {
+  height: 12px;
+  width: 100%;
+  margin-bottom: 8px;
+  border-radius: 4px;
+}
+
+.skeleton-text.short {
+  width: 40%;
 }
 
 /* ========================================
@@ -439,11 +482,7 @@
     scroll-behavior: auto !important;
   }
   
-  .reveal-element {
-    opacity: 1;
-    transform: none;
-  }
-  
+  .reveal-element,
   .slide-up,
   .slide-left,
   .slide-right,
@@ -452,8 +491,14 @@
     transform: none;
   }
   
-  .aurora-bg::before {
-    animation: none;
+  .aurora-bg::before,
+  .skeleton,
+  .skeleton-pulse {
+    animation: none !important;
+  }
+  
+  .card-3d:hover {
+    transform: none;
   }
 }
 

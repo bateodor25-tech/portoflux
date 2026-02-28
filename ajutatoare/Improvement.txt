@@ -1,0 +1,188 @@
+# KIMI WEBSITE OPTIMIZATION WORKFLOW
+# Save this as optimize_site.sh or execute commands individually
+# Prerequisites: Node.js, npm, and a modern terminal
+
+# ===================================================================
+# STEP 1: PROJECT ANALYSIS & SETUP
+# ===================================================================
+echo "🔍 Analyzing current project structure..."
+npm install -g lighthouse-cli @fullhuman/postcss-purgecss
+npx create-react-app temp-analyzer --template typescript 2>/dev/null || true
+
+# Create Kimi optimization prompt template
+cat > kimi_optimization_prompt.txt << 'EOF'
+ACT AS: Senior Frontend Architect & UX Animation Specialist.
+
+TASK: Audit and optimize the following code for:
+1. FLUIDITY: 60fps animations, reduced layout shifts, GPU acceleration
+2. DESIGN: Modern spacing (8pt grid), typography scale, color harmony
+3. INTERACTIONS: Micro-interactions, hover states, loading states
+4. PERFORMANCE: CSS containment, will-change optimization, lazy loading
+
+RULES:
+- Use CSS transform/opacity for animations (not top/left/width/height)
+- Implement Intersection Observer for scroll-triggered effects
+- Add cubic-bezier(0.4, 0, 0.2, 1) for smooth easing
+- Ensure prefers-reduced-motion media query support
+- Output production-ready code with comments
+
+CURRENT CODE:
+[PASTE_YOUR_CODE_HERE]
+EOF
+
+echo "✅ Prompt template created: kimi_optimization_prompt.txt"
+
+# ===================================================================
+# STEP 2: CSS FLUIDITY ENHANCEMENTS (Auto-generate)
+# ===================================================================
+cat > fluidity_snippets.css << 'EOF'
+/* GPU Acceleration Layer */
+.gpu-layer {
+  transform: translateZ(0);
+  will-change: transform, opacity;
+  contain: layout style paint;
+  content-visibility: auto;
+}
+
+/* Smooth Scroll Behavior */
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 2rem;
+}
+
+/* Micro-interaction Base */
+.interactive-element {
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  cursor: pointer;
+}
+
+.interactive-element:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1);
+}
+
+/* Reduced Motion Respect */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Viewport-Optimized Animations */
+@keyframes fadeInUp {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-on-scroll {
+  animation: fadeInUp 0.6s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  opacity: 0;
+}
+EOF
+
+echo "✅ CSS fluidity snippets created"
+
+# ===================================================================
+# STEP 3: KIMI API AUTOMATION (One-command optimization)
+# ===================================================================
+# Requires KIMI_API_KEY environment variable
+cat > optimize_with_kimi.sh << 'EOFSCRIPT'
+#!/bin/bash
+KIMI_API_KEY="${KIMI_API_KEY:-YOUR_API_KEY_HERE}"
+FILE_TO_OPTIMIZE="${1:-index.html}"
+
+if [ ! -f "$FILE_TO_OPTIMIZE" ]; then
+  echo "Error: File $FILE_TO_OPTIMIZE not found"
+  exit 1
+fi
+
+echo "🚀 Sending $FILE_TO_OPTIMIZE to Kimi for optimization..."
+
+curl -X POST https://api.moonshot.cn/v1/chat/completions \
+  -H "Authorization: Bearer $KIMI_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "kimi-latest",
+    "messages": [
+      {
+        "role": "system",
+        "content": "You are an expert frontend developer specializing in fluid animations and modern CSS design systems. Output only the improved code without explanations unless asked."
+      },
+      {
+        "role": "user",
+        "content": "Optimize this code for maximum fluidity (60fps animations), modern design aesthetics, and smooth interactions. Add GPU acceleration, micro-interactions, and ensure accessibility:\n\n'$(sed 's/"/\\"/g' $FILE_TO_OPTIMIZE)'"
+      }
+    ],
+    "temperature": 0.3
+  }' | jq -r '.choices[0].message.content' > "${FILE_TO_OPTIMIZE}.optimized"
+
+echo "✅ Optimized file saved as: ${FILE_TO_OPTIMIZE}.optimized"
+EOFSCRIPT
+
+chmod +x optimize_with_kimi.sh
+
+# ===================================================================
+# STEP 4: PERFORMANCE AUDIT AUTOMATION
+# ===================================================================
+cat > audit_fluidity.js << 'EOFJS'
+// Run with: node audit_fluidity.js <url>
+const lighthouse = require('lighthouse');
+const chromeLauncher = require('chrome-launcher');
+
+(async () => {
+  const chrome = await chromeLauncher.launch({chromeFlags: ['--headless']});
+  const options = {logLevel: 'info', output: 'html', port: chrome.port};
+  const runnerResult = await lighthouse(process.argv[2] || 'http://localhost:3000', options);
+  
+  console.log('Performance score:', runnerResult.lhr.categories.performance.score * 100);
+  console.log('CLS (Cumulative Layout Shift):', runnerResult.lhr.audits['cumulative-layout-shift'].displayValue);
+  console.log('Animation Check:', runnerResult.lhr.audits['efficient-animated-content']?.details?.items?.length || 'N/A');
+  
+  await chrome.kill();
+})();
+EOFJS
+
+echo "✅ Audit script created"
+
+# ===================================================================
+# STEP 5: USAGE INSTRUCTIONS
+# ===================================================================
+cat << 'ENDOFINSTRUCTIONS'
+
+🎯 NEXT STEPS TO USE WITH KIMI:
+
+1. COPY-CODE WORKFLOW:
+   - Copy kimi_optimization_prompt.txt content
+   - Paste your website code where it says [PASTE_YOUR_CODE_HERE]
+   - Send to Kimi at kimi.com
+   - Copy improved code back to your project
+
+2. AUTOMATED WORKFLOW (requires API key):
+   export KIMI_API_KEY="your-api-key-here"
+   ./optimize_with_kimi.sh index.html
+
+3. MEASURE FLUIDITY:
+   node audit_fluidity.js http://localhost:3000
+
+4. IMPLEMENT CSS:
+   Link fluidity_snippets.css in your HTML <head>
+
+KEY FLUIDITY PRINCIPLES FOR KIMI TO IMPLEMENT:
+• Use transform3d() instead of changing top/left
+• Debounce scroll/resize events (16ms throttling)
+• Use CSS variables for theme consistency
+• Implement intersection-observer for lazy reveals
+• Add loading skeletons for async content
+• Ensure 60fps by checking Performance tab in DevTools
+
+ENDOFINSTRUCTIONS
+
+echo "🎉 Setup complete! Read the instructions above."

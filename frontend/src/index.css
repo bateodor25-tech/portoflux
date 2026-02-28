@@ -5,9 +5,42 @@
    GLOBAL STYLES & UTILITIES
    ======================================== */
 
+/* GPU Acceleration Layer */
+.gpu-layer {
+  transform: translateZ(0);
+  will-change: transform, opacity;
+  contain: layout style paint;
+  content-visibility: auto;
+}
+
 /* Smooth scrolling */
 html {
   scroll-behavior: smooth;
+  scroll-padding-top: 5rem;
+}
+
+/* Micro-interaction Base - cubic-bezier(0.4, 0, 0.2, 1) */
+.interactive-element {
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  cursor: pointer;
+}
+
+.interactive-element:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1);
+}
+
+/* Active/Press States */
+.interactive-element:active {
+  transform: translateY(0) scale(0.98);
+  transition-duration: 0.1s;
+}
+
+/* Focus States with smooth transition */
+*:focus-visible {
+  outline: 2px solid rgba(16, 185, 129, 0.5);
+  outline-offset: 2px;
+  transition: outline-offset 0.2s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 /* Selection colors */

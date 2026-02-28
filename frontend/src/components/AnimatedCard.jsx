@@ -51,7 +51,8 @@ const AnimatedCard = ({
       {...(enable3D ? handlers : {})}
       className={`
         relative overflow-hidden rounded-xl border backdrop-blur-sm
-        transition-all duration-300
+        transition-all duration-300 cubic-bezier(0.4, 0, 0.2, 1)
+        hover:shadow-lg hover:shadow-black/20
         ${getVariantClasses()}
         ${getGlowClass()}
         ${className}
@@ -74,7 +75,8 @@ const AnimatedCard = ({
           <div className="flex items-center gap-3">
             {Icon && (
               <div className={`
-                p-2 rounded-lg transition-colors duration-300
+                p-2 rounded-lg transition-all duration-300 cubic-bezier(0.4, 0, 0.2, 1)
+                group-hover:scale-110
                 ${isPositive ? 'bg-emerald-500/20 text-emerald-400' : ''}
                 ${isNegative ? 'bg-rose-500/20 text-rose-400' : ''}
                 ${!isPositive && !isNegative ? 'bg-white/10 text-gray-400' : ''}
