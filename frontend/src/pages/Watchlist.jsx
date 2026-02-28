@@ -1,8 +1,11 @@
 import { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import { useTranslation } from '../context/LanguageContext.jsx';
+import { useAuth } from '../context/AuthContext.jsx';
 import Navbar from '../components/Navbar.jsx';
 import { watchlistService } from '../services/api.js';
 import { useCurrency } from '../hooks/useCurrency.js';
+import { Eye, Star } from 'lucide-react';
 
 function AddWatchlistModal({ onClose, onAdded }) {
   const { t } = useTranslation();
@@ -80,11 +83,18 @@ function AddWatchlistModal({ onClose, onAdded }) {
 export default function Watchlist() {
   const { t } = useTranslation();
   const { format } = useCurrency();
+  const { user } = useAuth();
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showAddModal, setShowAddModal] = useState(false);
+  const isDemoMode = !user;
 
   const fetchWatchlist = async () => {
+    // Skip API call in demo mode
+    if (isDemoMode) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const res = await watchlistService.getAll();
@@ -97,6 +107,32 @@ export default function Watchlist() {
   };
 
   useEffect(() => { fetchWatchlist(); }, []);
+
+  // Demo mode UI
+  if (isDemoMode) {
+    return (
+      <div className="min-h-screen bg-gray-950">
+        <Navbar />
+        <div className="h-20" />
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
+          <div className="flex items-center justify-between mb-6">
+            <h1 className="text-2xl font-bold text-white">{t('watchlist.title')}</h1>
+          </div>
+          <div className="bg-gray-900/50 backdrop-blur-sm rounded-3xl p-16 border border-gray-800 border-dashed text-center">
+            <Eye className="w-16 h-16 text-gray-600 mx-auto mb-6" />
+            <p className="text-gray-400 text-lg mb-4">Watchlist is available after login</p>
+            <p className="text-gray-500 text-sm mb-6">Create an account to track your favorite stocks and set price alerts</p>
+            <Link to="/register"
+              className="bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 hover:to-emerald-400 
+                text-white px-8 py-4 rounded-xl transition-all duration-200 font-medium
+                shadow-lg shadow-emerald-500/20 hover:shadow-emerald-500/40 hover:scale-105 inline-block">
+              Sign Up Free
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const handleRemove = async (id) => {
     if (!confirm(t('watchlist.confirmDelete'))) return;

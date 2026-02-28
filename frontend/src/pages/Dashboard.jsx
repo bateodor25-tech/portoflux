@@ -252,13 +252,19 @@ function SummaryCards({ holdings, t }) {
   );
 }
 
-function HoldingsTable({ portfolioId, t }) {
+function HoldingsTable({ portfolioId, t, isDemoMode }) {
   const [holdings, setHoldings]         = useState(null);
   const [loading, setLoading]           = useState(true);
   const [showAddModal, setShowAddModal] = useState(false);
 
   const fetchHoldings = async () => {
     setLoading(true);
+    // If in demo mode, use DEMO_PORTFOLIO directly instead of API call
+    if (isDemoMode || portfolioId === 'demo') {
+      setHoldings(DEMO_PORTFOLIO);
+      setLoading(false);
+      return;
+    }
     try {
       const res = await portfolioService.getHoldings(portfolioId);
       setHoldings(res.data);
@@ -269,7 +275,7 @@ function HoldingsTable({ portfolioId, t }) {
     }
   };
 
-  useEffect(() => { fetchHoldings(); }, [portfolioId]);
+  useEffect(() => { fetchHoldings(); }, [portfolioId, isDemoMode]);
 
   if (loading) return (
     <div className="space-y-4">
@@ -526,7 +532,7 @@ export default function Dashboard() {
                       </div>
                       <Activity className="w-5 h-5 text-emerald-400" />
                     </div>
-                    <HoldingsTable portfolioId={selectedPortfolio.id} t={t} />
+                    <HoldingsTable portfolioId={selectedPortfolio.id} t={t} isDemoMode={isDemoMode} />
                   </>
                 ) : (
                   <div className="text-center py-12 text-gray-500">

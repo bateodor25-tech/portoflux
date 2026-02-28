@@ -21,20 +21,14 @@ export default function Navbar() {
   const userMenuRef = useRef(null);
   const mobileMenuRef = useRef(null);
 
-  // Different nav links for logged in vs logged out users
-  const publicNavLinks = [
-    { path: '/screener', label: 'Screener demo', icon: TrendingUp },
-  ];
-  
-  const privateNavLinks = [
+  // All nav links available for both logged in and logged out users
+  const navLinks = [
     { path: '/dashboard',    label: t('nav.dashboard') },
     { path: '/transactions', label: t('nav.transactions') },
     { path: '/watchlist',    label: t('nav.watchlist') },
     { path: '/analysis',     label: t('nav.analysis') },
     { path: '/screener',     label: 'Screener demo' },
   ];
-  
-  const navLinks = user ? privateNavLinks : publicNavLinks;
 
   // Scroll listener for sticky effect
   useEffect(() => {
@@ -107,7 +101,7 @@ export default function Navbar() {
         <div className="flex items-center justify-between gap-4">
 
           {/* Logo */}
-          <Link to={user ? "/dashboard" : "/screener"} 
+          <Link to="/dashboard" 
             className="flex items-center gap-2 shrink-0 group">
             <div className="relative">
               <img src="/LOGO.png" alt="PortoFlux" className="h-7 w-auto sm:h-8 object-contain transition-transform duration-300 group-hover:scale-105" />

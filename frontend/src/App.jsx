@@ -18,18 +18,19 @@ import Profile from './pages/Profile.jsx';
 export const DEMO_PORTFOLIO = {
   id: 'demo',
   name: 'Demo Portfolio',
-  description: 'Sample portfolio with 5 popular stocks',
+  description: 'Sample portfolio with 6 popular stocks',
   holdings: [
-    { ticker: 'AAPL', name: 'Apple Inc.', shares: 10, avg_buy_price: 150.00, current_price: 175.00, current_value: 1750.00, pnl: 250.00, pnl_percent: 16.67, sector: 'Technology' },
-    { ticker: 'MSFT', name: 'Microsoft Corp.', shares: 5, avg_buy_price: 300.00, current_price: 330.00, current_value: 1650.00, pnl: 150.00, pnl_percent: 10.00, sector: 'Technology' },
-    { ticker: 'NVDA', name: 'NVIDIA Corp.', shares: 8, avg_buy_price: 200.00, current_price: 460.00, current_value: 3680.00, pnl: 2080.00, pnl_percent: 130.00, sector: 'Technology' },
-    { ticker: 'JNJ', name: 'Johnson & Johnson', shares: 12, avg_buy_price: 160.00, current_price: 155.00, current_value: 1860.00, pnl: -60.00, pnl_percent: -3.13, sector: 'Healthcare' },
-    { ticker: 'JPM', name: 'JPMorgan Chase', shares: 15, avg_buy_price: 140.00, current_price: 145.00, current_value: 2175.00, pnl: 75.00, pnl_percent: 3.57, sector: 'Financials' },
+    { ticker: 'MSFT', name: 'Microsoft Corp.', shares: 1, avg_buy_price: 400.00, current_price: 425.00, current_value: 425.00, pnl: 25.00, pnl_percent: 6.25, sector: 'Technology' },
+    { ticker: 'NVDA', name: 'NVIDIA Corp.', shares: 1, avg_buy_price: 180.00, current_price: 195.00, current_value: 195.00, pnl: 15.00, pnl_percent: 8.33, sector: 'Technology' },
+    { ticker: 'KO', name: 'Coca-Cola Co.', shares: 1, avg_buy_price: 65.00, current_price: 68.00, current_value: 68.00, pnl: 3.00, pnl_percent: 4.62, sector: 'Consumer Staples' },
+    { ticker: 'JPM', name: 'JPMorgan Chase', shares: 1, avg_buy_price: 290.00, current_price: 305.00, current_value: 305.00, pnl: 15.00, pnl_percent: 5.17, sector: 'Financials' },
+    { ticker: 'V', name: 'Visa Inc.', shares: 1, avg_buy_price: 300.00, current_price: 315.00, current_value: 315.00, pnl: 15.00, pnl_percent: 5.00, sector: 'Financials' },
+    { ticker: 'WMT', name: 'Walmart Inc.', shares: 1, avg_buy_price: 100.00, current_price: 105.00, current_value: 105.00, pnl: 5.00, pnl_percent: 5.00, sector: 'Consumer Staples' },
   ],
-  total_value: 11115.00,
-  total_cost: 8950.00,
-  total_pnl: 2495.00,
-  total_pnl_percent: 27.88,
+  total_value: 1413.00,
+  total_cost: 1335.00,
+  total_pnl: 78.00,
+  total_pnl_percent: 5.84,
 };
 
 // Animated loading component
@@ -52,7 +53,7 @@ const PublicRoute = ({ children }) => {
 function AppRoutes() {
   return (
     <Routes>
-      <Route path="/" element={<Navigate to="/screener" />} />
+      <Route path="/" element={<Navigate to="/dashboard" />} />
       <Route path="/login" element={<PublicRoute><Login /></PublicRoute>} />
       <Route path="/register" element={<PublicRoute><Register /></PublicRoute>} />
       {/* All routes are now public - accessible without login */}
