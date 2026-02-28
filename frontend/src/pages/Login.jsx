@@ -88,7 +88,12 @@ export default function Login() {
               </div>
 
               <div className="group">
-                <label className="block text-sm text-gray-400 mb-2 font-medium">{t('auth.password')}</label>
+                <div className="flex items-center justify-between mb-2">
+                  <label className="text-sm text-gray-400 font-medium">{t('auth.password')}</label>
+                  <Link to="/forgot-password" className="text-xs text-emerald-400 hover:text-emerald-300 transition-colors">
+                    Forgot password?
+                  </Link>
+                </div>
                 <div className="relative">
                   <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-500 group-focus-within:text-emerald-400 transition-colors" />
                   <input

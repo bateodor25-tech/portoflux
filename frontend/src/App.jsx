@@ -6,6 +6,8 @@ import { Loader2 } from 'lucide-react';
 
 import Login from './pages/Login.jsx';
 import Register from './pages/Register.jsx';
+import ForgotPassword from './pages/ForgotPassword.jsx';
+import ResetPassword from './pages/ResetPassword.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import Watchlist from './pages/Watchlist.jsx';
 import Stock from './pages/Stock.jsx';
@@ -56,6 +58,8 @@ function AppRoutes() {
       <Route path="/" element={<Navigate to="/dashboard" />} />
       <Route path="/login" element={<PublicRoute><Login /></PublicRoute>} />
       <Route path="/register" element={<PublicRoute><Register /></PublicRoute>} />
+      <Route path="/forgot-password" element={<PublicRoute><ForgotPassword /></PublicRoute>} />
+      <Route path="/reset-password" element={<PublicRoute><ResetPassword /></PublicRoute>} />
       {/* All routes are now public - accessible without login */}
       <Route path="/screener" element={<Screener />} />
       <Route path="/stock/:ticker" element={<Stock />} />
