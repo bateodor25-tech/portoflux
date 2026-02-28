@@ -108,65 +108,74 @@ def load_data():
     return companies, income, balance, cashflow, prices
 
 
+# Sector mapping pentru S&P 500 (manual, bazat pe GICS)
+SP500_SECTOR_MAP = {
+    "AAPL": "Technology", "MSFT": "Technology", "NVDA": "Technology", "AVGO": "Technology",
+    "META": "Communication Services", "GOOGL": "Communication Services", "GOOG": "Communication Services", 
+    "NFLX": "Communication Services", "DIS": "Communication Services", "VZ": "Communication Services",
+    "T": "Communication Services", "CMCSA": "Communication Services", "CHTR": "Communication Services",
+    "AMZN": "Consumer Discretionary", "TSLA": "Consumer Discretionary", "HD": "Consumer Discretionary",
+    "NKE": "Consumer Discretionary", "MCD": "Consumer Discretionary", "LOW": "Consumer Discretionary",
+    "SBUX": "Consumer Discretionary", "TJX": "Consumer Discretionary", "MAR": "Consumer Discretionary",
+    "BKNG": "Consumer Discretionary", "ABNB": "Consumer Discretionary", "GM": "Consumer Discretionary",
+    "F": "Consumer Discretionary", "DG": "Consumer Discretionary", "EBAY": "Consumer Discretionary",
+    "JPM": "Financials", "BAC": "Financials", "WFC": "Financials", "GS": "Financials",
+    "MS": "Financials", "C": "Financials", "BLK": "Financials", "AXP": "Financials",
+    "PNC": "Financials", "TFC": "Financials", "USB": "Financials", "COF": "Financials",
+    "SCHW": "Financials", "CB": "Financials", "MMC": "Financials", "SPGI": "Financials",
+    "PGR": "Financials", "AIG": "Financials", "MET": "Financials", "PRU": "Financials",
+    "LLY": "Health Care", "JNJ": "Health Care", "UNH": "Health Care", "MRK": "Health Care",
+    "ABBV": "Health Care", "PFE": "Health Care", "TMO": "Health Care", "ABT": "Health Care",
+    "DHR": "Health Care", "BMY": "Health Care", "AMGN": "Health Care", "REGN": "Health Care",
+    "VRTX": "Health Care", "GILD": "Health Care", "ISRG": "Health Care", "SYK": "Health Care",
+    "ZTS": "Health Care", "BSX": "Health Care", "CI": "Health Care", "HUM": "Health Care",
+    "XOM": "Energy", "CVX": "Energy", "COP": "Energy", "SLB": "Energy",
+    "EOG": "Energy", "MPC": "Energy", "VLO": "Energy", "PSX": "Energy",
+    "KMI": "Energy", "OKE": "Energy", "WMB": "Energy", "OXY": "Energy",
+    "LIN": "Materials", "APD": "Materials", "FCX": "Materials", "NEM": "Materials",
+    "DOW": "Materials", "PPG": "Materials", "DD": "Materials", "ECL": "Materials",
+    "NUE": "Materials", "VMC": "Materials", "MLM": "Materials", "CF": "Materials",
+    "NEE": "Utilities", "DUK": "Utilities", "SO": "Utilities", "AEP": "Utilities",
+    "SRE": "Utilities", "EXC": "Utilities", "PEG": "Utilities", "ED": "Utilities",
+    "CEG": "Utilities", "AEE": "Utilities", "ES": "Utilities", "WEC": "Utilities",
+    "PLD": "Real Estate", "AMT": "Real Estate", "CCI": "Real Estate", "EQIX": "Real Estate",
+    "PSA": "Real Estate", "O": "Real Estate", "SPG": "Real Estate", "WELL": "Real Estate",
+    "DLR": "Real Estate", "VTR": "Real Estate", "AVB": "Real Estate", "EQR": "Real Estate",
+    "COST": "Consumer Staples", "WMT": "Consumer Staples", "PG": "Consumer Staples",
+    "KO": "Consumer Staples", "PEP": "Consumer Staples", "WBA": "Consumer Staples",
+    "GIS": "Consumer Staples", "KMB": "Consumer Staples", "CL": "Consumer Staples",
+    "CPB": "Consumer Staples", "K": "Consumer Staples", "KR": "Consumer Staples",
+    "SYY": "Consumer Staples", "ADM": "Consumer Staples", "STZ": "Consumer Staples",
+    "MDLZ": "Consumer Staples", "CAG": "Consumer Staples", "HSY": "Consumer Staples",
+    "CAT": "Industrials", "BA": "Industrials", "GE": "Industrials", "HON": "Industrials",
+    "RTX": "Industrials", "UPS": "Industrials", "LMT": "Industrials", "NOC": "Industrials",
+    "MMM": "Industrials", "ITW": "Industrials", "GD": "Industrials", "WM": "Industrials",
+    "CSX": "Industrials", "NSC": "Industrials", "FDX": "Industrials", "JCI": "Industrials",
+    "EMR": "Industrials", "ETN": "Industrials", "ROP": "Industrials", "CMI": "Industrials",
+    "PH": "Industrials", "TT": "Industrials", "TDG": "Industrials", "LHX": "Industrials",
+    "PCAR": "Industrials", "GWW": "Industrials", "FAST": "Industrials", "URI": "Industrials",
+}
+
 def get_sector_from_simfin(companies_df, ticker):
-    """Extrage sectorul din datele SimFin companies"""
+    """Returnează sectorul din harta manuală sau încearcă din SimFin"""
+    
+    # Încearcă harta manuală mai întâi
+    if ticker in SP500_SECTOR_MAP:
+        return SP500_SECTOR_MAP[ticker]
+    
+    # Fallback la datele SimFin
     comp_rows = companies_df[companies_df['Ticker'] == ticker]
     if len(comp_rows) == 0:
         return "Unknown"
     
     row = comp_rows.iloc[0]
     
-    # SimFin folosește IndustryId + Industries, sau direct Sector
     # Încearcă mai multe coloane posibile
-    sector = (row.get('Sector') or 
-              row.get('Industry') or 
-              row.get('GICS Sector') or 
-              row.get('gics_sector') or 
-              "Unknown")
-    
-    # Mapare simplă Industry -> Sector (dacă e necesar)
-    industry_to_sector = {
-        'Semiconductors': 'Technology',
-        'Software': 'Technology',
-        'Internet': 'Technology',
-        'Hardware': 'Technology',
-        'Biotechnology': 'Health Care',
-        'Pharmaceuticals': 'Health Care',
-        'Health Care': 'Health Care',
-        'Medical Devices': 'Health Care',
-        'Banks': 'Financials',
-        'Insurance': 'Financials',
-        'Financial Services': 'Financials',
-        'Oil & Gas': 'Energy',
-        'Energy': 'Energy',
-        'Mining': 'Materials',
-        'Metals & Mining': 'Materials',
-        'Chemicals': 'Materials',
-        'Materials': 'Materials',
-        'Retail': 'Consumer Discretionary',
-        'Restaurants': 'Consumer Discretionary',
-        'Automotive': 'Consumer Discretionary',
-        'Media': 'Communication Services',
-        'Telecommunications': 'Communication Services',
-        'Utilities': 'Utilities',
-        'Real Estate': 'Real Estate',
-        'REITs': 'Real Estate',
-        'Aerospace': 'Industrials',
-        'Transportation': 'Industrials',
-        'Machinery': 'Industrials',
-        'Industrials': 'Industrials',
-        'Food': 'Consumer Staples',
-        'Beverages': 'Consumer Staples',
-        'Household Products': 'Consumer Staples',
-        'Consumer Staples': 'Consumer Staples',
-    }
-    
-    if sector and sector != "Unknown":
-        # Verifică dacă există în mapare
-        for key, val in industry_to_sector.items():
-            if key.lower() in str(sector).lower():
-                return val
-        return sector
+    for col in ['Sector', 'Industry', 'GICS Sector', 'gics_sector', 'sector']:
+        if col in row.index:
+            val = row.get(col)
+            if val and str(val) not in ('nan', 'None', 'Unknown', ''):
+                return str(val)
     
     return "Unknown"
 
