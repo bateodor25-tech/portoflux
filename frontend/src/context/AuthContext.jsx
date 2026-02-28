@@ -1,5 +1,7 @@
 import { createContext, useContext, useState, useEffect } from 'react';
 import { authService, userService } from '../services/api';
+import api from '../services/api';
+import { signInWithGoogle, firebaseSignOut } from '../services/firebase';
 
 const AuthContext = createContext(null);
 
@@ -32,10 +34,32 @@ export const AuthProvider = ({ children }) => {
     return response.data;
   };
 
-  const logout = () => {
+  const logout = async () => {
+    // Sign out from Firebase (in case of Google auth)
+    await firebaseSignOut();
     localStorage.removeItem('token');
     localStorage.removeItem('user');
     setUser(null);
+  };
+
+  // Google Sign In
+  const googleLogin = async () => {
+    // Sign in with Firebase
+    const firebaseResult = await signInWithGoogle();
+    if (!firebaseResult.success) {
+      throw new Error(firebaseResult.error || 'Google sign in failed');
+    }
+
+    // Send Firebase token to backend to verify and get/create user
+    const response = await api.post('/auth/google', {
+      id_token: firebaseResult.idToken,
+    });
+    
+    const { access_token, user: userData } = response.data;
+    localStorage.setItem('token', access_token);
+    localStorage.setItem('user', JSON.stringify(userData));
+    setUser(userData);
+    return userData;
   };
 
   // Actualizeaza datele userului (profil + preferinte)
@@ -48,7 +72,7 @@ export const AuthProvider = ({ children }) => {
   };
 
   return (
-    <AuthContext.Provider value={{ user, login, register, logout, loading, updateUser }}>
+    <AuthContext.Provider value={{ user, login, register, logout, loading, updateUser, googleLogin }}>
       {children}
     </AuthContext.Provider>
   );

@@ -1,5 +1,13 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, sendPasswordResetEmail, confirmPasswordReset, verifyPasswordResetCode } from 'firebase/auth';
+import { 
+  getAuth, 
+  sendPasswordResetEmail, 
+  confirmPasswordReset, 
+  verifyPasswordResetCode,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signOut
+} from 'firebase/auth';
 
 const firebaseConfig = {
   apiKey: "AIzaSyCDAhvz6rEWCoMbrVQAaprkubYdI_99rjU",
@@ -42,6 +50,45 @@ export const verifyResetCode = async (code) => {
 export const confirmReset = async (code, newPassword) => {
   try {
     await confirmPasswordReset(auth, code, newPassword);
+    return { success: true };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+};
+
+// Google Sign In
+const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({
+  prompt: 'select_account'
+});
+
+export const signInWithGoogle = async () => {
+  try {
+    const result = await signInWithPopup(auth, googleProvider);
+    const user = result.user;
+    
+    // Get the Firebase ID token
+    const idToken = await user.getIdToken();
+    
+    return { 
+      success: true, 
+      user: {
+        email: user.email,
+        full_name: user.displayName,
+        photo_url: user.photoURL,
+        uid: user.uid,
+      },
+      idToken
+    };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+};
+
+// Sign out from Firebase
+export const firebaseSignOut = async () => {
+  try {
+    await signOut(auth);
     return { success: true };
   } catch (error) {
     return { success: false, error: error.message };
