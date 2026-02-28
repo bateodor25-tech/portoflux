@@ -20,18 +20,11 @@ function fmtCap(v) {
   return `$${n.toFixed(0)}`;
 }
 
-function fmtGraham(v) {
-  if (v == null) return '—';
-  return (
-    <span className={v > 20 ? 'text-green-400 font-semibold' : v > 0 ? 'text-green-300' : 'text-red-400'}>
-      {v > 0 ? '+' : ''}{Number(v).toFixed(1)}%
-    </span>
-  );
-}
-
 // ─── ALL AVAILABLE COLUMNS ───────────────────────────────────
+// Removed: ev_ebitda, eps_growth5, roa, roic, net_margin, ebitda_margin,
+//          div_yield, beta, interest_cover, pct_from_high, pct_from_low
 const ALL_COLUMNS = [
-  { key: 'price',         fmt: (v, row) => {
+  { key: 'price', fmt: (v, row) => {
     if (v == null) return '—';
     const chg = row?._change_pct;
     return (
@@ -46,33 +39,28 @@ const ALL_COLUMNS = [
     );
   }, sortable: true },
   { key: 'market_cap',    fmt: fmtCap, sortable: true },
-  { key: 'pe',            fmt: v => fmt2(v),   color: v => v != null && v < 15 ? 'green' : v != null && v > 40 ? 'red' : 'gray', sortable: true },
-  { key: 'pb',            fmt: v => fmt2(v),   color: v => v != null && v < 2  ? 'green' : v != null && v > 8  ? 'red' : 'gray', sortable: true },
-  { key: 'ps',            fmt: v => fmt2(v),   color: v => v != null && v < 3  ? 'green' : v != null && v > 15 ? 'red' : 'gray', sortable: true },
-  { key: 'peg',           fmt: v => fmt2(v),   color: v => v != null && v < 1  ? 'green' : v != null && v > 2  ? 'red' : 'gray', sortable: true },
-  { key: 'ev_ebitda',     fmt: v => fmt2(v),   sortable: true },
-  { key: 'eps',           fmt: v => fmt2(v),   color: v => v != null && v > 0  ? 'green' : 'red', sortable: true },
+  { key: 'pe',            fmt: v => fmt2(v), color: v => v != null && v < 15 ? 'green' : v != null && v > 40 ? 'red' : 'gray', sortable: true },
+  { key: 'pb',            fmt: v => fmt2(v), color: v => v != null && v < 2  ? 'green' : v != null && v > 8  ? 'red' : 'gray', sortable: true },
+  { key: 'ps',            fmt: v => fmt2(v), color: v => v != null && v < 3  ? 'green' : v != null && v > 15 ? 'red' : 'gray', sortable: true },
+  { key: 'peg',           fmt: v => fmt2(v), color: v => v != null && v < 1  ? 'green' : v != null && v > 2  ? 'red' : 'gray', sortable: true },
+  { key: 'eps',           fmt: v => fmt2(v), color: v => v != null && v > 0  ? 'green' : 'red', sortable: true },
   { key: 'eps_growth1',   fmt: v => fmtPct(v), color: v => v != null && v > 10 ? 'green' : v != null && v < 0 ? 'red' : 'gray', sortable: true },
-  { key: 'eps_growth5',   fmt: v => fmtPct(v), color: v => v != null && v > 10 ? 'green' : v != null && v < 0 ? 'red' : 'gray', sortable: true },
   { key: 'rev_growth',    fmt: v => fmtPct(v), color: v => v != null && v > 10 ? 'green' : v != null && v < 0 ? 'red' : 'gray', sortable: true },
   { key: 'roe',           fmt: v => fmtPct(v), color: v => v != null && v > 15 ? 'green' : v != null && v < 0 ? 'red' : 'gray', sortable: true },
-  { key: 'roa',           fmt: v => fmtPct(v), color: v => v != null && v > 5  ? 'green' : v != null && v < 0 ? 'red' : 'gray', sortable: true },
-  { key: 'roic',          fmt: v => fmtPct(v), color: v => v != null && v > 10 ? 'green' : v != null && v < 0 ? 'red' : 'gray', sortable: true },
   { key: 'gross_margin',  fmt: v => fmtPct(v), color: v => v != null && v > 40 ? 'green' : v != null && v < 10 ? 'red' : 'gray', sortable: true },
-  { key: 'net_margin',    fmt: v => fmtPct(v), color: v => v != null && v > 10 ? 'green' : v != null && v < 0  ? 'red' : 'gray', sortable: true },
-  { key: 'ebitda_margin', fmt: v => fmtPct(v), sortable: true },
-  { key: 'div_yield',     fmt: v => v != null ? `${fmt2(v)}%` : '—', sortable: true },
-  { key: 'beta',          fmt: v => fmt2(v), sortable: true },
   { key: 'debt_equity',   fmt: v => fmt2(v),   color: v => v != null && v < 1  ? 'green' : v != null && v > 3  ? 'red' : 'gray', sortable: true },
   { key: 'current_ratio', fmt: v => fmt2(v),   color: v => v != null && v > 1.5 ? 'green' : v != null && v < 1 ? 'red' : 'gray', sortable: true },
-  { key: 'interest_cover',fmt: v => fmt2(v),   color: v => v != null && v > 3  ? 'green' : v != null && v < 1  ? 'red' : 'gray', sortable: true },
-  { key: 'pct_from_high', fmt: v => v != null ? `${Number(v).toFixed(1)}%` : '—', color: v => v != null && v > -5 ? 'green' : v != null && v < -30 ? 'red' : 'gray', sortable: true },
-  { key: 'pct_from_low',  fmt: v => v != null ? `+${Number(v).toFixed(1)}%` : '—', sortable: true },
-  { key: 'graham_upside', fmt: fmtGraham, sortable: true },
+  { key: 'graham_upside', fmt: v => {
+    if (v == null) return '—';
+    return (
+      <span className={v > 20 ? 'text-green-400 font-semibold' : v > 0 ? 'text-green-300' : 'text-red-400'}>
+        {v > 0 ? '+' : ''}{Number(v).toFixed(1)}%
+      </span>
+    );
+  }, sortable: true },
 ];
 
-// FIX: pb and ps added to default visible columns
-const DEFAULT_COLUMNS = ['price', 'market_cap', 'pe', 'pb', 'ps', 'rev_growth', 'div_yield', 'graham_upside'];
+const DEFAULT_COLUMNS = ['price', 'market_cap', 'pe', 'pb', 'ps', 'rev_growth', 'roe', 'graham_upside'];
 
 const COLOR_CLASS = { green: 'text-green-400', red: 'text-red-400', gray: 'text-gray-300' };
 
@@ -116,34 +104,31 @@ function ColumnPicker({ visible, activeKeys, onToggle, onClose, onReset, t }) {
   if (!visible) return null;
 
   const groups = [
-    { labelKey: 'colGroups.priceSize',   keys: ['price', 'market_cap', 'beta', 'pct_from_high', 'pct_from_low'] },
-    { labelKey: 'colGroups.value',       keys: ['pe', 'pb', 'ps', 'peg', 'ev_ebitda', 'eps', 'graham_upside'] },
-    { labelKey: 'colGroups.growth',      keys: ['rev_growth', 'eps_growth1', 'eps_growth5'] },
-    { labelKey: 'colGroups.profitability', keys: ['roe', 'roa', 'roic', 'gross_margin', 'net_margin', 'ebitda_margin'] },
-    { labelKey: 'colGroups.financial',   keys: ['debt_equity', 'current_ratio', 'interest_cover', 'div_yield'] },
+    { label: 'Price & Size',     keys: ['price', 'market_cap'] },
+    { label: 'Valuation',        keys: ['pe', 'pb', 'ps', 'peg', 'eps', 'graham_upside'] },
+    { label: 'Growth',           keys: ['rev_growth', 'eps_growth1'] },
+    { label: 'Profitability',    keys: ['roe', 'gross_margin'] },
+    { label: 'Financial Health', keys: ['debt_equity', 'current_ratio'] },
   ];
 
   return (
-    <div className="absolute right-0 top-10 z-50 bg-gray-900 border border-gray-700 rounded-2xl shadow-2xl p-4 w-72">
+    <div className="absolute right-0 top-10 z-50 bg-gray-900 border border-gray-700 rounded-2xl shadow-2xl p-4 w-64">
       <div className="flex items-center justify-between mb-3">
         <h3 className="text-white text-sm font-semibold">{t('screener.columnsVisible')}</h3>
         <div className="flex items-center gap-2">
-          <button onClick={onReset}
-            className="text-xs text-blue-400 hover:text-blue-300 transition">
+          <button onClick={onReset} className="text-xs text-blue-400 hover:text-blue-300 transition">
             {t('screener.resetFilters')}
           </button>
           <button onClick={onClose} className="text-gray-500 hover:text-white text-lg leading-none">×</button>
         </div>
       </div>
-      <div className="space-y-3 max-h-80 overflow-y-auto pr-1">
+      <div className="space-y-3 max-h-72 overflow-y-auto pr-1">
         {groups.map(g => (
-          <div key={g.labelKey}>
-            <p className="text-gray-600 text-xs uppercase tracking-wider mb-1.5">
-              {t(`screener.${g.labelKey}`)}
-            </p>
+          <div key={g.label}>
+            <p className="text-gray-600 text-xs uppercase tracking-wider mb-1.5">{g.label}</p>
             <div className="space-y-1">
               {g.keys.map(k => {
-                const col = ALL_COLUMNS.find(c => c.key === k);
+                const col    = ALL_COLUMNS.find(c => c.key === k);
                 if (!col) return null;
                 const active = activeKeys.includes(k);
                 return (
@@ -253,16 +238,17 @@ function AdminRefreshButton({ onRefresh, refreshing, dbCount, elapsed, t }) {
 }
 
 // ─── FILTERS INITIAL STATE ───────────────────────────────────
+// Removed: betaMin/Max, roaMin/Max, netMarginMin/Max, epsG5Min/Max, grossMarginMin/Max (kept gross_margin filter below)
 const FILTERS_INITIAL = {
   search: '', sector: '',
   peMin: '', peMax: '', pbMin: '', pbMax: '', psMin: '', psMax: '',
   pegMin: '', pegMax: '', capMin: '', capMax: '',
-  revMin: '', revMax: '', epsG5Min: '', epsG5Max: '',
-  roeMin: '', roeMax: '', roaMin: '', roaMax: '',
-  netMarginMin: '', netMarginMax: '', grossMarginMin: '', grossMarginMax: '',
-  betaMin: '', betaMax: '', deMin: '', deMax: '',
+  revMin: '', revMax: '',
+  roeMin: '', roeMax: '',
+  grossMarginMin: '', grossMarginMax: '',
+  deMin: '', deMax: '',
   grahamMin: '', grahamMax: '',
-  onlyDiv: false, onlyPositiveEps: false, onlyUnderGraham: false,
+  onlyPositiveEps: false, onlyUnderGraham: false,
   hideUnknownSector: false,
 };
 
@@ -277,39 +263,34 @@ export default function Screener() {
   const [loading, setLoading]       = useState(true);
   const [error, setError]           = useState('');
   const [cached, setCached]         = useState(false);
-  const [lastUpdate, setLastUpdate] = useState(null);
   const [refreshing, setRefreshing] = useState(false);
   const [dbCount, setDbCount]       = useState(0);
   const [elapsed, setElapsed]       = useState(null);
   const [updatedAt, setUpdatedAt]   = useState(null);
   const [sectors, setSectors]       = useState([]);
 
-  // Columns
   const [activeColumns, setActiveColumns] = useState(() => {
-    try { return JSON.parse(localStorage.getItem('screener_cols')) || DEFAULT_COLUMNS; }
-    catch { return DEFAULT_COLUMNS; }
+    try {
+      const saved = JSON.parse(localStorage.getItem('screener_cols')) || DEFAULT_COLUMNS;
+      // Filter out any removed columns that might be in localStorage
+      const validKeys = ALL_COLUMNS.map(c => c.key);
+      return saved.filter(k => validKeys.includes(k));
+    } catch { return DEFAULT_COLUMNS; }
   });
   const [showColPicker, setShowColPicker] = useState(false);
 
-  // Saved screeners - only for logged in users
   const [savedScreeners, setSavedScreeners] = useState([]);
   const [showSaveModal, setShowSaveModal]   = useState(false);
   const [showSavedList, setShowSavedList]   = useState(false);
   const isLoggedIn = !!user;
 
-  // Filters
   const [filters, setFilters] = useState(FILTERS_INITIAL);
-
-  // Sort
   const [sortCol, setSortCol] = useState('market_cap');
   const [sortDir, setSortDir] = useState('desc');
 
-  // Flux
   const [fluxScores, setFluxScores]   = useState({});
   const [loadingFlux, setLoadingFlux] = useState({});
-
-  // Live prices
-  const [livePrices, setLivePrices] = useState({});
+  const [livePrices, setLivePrices]   = useState({});
 
   const pickerRef = useRef(null);
 
@@ -342,7 +323,6 @@ export default function Screener() {
   const buildSectors = (data) =>
     [...new Set(data.map(s => s.sector).filter(Boolean).filter(s => s !== 'Unknown'))].sort();
 
-  // ── Load data ─────────────────────────────────────────────
   useEffect(() => {
     setLoading(true);
     screenerService.getStocks()
@@ -350,7 +330,6 @@ export default function Screener() {
         const data = res.data.stocks || [];
         setStocks(data);
         setCached(res.data.cached);
-        setLastUpdate(new Date());
         setRefreshing(res.data.refreshing || false);
         setDbCount(res.data.count || 0);
         setUpdatedAt(res.data.updated_at);
@@ -360,22 +339,18 @@ export default function Screener() {
       .finally(() => setLoading(false));
 
     if (isLoggedIn) {
-      screenerService.getSaved()
-        .then(res => setSavedScreeners(res.data))
-        .catch(() => {});
+      screenerService.getSaved().then(res => setSavedScreeners(res.data)).catch(() => {});
     }
   }, []);
 
-  // ── Persist columns ───────────────────────────────────────
   useEffect(() => {
     localStorage.setItem('screener_cols', JSON.stringify(activeColumns));
   }, [activeColumns]);
 
-  // ── Live prices ───────────────────────────────────────────
   useEffect(() => {
     if (stocks.length === 0) return;
     const tickers = stocks.map(s => s.ticker);
-    const BATCH = 50;
+    const BATCH   = 50;
     const fetchBatch = async (batch) => {
       try {
         const headers = {};
@@ -395,7 +370,6 @@ export default function Screener() {
     batches.forEach((b, i) => setTimeout(() => fetchBatch(b), i * 200));
   }, [stocks]);
 
-  // ── Close picker outside ──────────────────────────────────
   useEffect(() => {
     const handler = e => {
       if (pickerRef.current && !pickerRef.current.contains(e.target))
@@ -405,22 +379,17 @@ export default function Screener() {
     return () => document.removeEventListener('mousedown', handler);
   }, []);
 
-  // ── Handlers ─────────────────────────────────────────────
   const handleRefresh = async () => {
     await screenerService.triggerRefresh();
     setRefreshing(true);
   };
 
-  const toggleColumn  = key => setActiveColumns(prev =>
+  const toggleColumn = key => setActiveColumns(prev =>
     prev.includes(key) ? prev.filter(k => k !== key) : [...prev, key]
   );
-  const resetColumns  = () => {
-    setActiveColumns(DEFAULT_COLUMNS);
-    setShowColPicker(false);
-  };
-
-  const setFilter    = (key, val) => setFilters(f => ({ ...f, [key]: val }));
-  const resetFilters = () => setFilters(FILTERS_INITIAL);
+  const resetColumns  = () => { setActiveColumns(DEFAULT_COLUMNS); setShowColPicker(false); };
+  const setFilter     = (key, val) => setFilters(f => ({ ...f, [key]: val }));
+  const resetFilters  = () => setFilters(FILTERS_INITIAL);
 
   const calculateFlux = useCallback(async (ticker) => {
     setLoadingFlux(p => ({ ...p, [ticker]: true }));
@@ -450,7 +419,10 @@ export default function Screener() {
 
   const handleLoadScreener = (s) => {
     setFilters({ ...FILTERS_INITIAL, ...s.filters });
-    setActiveColumns(s.columns.length ? s.columns : DEFAULT_COLUMNS);
+    const validKeys = ALL_COLUMNS.map(c => c.key);
+    setActiveColumns(s.columns.filter(k => validKeys.includes(k)).length
+      ? s.columns.filter(k => validKeys.includes(k))
+      : DEFAULT_COLUMNS);
     setShowSavedList(false);
   };
 
@@ -461,7 +433,6 @@ export default function Screener() {
     } catch {}
   };
 
-  // ── Filter logic ──────────────────────────────────────────
   const passRange = (val, min, max) => {
     if (min === '' && max === '') return true;
     if (val == null) return false;
@@ -475,10 +446,7 @@ export default function Screener() {
     return stocks.map(s => {
       const live = livePrices[s.ticker];
       if (!live) return s;
-      const price         = live.price;
-      const pct_from_high = s.week52_high ? Math.round((price / s.week52_high - 1) * 10000) / 100 : s.pct_from_high;
-      const pct_from_low  = s.week52_low  ? Math.round((price / s.week52_low  - 1) * 10000) / 100 : s.pct_from_low;
-      return { ...s, price, pct_from_high, pct_from_low, _change_pct: live.change_pct };
+      return { ...s, price: live.price, _change_pct: live.change_pct };
     });
   }, [stocks, livePrices]);
 
@@ -499,17 +467,12 @@ export default function Screener() {
         f.capMin !== '' ? Number(f.capMin) * 1e9 : '',
         f.capMax !== '' ? Number(f.capMax) * 1e9 : '')) return false;
       if (!passRange(s.rev_growth,   f.revMin,         f.revMax))         return false;
-      if (!passRange(s.eps_growth5,  f.epsG5Min,       f.epsG5Max))       return false;
       if (!passRange(s.roe,          f.roeMin,         f.roeMax))         return false;
-      if (!passRange(s.roa,          f.roaMin,         f.roaMax))         return false;
-      if (!passRange(s.net_margin,   f.netMarginMin,   f.netMarginMax))   return false;
       if (!passRange(s.gross_margin, f.grossMarginMin, f.grossMarginMax)) return false;
-      if (!passRange(s.beta,         f.betaMin,        f.betaMax))        return false;
       if (!passRange(s.debt_equity,  f.deMin,          f.deMax))          return false;
       if (!passRange(s.graham_upside,f.grahamMin,      f.grahamMax))      return false;
-      if (f.onlyDiv         && !(s.div_yield > 0))     return false;
-      if (f.onlyPositiveEps && !(s.eps > 0))           return false;
-      if (f.onlyUnderGraham && !(s.graham_upside > 0)) return false;
+      if (f.onlyPositiveEps  && !(s.eps > 0))           return false;
+      if (f.onlyUnderGraham  && !(s.graham_upside > 0)) return false;
       return true;
     });
   }, [stocksWithLive, filters]);
@@ -544,9 +507,7 @@ export default function Screener() {
     </th>
   );
 
-  // Quick filter definitions — labels resolved via t()
   const quickFilters = [
-    { key: 'onlyDiv',           labelKey: 'screener.onlyDiv' },
     { key: 'onlyPositiveEps',   labelKey: 'screener.onlyPositiveEps' },
     { key: 'onlyUnderGraham',   labelKey: 'screener.onlyUnderGraham' },
     { key: 'hideUnknownSector', labelKey: 'screener.hideUnknownSector' },
@@ -609,7 +570,6 @@ export default function Screener() {
                 </button>
               </>
             )}
-
             {isAdmin && (
               <AdminRefreshButton
                 onRefresh={handleRefresh}
@@ -624,7 +584,7 @@ export default function Screener() {
 
         <div className="flex gap-5">
           {/* ── FILTER PANEL ───────────────────────────── */}
-          <div className="w-60 shrink-0">
+          <div className="w-56 shrink-0">
             <div className="bg-gray-900 rounded-2xl border border-gray-800 p-4 sticky top-6 max-h-[calc(100vh-120px)] overflow-y-auto">
               <div className="flex items-center justify-between mb-4">
                 <h2 className="text-sm font-semibold text-white">{t('screener.filters')}</h2>
@@ -658,18 +618,16 @@ export default function Screener() {
                 <p className="text-gray-600 text-xs uppercase tracking-wider pt-1">{t('screener.size')}</p>
                 <FilterRange label={t('screener.marketCapB')} min={filters.capMin} max={filters.capMax}
                   onMin={v => setFilter('capMin', v)} onMax={v => setFilter('capMax', v)} />
-                <FilterRange label={t('screener.beta')} min={filters.betaMin} max={filters.betaMax}
-                  onMin={v => setFilter('betaMin', v)} onMax={v => setFilter('betaMax', v)} />
 
                 {/* Valuation */}
                 <p className="text-gray-600 text-xs uppercase tracking-wider pt-1">{t('screener.valuation')}</p>
-                <FilterRange label={t('screener.colLabels.pe')}  min={filters.peMin}  max={filters.peMax}
+                <FilterRange label="P/E"  min={filters.peMin}  max={filters.peMax}
                   onMin={v => setFilter('peMin', v)}  onMax={v => setFilter('peMax', v)} />
-                <FilterRange label={t('screener.colLabels.pb')}  min={filters.pbMin}  max={filters.pbMax}
+                <FilterRange label="P/B"  min={filters.pbMin}  max={filters.pbMax}
                   onMin={v => setFilter('pbMin', v)}  onMax={v => setFilter('pbMax', v)} />
-                <FilterRange label={t('screener.colLabels.ps')}  min={filters.psMin}  max={filters.psMax}
+                <FilterRange label="P/S"  min={filters.psMin}  max={filters.psMax}
                   onMin={v => setFilter('psMin', v)}  onMax={v => setFilter('psMax', v)} />
-                <FilterRange label={t('screener.colLabels.peg')} min={filters.pegMin} max={filters.pegMax}
+                <FilterRange label="PEG"  min={filters.pegMin} max={filters.pegMax}
                   onMin={v => setFilter('pegMin', v)} onMax={v => setFilter('pegMax', v)} />
                 <FilterRange label={t('screener.grahamUpsidePct')} min={filters.grahamMin} max={filters.grahamMax}
                   onMin={v => setFilter('grahamMin', v)} onMax={v => setFilter('grahamMax', v)} />
@@ -678,23 +636,17 @@ export default function Screener() {
                 <p className="text-gray-600 text-xs uppercase tracking-wider pt-1">{t('screener.growth2')}</p>
                 <FilterRange label={t('screener.revGrowthPct')} min={filters.revMin} max={filters.revMax}
                   onMin={v => setFilter('revMin', v)} onMax={v => setFilter('revMax', v)} />
-                <FilterRange label={t('screener.epsGrowth5Pct')} min={filters.epsG5Min} max={filters.epsG5Max}
-                  onMin={v => setFilter('epsG5Min', v)} onMax={v => setFilter('epsG5Max', v)} />
 
                 {/* Profitability */}
                 <p className="text-gray-600 text-xs uppercase tracking-wider pt-1">{t('screener.profitability2')}</p>
-                <FilterRange label={t('screener.roePct')} min={filters.roeMin} max={filters.roeMax}
+                <FilterRange label="ROE (%)" min={filters.roeMin} max={filters.roeMax}
                   onMin={v => setFilter('roeMin', v)} onMax={v => setFilter('roeMax', v)} />
-                <FilterRange label={t('screener.roaPct')} min={filters.roaMin} max={filters.roaMax}
-                  onMin={v => setFilter('roaMin', v)} onMax={v => setFilter('roaMax', v)} />
-                <FilterRange label={t('screener.netMarginPct')} min={filters.netMarginMin} max={filters.netMarginMax}
-                  onMin={v => setFilter('netMarginMin', v)} onMax={v => setFilter('netMarginMax', v)} />
                 <FilterRange label={t('screener.grossMarginPct')} min={filters.grossMarginMin} max={filters.grossMarginMax}
                   onMin={v => setFilter('grossMarginMin', v)} onMax={v => setFilter('grossMarginMax', v)} />
 
                 {/* Financial Health */}
                 <p className="text-gray-600 text-xs uppercase tracking-wider pt-1">{t('screener.financialHealth')}</p>
-                <FilterRange label={t('screener.colLabels.debt_equity')} min={filters.deMin} max={filters.deMax}
+                <FilterRange label="Debt / Equity" min={filters.deMin} max={filters.deMax}
                   onMin={v => setFilter('deMin', v)} onMax={v => setFilter('deMax', v)} />
 
                 {/* Quick Filters */}
@@ -721,7 +673,6 @@ export default function Screener() {
 
           {/* ── TABLE AREA ────────────────────────────── */}
           <div className="flex-1 min-w-0">
-            {/* Column picker button */}
             <div className="flex items-center justify-end mb-3 relative" ref={pickerRef}>
               <button onClick={() => setShowColPicker(p => !p)}
                 className={`flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border transition ${
@@ -741,7 +692,6 @@ export default function Screener() {
               />
             </div>
 
-            {/* Refresh banner */}
             {refreshing && (
               <div className="bg-yellow-500/10 border border-yellow-500/20 rounded-xl p-3 mb-3 flex items-center gap-3">
                 <div className="w-4 h-4 border-2 border-yellow-400 border-t-transparent rounded-full animate-spin shrink-0" />
@@ -773,7 +723,7 @@ export default function Screener() {
                   <table className="min-w-max w-full">
                     <thead className="bg-gray-800/50 border-b border-gray-800 sticky top-0 z-20">
                       <tr>
-                        <th className="px-3 py-3 text-left text-xs font-medium text-gray-400 uppercase tracking-wider sticky left-0 bg-gray-800 z-30 whitespace-nowrap min-w-[150px]">
+                        <th className="px-3 py-3 text-left text-xs font-medium text-gray-400 uppercase tracking-wider sticky left-0 bg-gray-800 z-30 whitespace-nowrap min-w-[160px]">
                           Ticker
                         </th>
                         {visibleCols.map(col => (
@@ -800,14 +750,12 @@ export default function Screener() {
                           onClick={() => navigate(`/stock/${s.ticker}`)}
                           className="hover:bg-gray-800/50 cursor-pointer transition group">
 
-                          {/* Sticky ticker */}
-                          <td className="px-3 py-3 sticky left-0 bg-gray-900 group-hover:bg-gray-800/50 transition z-10 min-w-[150px]">
+                          <td className="px-3 py-3 sticky left-0 bg-gray-900 group-hover:bg-gray-800/50 transition z-10 min-w-[160px]">
                             <p className="text-white font-semibold text-sm">{s.ticker}</p>
-                            <p className="text-gray-500 text-xs truncate max-w-[140px]">{s.name !== s.ticker ? s.name : ''}</p>
+                            <p className="text-gray-500 text-xs truncate max-w-[150px]">{s.name !== s.ticker ? s.name : ''}</p>
                             <p className="text-blue-400/70 text-xs">{s.sector !== 'Unknown' ? s.sector : ''}</p>
                           </td>
 
-                          {/* Dynamic columns */}
                           {visibleCols.map(col => {
                             const val       = s[col.key];
                             const formatted = col.fmt(val, s);
@@ -823,7 +771,7 @@ export default function Screener() {
                                         {val > 0 ? '+' : ''}{Number(val).toFixed(1)}%
                                       </span>
                                       {s.graham_iv && (
-                                        <p className="text-gray-600 text-xs">IV: ${Number(s.graham_iv).toFixed(2)}</p>
+                                        <p className="text-gray-600 text-xs">IV: ${Number(s.graham_iv).toFixed(0)}</p>
                                       )}
                                     </div>
                                   ) : <span className="text-gray-600">—</span>}
@@ -838,7 +786,6 @@ export default function Screener() {
                             );
                           })}
 
-                          {/* Flux Score */}
                           <td className="px-3 py-3 whitespace-nowrap" onClick={e => e.stopPropagation()}>
                             <FluxCell ticker={s.ticker} fluxScores={fluxScores}
                               loadingFlux={loadingFlux} onCalculate={calculateFlux} t={t} />
