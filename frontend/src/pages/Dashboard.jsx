@@ -204,27 +204,39 @@ function SummaryCards({ holdings, t }) {
   const totalPnlPct = holdings.total_pnl_percent ?? 0;
   const pos         = totalPnl >= 0;
 
+  // Format currency helper
+  const fmtCurrency = (val) => {
+    return new Intl.NumberFormat('en-US', {
+      style: 'currency',
+      currency: 'USD',
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(val);
+  };
+
   return (
     <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
       <AnimatedCard
         title={t('dashboard.totalValue')}
-        value={<AnimatedNumber value={totalValue} format="currency" />}
+        value={fmtCurrency(totalValue)}
         icon={Wallet}
         variant="neutral"
         className="border-white/10"
+        enable3D={false}
       />
       <AnimatedCard
         title={t('dashboard.totalCost')}
-        value={<AnimatedNumber value={totalCost} format="currency" />}
+        value={fmtCurrency(totalCost)}
         icon={DollarSign}
         variant="neutral"
         className="border-white/10"
+        enable3D={false}
       />
       <AnimatedCard
         title={t('dashboard.totalPnl')}
         value={
           <span className={pos ? 'text-emerald-400' : 'text-rose-400'}>
-            {pos ? '+' : ''}<AnimatedNumber value={totalPnl} format="currency" />
+            {pos ? '+' : ''}{fmtCurrency(totalPnl)}
           </span>
         }
         change={totalPnlPct}
@@ -232,6 +244,7 @@ function SummaryCards({ holdings, t }) {
         variant={pos ? 'positive' : 'negative'}
         className={pos ? 'border-emerald-500/30' : 'border-rose-500/30'}
         glowOnPositive={pos}
+        enable3D={false}
       />
     </div>
   );

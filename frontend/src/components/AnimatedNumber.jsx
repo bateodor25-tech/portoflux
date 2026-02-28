@@ -6,8 +6,8 @@ const AnimatedNumber = ({
   format = 'number',
   prefix = '',
   suffix = '',
-  decimals = 0,
-  duration = 2000,
+  decimals = format === 'currency' ? 2 : 0,
+  duration = 1500,
   className = '',
   triggerOnView = true,
 }) => {

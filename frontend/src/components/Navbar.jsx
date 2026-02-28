@@ -21,7 +21,7 @@ export default function Navbar() {
 
   // Different nav links for logged in vs logged out users
   const publicNavLinks = [
-    { path: '/screener', label: 'Screener', icon: TrendingUp },
+    { path: '/screener', label: 'Screener demo', icon: TrendingUp },
   ];
   
   const privateNavLinks = [
@@ -29,7 +29,7 @@ export default function Navbar() {
     { path: '/transactions', label: t('nav.transactions') },
     { path: '/watchlist',    label: t('nav.watchlist') },
     { path: '/analysis',     label: t('nav.analysis') },
-    { path: '/screener',     label: 'Screener' },
+    { path: '/screener',     label: 'Screener demo' },
   ];
   
   const navLinks = user ? privateNavLinks : publicNavLinks;
