@@ -52,14 +52,18 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=[
         "http://localhost:5173",
+        "http://localhost:3000",
         "https://portoflux.vercel.app",
-        "https://portoflux-*.vercel.app",
         "https://portoflux.com",
         "https://www.portoflux.com",
+        "https://*.portoflux.com",
+        "https://portoflux-1d3ec.firebaseapp.com",
     ],
     allow_credentials=True,
-    allow_methods=["*"],
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"],
     allow_headers=["*"],
+    expose_headers=["*"],
+    max_age=3600,
 )
 
 from routers import auth_router, portfolio_router, watchlist_router, stocks_router, analysis_router, screener_router
