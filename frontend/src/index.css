@@ -5,6 +5,13 @@
    GLOBAL STYLES & UTILITIES
    ======================================== */
 
+/* HTML & Body - Prevent white overscroll bounce */
+html, body {
+  background-color: #030712; /* Same as bg-gray-950 */
+  min-height: 100%;
+  overscroll-behavior: none; /* Prevent bounce effect showing white background */
+}
+
 /* GPU Acceleration Layer */
 .gpu-layer {
   transform: translateZ(0);
