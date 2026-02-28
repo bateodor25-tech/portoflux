@@ -159,7 +159,9 @@ export default function Transactions() {
   return (
     <div className="min-h-screen bg-gray-950">
       <Navbar />
-      <div className="pt-24 relative max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
+      {/* Spacer for fixed navbar */}
+      <div className="h-20" />
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
         <div className="flex items-center justify-between mb-6">
           <h1 className="text-2xl font-bold text-white">{t('transactions.title')}</h1>
           <select value={selectedId ?? ''} onChange={(e) => setSelectedId(Number(e.target.value))}
