@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useTranslation } from '../context/LanguageContext.jsx';
 import { stockService } from '../services/api.js';
+import { Search, ChevronDown, Settings, LogOut, TrendingUp } from 'lucide-react';
 
 export default function Navbar() {
   const { user, logout } = useAuth();
@@ -14,12 +15,13 @@ export default function Navbar() {
   const [searching, setSearching] = useState(false);
   const [showDropdown, setShowDropdown] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
   const searchRef = useRef(null);
   const userMenuRef = useRef(null);
 
   // Different nav links for logged in vs logged out users
   const publicNavLinks = [
-    { path: '/screener', label: 'Screener' },
+    { path: '/screener', label: 'Screener', icon: TrendingUp },
   ];
   
   const privateNavLinks = [
@@ -27,10 +29,19 @@ export default function Navbar() {
     { path: '/transactions', label: t('nav.transactions') },
     { path: '/watchlist',    label: t('nav.watchlist') },
     { path: '/analysis',     label: t('nav.analysis') },
-    { path: '/screener',     label: 'Screener (demo)' },
+    { path: '/screener',     label: 'Screener' },
   ];
   
   const navLinks = user ? privateNavLinks : publicNavLinks;
+
+  // Scroll listener for sticky effect
+  useEffect(() => {
+    const handleScroll = () => {
+      setScrolled(window.scrollY > 20);
+    };
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => window.removeEventListener('scroll', handleScroll);
+  }, []);
 
   useEffect(() => {
     const handleClick = (e) => {
@@ -74,130 +85,177 @@ export default function Navbar() {
   const initials = user ? (user?.full_name || user?.username || '?')[0].toUpperCase() : '?';
 
   return (
-    <nav className="bg-gray-900 border-b border-gray-800 px-6 py-4">
-      <div className="max-w-7xl mx-auto flex items-center justify-between gap-6">
+    <nav 
+      className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${
+        scrolled 
+          ? 'bg-gray-900/95 backdrop-blur-lg border-b border-gray-800 shadow-lg shadow-black/20' 
+          : 'bg-gray-900 border-b border-gray-800'
+      }`}
+    >
+      <div className="max-w-7xl mx-auto px-6 py-3">
+        <div className="flex items-center justify-between gap-6">
 
-        {/* Logo */}
-        <Link to={user ? "/dashboard" : "/screener"} className="flex items-center gap-2 shrink-0">
-          <img src="/LOGO.png" alt="PortoFlux" className="h-8 w-auto object-contain" />
-          <span className="text-xl font-bold text-white">PortoFlux</span>
-        </Link>
-
-        {/* Nav links */}
-        <div className="flex items-center gap-6">
-          {navLinks.map((link) => (
-            <Link
-              key={link.path}
-              to={link.path}
-              className={`text-sm font-medium transition shrink-0 ${
-                location.pathname === link.path
-                  ? 'text-blue-400'
-                  : 'text-gray-400 hover:text-white'
-              }`}
-            >
-              {link.label}
-            </Link>
-          ))}
-        </div>
-
-        {/* Search */}
-        <div className="relative flex-1 max-w-xs" ref={searchRef}>
-          <form onSubmit={handleSearch} className="flex gap-2">
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value.toUpperCase())}
-              placeholder={t('nav.search')}
-              className="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-1.5 text-white text-sm placeholder-gray-500 focus:outline-none focus:border-blue-500 transition"
-            />
-            <button
-              type="submit"
-              className="bg-blue-600 hover:bg-blue-700 text-white text-sm px-3 py-1.5 rounded-lg transition shrink-0"
-            >
-              {searching ? '...' : '🔍'}
-            </button>
-          </form>
-
-          {showDropdown && (
-            <div className="absolute top-full mt-2 w-full bg-gray-900 border border-gray-700 rounded-xl shadow-xl z-50 p-3">
-              {searching && <p className="text-gray-400 text-sm">{t('nav.searching')}</p>}
-              {result?.error && <p className="text-red-400 text-sm">{result.error}</p>}
-              {result && !result.error && (
-                <button
-                  onClick={() => handleGoToStock(result.ticker)}
-                  className="w-full text-left hover:bg-gray-800 rounded-lg p-2 transition"
-                >
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <p className="text-white font-semibold text-sm">{result.ticker}</p>
-                      <p className="text-gray-400 text-xs">{result.name}</p>
-                      <p className="text-gray-500 text-xs">{result.sector}</p>
-                    </div>
-                    <p className="text-white font-medium text-sm">${result.current_price?.toFixed(2)}</p>
-                  </div>
-                </button>
-              )}
+          {/* Logo */}
+          <Link to={user ? "/dashboard" : "/screener"} 
+            className="flex items-center gap-2 shrink-0 group">
+            <div className="relative">
+              <img src="/LOGO.png" alt="PortoFlux" className="h-8 w-auto object-contain transition-transform duration-300 group-hover:scale-105" />
+              <div className="absolute inset-0 bg-emerald-500/20 blur-xl rounded-full opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
             </div>
-          )}
-        </div>
+            <span className="text-xl font-bold bg-gradient-to-r from-white to-gray-400 bg-clip-text text-transparent">
+              PortoFlux
+            </span>
+          </Link>
 
-        {/* User dropdown or Login/Register buttons */}
-        {user ? (
-          <div className="relative shrink-0" ref={userMenuRef}>
-            <button
-              onClick={() => setShowUserMenu(p => !p)}
-              className="flex items-center gap-2 hover:bg-gray-800 rounded-lg px-2 py-1.5 transition"
-            >
-              <div className="w-8 h-8 rounded-full bg-blue-600 flex items-center justify-center text-white text-sm font-bold select-none">
-                {initials}
-              </div>
-              <span className="text-gray-300 text-sm hidden md:block">
-                {user?.username || user?.email}
-              </span>
-              <svg className="w-4 h-4 text-gray-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-              </svg>
-            </button>
-
-            {showUserMenu && (
-              <div className="absolute right-0 top-full mt-2 w-48 bg-gray-900 border border-gray-700 rounded-xl shadow-xl z-50 py-1">
-                <div className="px-3 py-2 border-b border-gray-800">
-                  <p className="text-white text-sm font-medium truncate">{user?.full_name || user?.username}</p>
-                  <p className="text-gray-500 text-xs truncate">{user?.email}</p>
-                </div>
+          {/* Nav links */}
+          <div className="flex items-center gap-1">
+            {navLinks.map((link) => {
+              const isActive = location.pathname === link.path;
+              return (
                 <Link
-                  to="/profile"
-                  onClick={() => setShowUserMenu(false)}
-                  className="flex items-center gap-2 px-3 py-2 text-gray-300 hover:text-white hover:bg-gray-800 text-sm transition"
+                  key={link.path}
+                  to={link.path}
+                  className={`relative px-3 py-2 text-sm font-medium transition-all duration-200 rounded-lg shrink-0 ${
+                    isActive
+                      ? 'text-emerald-400'
+                      : 'text-gray-400 hover:text-white hover:bg-white/5'
+                  }`}
                 >
-                  ⚙️ {t('nav.settings')}
+                  {link.label}
+                  {isActive && (
+                    <span className="absolute bottom-0 left-1/2 -translate-x-1/2 w-1 h-1 bg-emerald-400 rounded-full" />
+                  )}
                 </Link>
-                <button
-                  onClick={handleLogout}
-                  className="w-full flex items-center gap-2 px-3 py-2 text-red-400 hover:text-red-300 hover:bg-gray-800 text-sm transition"
-                >
-                  🚪 {t('nav.logout')}
-                </button>
+              );
+            })}
+          </div>
+
+          {/* Search */}
+          <div className="relative flex-1 max-w-xs" ref={searchRef}>
+            <form onSubmit={handleSearch} className="relative group">
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value.toUpperCase())}
+                placeholder={t('nav.search')}
+                className="w-full bg-gray-800/80 border border-gray-700 rounded-xl pl-10 pr-12 py-2 text-white text-sm placeholder-gray-500 
+                  focus:outline-none focus:border-emerald-500/50 focus:bg-gray-800 focus:ring-2 focus:ring-emerald-500/20 
+                  transition-all duration-200"
+              />
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500" />
+              <button
+                type="submit"
+                disabled={searching}
+                className="absolute right-2 top-1/2 -translate-y-1/2 bg-emerald-600 hover:bg-emerald-500 disabled:bg-gray-700 
+                  text-white text-xs px-3 py-1 rounded-lg transition-all duration-200 font-medium"
+              >
+                {searching ? (
+                  <div className="w-3 h-3 border border-white/30 border-t-white rounded-full animate-spin" />
+                ) : 'GO'}
+              </button>
+            </form>
+
+            {/* Search Dropdown */}
+            {showDropdown && (
+              <div className="absolute top-full mt-2 w-full bg-gray-900/95 backdrop-blur-xl border border-gray-700 rounded-xl shadow-2xl z-50 p-3 
+                animate-in fade-in slide-in-from-top-2 duration-200">
+                {searching && (
+                  <div className="flex items-center gap-2 py-4 text-gray-400">
+                    <div className="w-4 h-4 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin" />
+                    <span className="text-sm">{t('nav.searching')}</span>
+                  </div>
+                )}
+                {result?.error && (
+                  <p className="text-red-400 text-sm py-2">{result.error}</p>
+                )}
+                {result && !result.error && (
+                  <button
+                    onClick={() => handleGoToStock(result.ticker)}
+                    className="w-full text-left hover:bg-white/5 rounded-xl p-3 transition-all duration-200 group"
+                  >
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <p className="text-white font-semibold text-sm group-hover:text-emerald-400 transition-colors">
+                          {result.ticker}
+                        </p>
+                        <p className="text-gray-400 text-xs">{result.name}</p>
+                        <p className="text-gray-500 text-xs">{result.sector}</p>
+                      </div>
+                      <div className="text-right">
+                        <p className="text-white font-medium text-sm">${result.current_price?.toFixed(2)}</p>
+                        <span className="text-xs text-emerald-400">Click to view →</span>
+                      </div>
+                    </div>
+                  </button>
+                )}
               </div>
             )}
           </div>
-        ) : (
-          <div className="flex items-center gap-2 shrink-0">
-            <Link
-              to="/login"
-              className="text-gray-300 hover:text-white text-sm font-medium px-3 py-1.5 transition"
-            >
-              {t('nav.login') || 'Login'}
-            </Link>
-            <Link
-              to="/register"
-              className="bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium px-4 py-1.5 rounded-lg transition"
-            >
-              {t('nav.register') || 'Register'}
-            </Link>
-          </div>
-        )}
 
+          {/* User dropdown or Login/Register buttons */}
+          {user ? (
+            <div className="relative shrink-0" ref={userMenuRef}>
+              <button
+                onClick={() => setShowUserMenu(p => !p)}
+                className="flex items-center gap-2 hover:bg-white/5 rounded-xl px-2 py-1.5 transition-all duration-200 group"
+              >
+                <div className="w-8 h-8 rounded-full bg-gradient-to-br from-emerald-500 to-blue-600 
+                  flex items-center justify-center text-white text-sm font-bold select-none
+                  shadow-lg shadow-emerald-500/20 group-hover:shadow-emerald-500/40 transition-shadow">
+                  {initials}
+                </div>
+                <span className="text-gray-300 text-sm hidden md:block max-w-[100px] truncate">
+                  {user?.username || user?.email}
+                </span>
+                <ChevronDown className={`w-4 h-4 text-gray-500 transition-transform duration-200 ${showUserMenu ? 'rotate-180' : ''}`} />
+              </button>
+
+              {showUserMenu && (
+                <div className="absolute right-0 top-full mt-2 w-56 bg-gray-900/95 backdrop-blur-xl border border-gray-700 
+                  rounded-xl shadow-2xl z-50 py-2 animate-in fade-in slide-in-from-top-2 duration-200">
+                  <div className="px-4 py-3 border-b border-gray-800">
+                    <p className="text-white text-sm font-medium truncate">{user?.full_name || user?.username}</p>
+                    <p className="text-gray-500 text-xs truncate">{user?.email}</p>
+                  </div>
+                  <Link
+                    to="/profile"
+                    onClick={() => setShowUserMenu(false)}
+                    className="flex items-center gap-3 px-4 py-2.5 text-gray-300 hover:text-white hover:bg-white/5 text-sm transition-colors"
+                  >
+                    <Settings className="w-4 h-4" />
+                    {t('nav.settings')}
+                  </Link>
+                  <button
+                    onClick={handleLogout}
+                    className="w-full flex items-center gap-3 px-4 py-2.5 text-red-400 hover:text-red-300 hover:bg-red-500/10 text-sm transition-colors"
+                  >
+                    <LogOut className="w-4 h-4" />
+                    {t('nav.logout')}
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="flex items-center gap-2 shrink-0">
+              <Link
+                to="/login"
+                className="text-gray-300 hover:text-white text-sm font-medium px-4 py-2 rounded-xl 
+                  hover:bg-white/5 transition-all duration-200"
+              >
+                {t('nav.login') || 'Login'}
+              </Link>
+              <Link
+                to="/register"
+                className="bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 hover:to-emerald-400 
+                  text-white text-sm font-medium px-4 py-2 rounded-xl transition-all duration-200 
+                  shadow-lg shadow-emerald-500/20 hover:shadow-emerald-500/40 hover:scale-105"
+              >
+                {t('nav.register') || 'Register'}
+              </Link>
+            </div>
+          )}
+
+        </div>
       </div>
     </nav>
   );
