@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useTranslation } from '../context/LanguageContext.jsx';
+import { useAuth } from '../context/AuthContext.jsx';
 import Navbar from '../components/Navbar.jsx';
 import FluxScore from '../components/FluxScore.jsx';
 import LineChart from '../components/LineChart.jsx';
@@ -104,6 +105,8 @@ export default function Stock() {
   const navigate = useNavigate();
   const { t } = useTranslation();
   const { format, formatLarge } = useCurrency();
+  const { user } = useAuth();
+  const isDemoMode = !user;
 
   const [info, setInfo]               = useState(null);
   const [loading, setLoading]         = useState(true);
@@ -113,10 +116,13 @@ export default function Stock() {
   const [wlMsg, setWlMsg]             = useState('');
   const [news, setNews]               = useState([]);
   const [newsLoading, setNewsLoading] = useState(false);
+  const [showLoginPrompt, setShowLoginPrompt] = useState(false);
 
   useEffect(() => { fetchInfo();    }, [ticker]);
   useEffect(() => { fetchNews();    }, [ticker]);
-  useEffect(() => { checkWatchlist(); }, [ticker]);
+  useEffect(() => { 
+    if (!isDemoMode) checkWatchlist(); 
+  }, [ticker, isDemoMode]);
 
   const fetchInfo = async () => {
     setLoading(true);
@@ -254,19 +260,47 @@ export default function Stock() {
                   </p>
                 </div>
 
-                <button
-                  onClick={handleWatchlist}
-                  disabled={wlLoading}
-                  className={`flex items-center gap-2 text-sm px-4 py-2 rounded-lg border transition font-medium disabled:opacity-50 ${
-                    inWatchlist
-                      ? 'bg-yellow-500/20 text-yellow-400 border-yellow-500/40 hover:bg-red-500/10 hover:text-red-400 hover:border-red-500/40'
-                      : 'bg-gray-800 text-gray-300 border-gray-700 hover:bg-yellow-500/10 hover:text-yellow-400 hover:border-yellow-500/40'
-                  }`}
-                >
-                  <span>{inWatchlist ? '★' : '☆'}</span>
-                  <span>{wlLoading ? '...' : inWatchlist ? 'In Watchlist' : 'Add to Watchlist'}</span>
-                </button>
-                {wlMsg && <p className="text-xs text-green-400">{wlMsg}</p>}
+                {isDemoMode ? (
+                  <>
+                    <button
+                      onClick={() => setShowLoginPrompt(true)}
+                      className="flex items-center gap-2 text-sm px-4 py-2 rounded-lg border transition font-medium bg-gray-800 text-gray-300 border-gray-700 hover:bg-yellow-500/10 hover:text-yellow-400 hover:border-yellow-500/40"
+                    >
+                      <span>☆</span>
+                      <span>Add to Watchlist</span>
+                    </button>
+                    {showLoginPrompt && (
+                      <div className="absolute right-0 top-full mt-2 w-64 bg-gray-900/95 backdrop-blur-xl border border-gray-700 rounded-xl shadow-2xl z-50 p-4 animate-in fade-in slide-in-from-top-2 duration-200">
+                        <p className="text-white text-sm font-medium mb-2">Sign in to use watchlist</p>
+                        <p className="text-gray-500 text-xs mb-3">Create an account to track your favorite stocks</p>
+                        <div className="flex gap-2">
+                          <Link to="/login" className="flex-1 bg-gray-800 hover:bg-gray-700 text-white text-xs px-3 py-2 rounded-lg transition text-center">
+                            Sign In
+                          </Link>
+                          <Link to="/register" className="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white text-xs px-3 py-2 rounded-lg transition text-center">
+                            Sign Up
+                          </Link>
+                        </div>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <button
+                      onClick={handleWatchlist}
+                      disabled={wlLoading}
+                      className={`flex items-center gap-2 text-sm px-4 py-2 rounded-lg border transition font-medium disabled:opacity-50 ${
+                        inWatchlist
+                          ? 'bg-yellow-500/20 text-yellow-400 border-yellow-500/40 hover:bg-red-500/10 hover:text-red-400 hover:border-red-500/40'
+                          : 'bg-gray-800 text-gray-300 border-gray-700 hover:bg-yellow-500/10 hover:text-yellow-400 hover:border-yellow-500/40'
+                      }`}
+                    >
+                      <span>{inWatchlist ? '★' : '☆'}</span>
+                      <span>{wlLoading ? '...' : inWatchlist ? 'In Watchlist' : 'Add to Watchlist'}</span>
+                    </button>
+                    {wlMsg && <p className="text-xs text-green-400">{wlMsg}</p>}
+                  </>
+                )}
               </div>
             </div>
 

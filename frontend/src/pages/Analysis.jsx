@@ -10,6 +10,7 @@ import Navbar from '../components/Navbar.jsx';
 import { portfolioService, analysisService } from '../services/api.js';
 import { useTranslation } from '../context/LanguageContext.jsx';
 import { BarChart3 } from 'lucide-react';
+import { DEMO_PORTFOLIO } from '../App.jsx';
 
 const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4', '#f97316'];
 
@@ -314,32 +315,213 @@ function MarkowitzChart({ scatter, frontier, current, maxSharpe, minVol, t }) {
   );
 }
 
+// Generate mock analysis data for demo portfolio
+const generateDemoStats = () => {
+  const tickers = ['MSFT', 'NVDA', 'KO', 'JPM', 'V', 'WMT'];
+  const totalValue = DEMO_PORTFOLIO.total_value;
+  
+  // Calculate weights from holdings
+  const weights = {};
+  DEMO_PORTFOLIO.holdings.forEach(h => {
+    weights[h.ticker] = (h.current_value / totalValue) * 100;
+  });
+
+  // Sector allocation
+  const sectorMap = {};
+  DEMO_PORTFOLIO.holdings.forEach(h => {
+    sectorMap[h.sector] = (sectorMap[h.sector] || 0) + (h.current_value / totalValue) * 100;
+  });
+  const sector_allocation = Object.entries(sectorMap).map(([sector, percentage]) => ({ sector, percentage }));
+
+  // Mock correlation matrix
+  const correlation_matrix = [];
+  for (let i = 0; i < tickers.length; i++) {
+    for (let j = 0; j < tickers.length; j++) {
+      let correlation;
+      if (i === j) correlation = 1.0;
+      else if (tickers[i] === 'MSFT' && tickers[j] === 'NVDA' || tickers[i] === 'NVDA' && tickers[j] === 'MSFT') correlation = 0.75;
+      else if (tickers[i] === 'JPM' && tickers[j] === 'V' || tickers[i] === 'V' && tickers[j] === 'JPM') correlation = 0.68;
+      else if (tickers[i] === 'KO' && tickers[j] === 'WMT' || tickers[i] === 'WMT' && tickers[j] === 'KO') correlation = 0.45;
+      else correlation = 0.3 + Math.random() * 0.3;
+      correlation_matrix.push({ ticker1: tickers[i], ticker2: tickers[j], correlation });
+    }
+  }
+
+  // Mock evolution data (last 12 months)
+  const evolution = [];
+  const now = new Date();
+  let value = 100;
+  for (let i = 12; i >= 0; i--) {
+    const date = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    value = value * (1 + (Math.random() * 0.06 - 0.02));
+    evolution.push({ date: date.toISOString().split('T')[0], value: value / 100 });
+  }
+
+  return {
+    tickers,
+    weights,
+    sector_allocation,
+    correlation_matrix,
+    evolution,
+    metrics: {
+      annual_return: 12.5,
+      volatility: 18.3,
+      sharpe_ratio: 0.68,
+      sortino_ratio: 0.92,
+      beta: 0.95,
+      alpha: 2.1,
+      max_drawdown: -12.8,
+      var_95: -2.1,
+      calmar_ratio: 0.98,
+    },
+    interpretations: {
+      sharpe: 'Acceptable risk-adjusted returns',
+      beta: 'Moves with the market',
+      max_drawdown: 'Moderate peak-to-trough decline',
+      var_95: 'Potential daily loss at 95% confidence',
+    }
+  };
+};
+
+// Generate mock Monte Carlo data
+const generateDemoMonteCarlo = (simulations = 500, days = 252) => {
+  const initialValue = DEMO_PORTFOLIO.total_value;
+  const timeAxis = Array.from({ length: days }, (_, i) => i + 1);
+  
+  // Generate percentile paths
+  const paths = { p95: [], p75: [], p50: [], p25: [], p5: [] };
+  
+  timeAxis.forEach(day => {
+    const t = day / 252;
+    const drift = 0.10 * t; // 10% annual return
+    const vol = 0.18 * Math.sqrt(t);
+    
+    paths.p95.push(initialValue * Math.exp(drift + 1.645 * vol));
+    paths.p75.push(initialValue * Math.exp(drift + 0.674 * vol));
+    paths.p50.push(initialValue * Math.exp(drift));
+    paths.p25.push(initialValue * Math.exp(drift - 0.674 * vol));
+    paths.p5.push(initialValue * Math.exp(drift - 1.645 * vol));
+  });
+
+  const expectedValue = paths.p50[days - 1];
+  const expectedReturn = ((expectedValue - initialValue) / initialValue) * 100;
+
+  // Generate histogram
+  const histogram = [];
+  const bins = 20;
+  const minVal = paths.p5[days - 1];
+  const maxVal = paths.p95[days - 1];
+  const binWidth = (maxVal - minVal) / bins;
+  
+  for (let i = 0; i < bins; i++) {
+    histogram.push({
+      range_low: minVal + i * binWidth,
+      range_high: minVal + (i + 1) * binWidth,
+      pct: Math.exp(-Math.pow((i - bins/2) / (bins/4), 2) / 2) * 15, // Gaussian distribution
+    });
+  }
+
+  return {
+    days,
+    time_axis: timeAxis,
+    paths,
+    stats: {
+      initial_value: initialValue,
+      expected_value: expectedValue,
+      expected_return_pct: expectedReturn.toFixed(2),
+      prob_profit: 68,
+      var_95_pct: -8.5,
+      median_value: paths.p50[days - 1],
+      p5_value: paths.p5[days - 1],
+      p95_value: paths.p95[days - 1],
+    },
+    histogram,
+  };
+};
+
+// Generate mock Markowitz data
+const generateDemoMarkowitz = () => {
+  const tickers = ['MSFT', 'NVDA', 'KO', 'JPM', 'V', 'WMT'];
+  
+  // Current portfolio weights (equal weight)
+  const currentWeights = {};
+  tickers.forEach(t => currentWeights[t] = 16.67);
+  
+  // Max Sharpe portfolio (more tech)
+  const maxSharpeWeights = { MSFT: 30, NVDA: 25, KO: 10, JPM: 15, V: 12, WMT: 8 };
+  
+  // Min Volatility portfolio (more consumer staples)
+  const minVolWeights = { MSFT: 15, NVDA: 10, KO: 25, JPM: 15, V: 15, WMT: 20 };
+
+  // Generate efficient frontier points
+  const frontier = [];
+  for (let i = 0; i < 50; i++) {
+    const w = i / 49;
+    frontier.push({
+      volatility: 12 + w * 15,
+      return: 6 + w * 10,
+      sharpe: (6 + w * 10) / (12 + w * 15) * 10,
+    });
+  }
+
+  // Generate scatter points
+  const scatter = [];
+  for (let i = 0; i < 500; i++) {
+    const vol = 10 + Math.random() * 20;
+    const ret = 3 + Math.random() * 15;
+    scatter.push({ volatility: vol, return: ret, sharpe: ret / vol });
+  }
+
+  return {
+    tickers,
+    current_portfolio: {
+      volatility: 18.3,
+      return: 12.5,
+      sharpe: 0.68,
+      weights: currentWeights,
+    },
+    max_sharpe_portfolio: {
+      volatility: 20.1,
+      return: 15.8,
+      sharpe: 0.79,
+      weights: maxSharpeWeights,
+    },
+    min_vol_portfolio: {
+      volatility: 14.2,
+      return: 9.5,
+      sharpe: 0.67,
+      weights: minVolWeights,
+    },
+    frontier,
+    scatter,
+  };
+};
+
 // ─── MAIN COMPONENT ──────────────────────────────────────────
 export default function Analysis() {
   const { t } = useTranslation();
   const { user } = useAuth();
   const isDemoMode = !user;
 
-  const [portfolios, setPortfolios]       = useState([]);
-  const [selectedId, setSelectedId]       = useState(null);
-  const [stats, setStats]                 = useState(null);
+  const [portfolios, setPortfolios]       = useState(isDemoMode ? [DEMO_PORTFOLIO] : []);
+  const [selectedId, setSelectedId]       = useState(isDemoMode ? 'demo' : null);
+  const [stats, setStats]                 = useState(isDemoMode ? generateDemoStats() : null);
   const [loading, setLoading]             = useState(false);
   const [error, setError]                 = useState('');
 
-  const [mc, setMc]                       = useState(null);
+  const [mc, setMc]                       = useState(isDemoMode ? generateDemoMonteCarlo() : null);
   const [mcLoading, setMcLoading]         = useState(false);
   const [mcError, setMcError]             = useState('');
   const [mcSimulations, setMcSimulations] = useState(500);
   const [mcYears, setMcYears]             = useState(1);
 
-  const [mkw, setMkw]                     = useState(null);
+  const [mkw, setMkw]                     = useState(isDemoMode ? generateDemoMarkowitz() : null);
   const [mkwLoading, setMkwLoading]       = useState(false);
   const [mkwError, setMkwError]           = useState('');
   const [mkwMaxWeight, setMkwMaxWeight]   = useState(100);
   const [mkwMinWeight, setMkwMinWeight]   = useState(0);
 
   useEffect(() => {
-    // Skip API call in demo mode
     if (isDemoMode) return;
     portfolioService.getAll().then(res => {
       setPortfolios(res.data);
@@ -347,34 +529,17 @@ export default function Analysis() {
     });
   }, []);
 
-  // Demo mode UI
-  if (isDemoMode) {
-    return (
-      <div className="min-h-screen bg-gray-950">
-        <Navbar />
-        <div className="h-20" />
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
-          <div className="flex items-center justify-between mb-6">
-            <h1 className="text-xl sm:text-2xl font-bold text-white">{t('analysis.title')}</h1>
-          </div>
-          <div className="bg-gray-900/50 backdrop-blur-sm rounded-3xl p-16 border border-gray-800 border-dashed text-center">
-            <BarChart3 className="w-16 h-16 text-gray-600 mx-auto mb-6" />
-            <p className="text-gray-400 text-lg mb-4">Advanced analytics are available after login</p>
-            <p className="text-gray-500 text-sm mb-6">Create an account to access Monte Carlo simulations, Markowitz optimization, and portfolio statistics</p>
-            <Link to="/register"
-              className="bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 hover:to-emerald-400 
-                text-white px-8 py-4 rounded-xl transition-all duration-200 font-medium
-                shadow-lg shadow-emerald-500/20 hover:shadow-emerald-500/40 hover:scale-105 inline-block">
-              Sign Up Free
-            </Link>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
   useEffect(() => {
     if (!selectedId) return;
+    
+    // Demo mode: use mock data
+    if (isDemoMode) {
+      setStats(generateDemoStats());
+      setMc(generateDemoMonteCarlo(mcSimulations, Math.round(mcYears * 252)));
+      setMkw(generateDemoMarkowitz());
+      return;
+    }
+    
     setStats(null); setMc(null); setMkw(null);
     setError(''); setMcError(''); setMkwError('');
 
@@ -395,7 +560,7 @@ export default function Analysis() {
       .then(res => setMkw(res.data))
       .catch(err => setMkwError(err?.response?.data?.detail || t('analysis.mkw.error')))
       .finally(() => setMkwLoading(false));
-  }, [selectedId]);
+  }, [selectedId, isDemoMode]);
 
   const fmt      = (val, dec = 2) => val != null ? Number(val).toFixed(dec) : 'N/A';
   const fmtMoney = val => val != null ? `$${Number(val).toLocaleString('en-US', { maximumFractionDigits: 0 })}` : 'N/A';
@@ -559,6 +724,13 @@ export default function Analysis() {
                 <button
                   onClick={() => {
                     setMc(null); setMcError(''); setMcLoading(true);
+                    if (isDemoMode) {
+                      setTimeout(() => {
+                        setMc(generateDemoMonteCarlo(mcSimulations, Math.round(mcYears * 252)));
+                        setMcLoading(false);
+                      }, 800);
+                      return;
+                    }
                     analysisService.getMonteCarlo(selectedId, mcSimulations, Math.round(mcYears * 252))
                       .then(res => setMc(res.data))
                       .catch(err => setMcError(err?.response?.data?.detail || t('analysis.mc.error')))
@@ -698,6 +870,13 @@ export default function Analysis() {
                 <button
                   onClick={() => {
                     setMkw(null); setMkwError(''); setMkwLoading(true);
+                    if (isDemoMode) {
+                      setTimeout(() => {
+                        setMkw(generateDemoMarkowitz());
+                        setMkwLoading(false);
+                      }, 800);
+                      return;
+                    }
                     analysisService.getMarkowitz(selectedId, mkwMaxWeight, mkwMinWeight)
                       .then(res => setMkw(res.data))
                       .catch(err => setMkwError(err?.response?.data?.detail || t('analysis.mkw.error')))
