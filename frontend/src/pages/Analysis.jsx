@@ -439,57 +439,133 @@ const generateDemoMonteCarlo = (simulations = 500, days = 252) => {
   };
 };
 
+// Stock expected returns and volatilities (annual %)
+const STOCK_PARAMS = {
+  MSFT: { ret: 14, vol: 22 },
+  NVDA: { ret: 25, vol: 35 },
+  KO:   { ret: 8,  vol: 12 },
+  JPM:  { ret: 12, vol: 18 },
+  V:    { ret: 13, vol: 16 },
+  WMT:  { ret: 10, vol: 14 },
+};
+
+// Correlation matrix (simplified)
+const CORRELATIONS = {
+  MSFT: { NVDA: 0.75, KO: 0.25, JPM: 0.35, V: 0.30, WMT: 0.20 },
+  NVDA: { MSFT: 0.75, KO: 0.20, JPM: 0.30, V: 0.35, WMT: 0.15 },
+  KO:   { MSFT: 0.25, NVDA: 0.20, JPM: 0.40, V: 0.35, WMT: 0.45 },
+  JPM:  { MSFT: 0.35, NVDA: 0.30, KO: 0.40, V: 0.65, WMT: 0.30 },
+  V:    { MSFT: 0.30, NVDA: 0.35, KO: 0.35, JPM: 0.65, WMT: 0.25 },
+  WMT:  { MSFT: 0.20, NVDA: 0.15, KO: 0.45, JPM: 0.30, V: 0.25 },
+};
+
+// Generate random portfolio weights that sum to 100%
+const generateRandomWeights = (tickers) => {
+  let weights = tickers.map(() => Math.random());
+  const sum = weights.reduce((a, b) => a + b, 0);
+  weights = weights.map(w => (w / sum) * 100);
+  const result = {};
+  tickers.forEach((t, i) => result[t] = parseFloat(weights[i].toFixed(2)));
+  return result;
+};
+
+// Calculate portfolio return and volatility
+const calculatePortfolioStats = (weights) => {
+  const tickers = Object.keys(weights);
+  
+  // Portfolio return = weighted average
+  let portReturn = 0;
+  tickers.forEach(t => {
+    portReturn += (weights[t] / 100) * STOCK_PARAMS[t].ret;
+  });
+  
+  // Portfolio variance calculation
+  let variance = 0;
+  tickers.forEach(i => {
+    tickers.forEach(j => {
+      const cov = i === j 
+        ? Math.pow(STOCK_PARAMS[i].vol, 2)
+        : STOCK_PARAMS[i].vol * STOCK_PARAMS[j].vol * (CORRELATIONS[i][j] || 0);
+      variance += (weights[i] / 100) * (weights[j] / 100) * cov;
+    });
+  });
+  
+  const volatility = Math.sqrt(variance);
+  const sharpe = (portReturn - 2) / volatility; // Assuming 2% risk-free rate
+  
+  return { return: portReturn, volatility, sharpe };
+};
+
 // Generate mock Markowitz data
 const generateDemoMarkowitz = () => {
   const tickers = ['MSFT', 'NVDA', 'KO', 'JPM', 'V', 'WMT'];
   
-  // Current portfolio weights (equal weight)
+  // Current portfolio weights (based on actual demo holdings)
+  const totalValue = DEMO_PORTFOLIO.total_value;
   const currentWeights = {};
-  tickers.forEach(t => currentWeights[t] = 16.67);
+  DEMO_PORTFOLIO.holdings.forEach(h => {
+    currentWeights[h.ticker] = parseFloat(((h.current_value / totalValue) * 100).toFixed(2));
+  });
   
-  // Max Sharpe portfolio (more tech)
-  const maxSharpeWeights = { MSFT: 30, NVDA: 25, KO: 10, JPM: 15, V: 12, WMT: 8 };
+  // Calculate current portfolio stats
+  const currentStats = calculatePortfolioStats(currentWeights);
   
-  // Min Volatility portfolio (more consumer staples)
-  const minVolWeights = { MSFT: 15, NVDA: 10, KO: 25, JPM: 15, V: 15, WMT: 20 };
-
-  // Generate efficient frontier points
-  const frontier = [];
-  for (let i = 0; i < 50; i++) {
-    const w = i / 49;
-    frontier.push({
-      volatility: 12 + w * 15,
-      return: 6 + w * 10,
-      sharpe: (6 + w * 10) / (12 + w * 15) * 10,
-    });
-  }
-
-  // Generate scatter points
+  // Max Sharpe portfolio (optimized via simulation)
+  let maxSharpeWeights = null;
+  let maxSharpeStats = { sharpe: -Infinity };
+  
+  // Min volatility portfolio
+  let minVolWeights = null;
+  let minVolStats = { volatility: Infinity };
+  
+  // Generate scatter points from random portfolios
   const scatter = [];
-  for (let i = 0; i < 500; i++) {
-    const vol = 10 + Math.random() * 20;
-    const ret = 3 + Math.random() * 15;
-    scatter.push({ volatility: vol, return: ret, sharpe: ret / vol });
+  for (let i = 0; i < 2000; i++) {
+    const weights = generateRandomWeights(tickers);
+    const stats = calculatePortfolioStats(weights);
+    scatter.push({ ...stats });
+    
+    if (stats.sharpe > maxSharpeStats.sharpe) {
+      maxSharpeStats = stats;
+      maxSharpeWeights = weights;
+    }
+    if (stats.volatility < minVolStats.volatility) {
+      minVolStats = stats;
+      minVolWeights = weights;
+    }
   }
+  
+  // Generate efficient frontier (upper envelope of scatter)
+  const frontier = [];
+  const volBuckets = {};
+  scatter.forEach(p => {
+    const bucket = Math.round(p.volatility);
+    if (!volBuckets[bucket] || p.return > volBuckets[bucket].return) {
+      volBuckets[bucket] = p;
+    }
+  });
+  Object.values(volBuckets)
+    .sort((a, b) => a.volatility - b.volatility)
+    .forEach(p => frontier.push(p));
 
   return {
     tickers,
     current_portfolio: {
-      volatility: 18.3,
-      return: 12.5,
-      sharpe: 0.68,
+      volatility: parseFloat(currentStats.volatility.toFixed(2)),
+      return: parseFloat(currentStats.return.toFixed(2)),
+      sharpe: parseFloat(currentStats.sharpe.toFixed(3)),
       weights: currentWeights,
     },
     max_sharpe_portfolio: {
-      volatility: 20.1,
-      return: 15.8,
-      sharpe: 0.79,
+      volatility: parseFloat(maxSharpeStats.volatility.toFixed(2)),
+      return: parseFloat(maxSharpeStats.return.toFixed(2)),
+      sharpe: parseFloat(maxSharpeStats.sharpe.toFixed(3)),
       weights: maxSharpeWeights,
     },
     min_vol_portfolio: {
-      volatility: 14.2,
-      return: 9.5,
-      sharpe: 0.67,
+      volatility: parseFloat(minVolStats.volatility.toFixed(2)),
+      return: parseFloat(minVolStats.return.toFixed(2)),
+      sharpe: parseFloat(minVolStats.sharpe.toFixed(3)),
       weights: minVolWeights,
     },
     frontier,

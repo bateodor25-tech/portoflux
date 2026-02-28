@@ -10,7 +10,8 @@
     "login": "Autentificare",
     "register": "Inregistrare",
     "search": "Cauta ticker... AAPL",
-    "searching": "Se cauta..."
+    "searching": "Se cauta...",
+    "notFound": "Simbol negasit"
   },
   "auth": {
     "loginSubtitle": "Bine ai revenit",

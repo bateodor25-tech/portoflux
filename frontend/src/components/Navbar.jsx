@@ -69,7 +69,7 @@ export default function Navbar() {
       const res = await stockService.search(query.trim());
       setResult(res.data);
     } catch {
-      setResult({ error: 'Ticker negasit' });
+      setResult({ error: t('nav.notFound') });
     } finally {
       setSearching(false);
     }

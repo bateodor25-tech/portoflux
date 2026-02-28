@@ -10,7 +10,8 @@
     "login": "Login",
     "register": "Register",
     "search": "Search ticker... AAPL",
-    "searching": "Searching..."
+    "searching": "Searching...",
+    "notFound": "Ticker not found"
   },
   "auth": {
     "loginSubtitle": "Welcome back",
