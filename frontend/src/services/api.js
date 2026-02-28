@@ -71,6 +71,8 @@ export const analysisService = {
 export const stockService = {
   getInfo:      (ticker) => api.get(`/stocks/${ticker}/info`),
   getHistory:   (ticker, period = '1y') => api.get(`/stocks/${ticker}/history?period=${period}`),
+  getIntraday:  (ticker) => api.get(`/stocks/${ticker}/intraday`),
+  getNews:      (ticker) => api.get(`/stocks/${ticker}/news`),
   search:       (query) => api.get(`/stocks/search/${query}`),
   getFluxScore: (ticker) => api.get(`/stocks/${ticker}/flux-score`),
   getCandles:   (ticker, resolution, days) => api.get(`/stocks/${ticker}/candles`, { params: { resolution, days } }),

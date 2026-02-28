@@ -5,6 +5,7 @@ import numpy as np
 import auth
 import models
 import os
+import time
 from datetime import datetime, timedelta
 
 router = APIRouter(prefix="/stocks", tags=["Stocks"])
@@ -71,14 +72,12 @@ def get_stock_info(
     try:
         t = ticker.upper()
 
-        # Finnhub - pret curent + profil de baza
         profile = finnhub_get("/stock/profile2", {"symbol": t})
         quote = finnhub_get("/quote", {"symbol": t})
 
         if not profile.get("name"):
             raise HTTPException(status_code=404, detail=f"Ticker {t} negasit")
 
-        # SimFin - ratios/metrici fundamentale
         ratio_data = {}
         try:
             sf_ratios = simfin_get("/companies/ratios/compact", {"ticker": t})
@@ -91,7 +90,6 @@ def get_stock_info(
         except Exception:
             pass
 
-        # SimFin - income statement TTM
         fin_data = {}
         try:
             sf_fin = simfin_get("/companies/statements/compact", {
@@ -108,7 +106,6 @@ def get_stock_info(
         except Exception:
             pass
 
-        # Finnhub metrics - fallback
         metrics = {}
         try:
             metrics_data = finnhub_get("/stock/metric", {"symbol": t, "metric": "all"})
@@ -126,13 +123,17 @@ def get_stock_info(
                             continue
             return None
 
-        # Profit margin: SimFin da ca procent (ex: 53.2), Finnhub ca zecimala (0.532)
-        # Normalizam totul la procente pentru afisare consistenta
         pm_raw = get_val("Net Profit Margin", "netProfitMarginTTM")
         pm = pm_raw if pm_raw is not None and abs(pm_raw) > 1 else (pm_raw * 100 if pm_raw is not None else None)
 
         roe_raw = get_val("Return on Equity", "roeTTM")
         roe = roe_raw if roe_raw is not None and abs(roe_raw) > 1 else (roe_raw * 100 if roe_raw is not None else None)
+
+        roa_raw = get_val("Return on Assets", "ROA", "roaTTM")
+        roa = roa_raw if roa_raw is not None and abs(roa_raw) > 1 else (roa_raw * 100 if roa_raw is not None else None)
+
+        om_raw = get_val("Operating Margin", "operatingMarginTTM")
+        om = om_raw if om_raw is not None and abs(om_raw) > 1 else (om_raw * 100 if om_raw is not None else None)
 
         revenue_raw = get_val("Revenue", "Total Revenue", "revenuePerShareTTM")
         rev_growth_raw = get_val("Revenue Growth (YoY)", "revenueGrowthTTMYoy")
@@ -147,6 +148,9 @@ def get_stock_info(
             "website": profile.get("weburl"),
             "country": profile.get("country"),
             "currency": profile.get("currency", "USD"),
+            "exchange": profile.get("exchange"),
+            "ipo": profile.get("ipo"),
+            "shares_outstanding": clean_value(profile.get("shareOutstanding")),
             "current_price": clean_value(quote.get("c")),
             "previous_close": clean_value(quote.get("pc")),
             "open": clean_value(quote.get("o")),
@@ -164,14 +168,19 @@ def get_stock_info(
             "revenue": clean_value(revenue_raw),
             "revenue_growth": clean_value(rev_growth),
             "profit_margin": clean_value(pm),
-            "operating_margin": clean_value(get_val("Operating Margin", "operatingMarginTTM")),
+            "operating_margin": clean_value(om),
             "roe": clean_value(roe),
-            "roa": clean_value(get_val("Return on Assets", "ROA", "roaTTM")),
+            "roa": clean_value(roa),
+            "roic": clean_value(get_val("Return on Invested Capital", "ROIC")),
             "debt_to_equity": clean_value(get_val("Debt to Equity", "D/E (Book)", "totalDebt/totalEquityQuarterly")),
+            "current_ratio": clean_value(get_val("Current Ratio", "currentRatioQuarterly")),
+            "quick_ratio": clean_value(get_val("Quick Ratio", "quickRatioQuarterly")),
             "free_cash_flow": clean_value(get_val("Free Cash Flow", "FCF Per Share Basic")),
             "dividend_yield": clean_value(get_val("Dividend Yield", "dividendYieldIndicatedAnnual")),
             "payout_ratio": clean_value(get_val("Dividend Payout Ratio")),
             "beta": clean_value(metrics.get("beta")),
+            "avg_volume_10d": clean_value(metrics.get("10DayAverageTradingVolume")),
+            "avg_volume_3m": clean_value(metrics.get("3MonthAverageTradingVolume")),
         }
     except HTTPException:
         raise
@@ -180,23 +189,26 @@ def get_stock_info(
 
 
 # ─── PRETURI ISTORICE ────────────────────────────────────────
+# Perioade suportate: 1w, 1mo, 3mo, 6mo, 1y, 2y, 5y, all
 
 @router.get("/{ticker}/history")
 def get_stock_history(
     ticker: str,
-    period: str = Query(default="1y", enum=["1mo", "3mo", "6mo", "1y", "2y", "5y"]),
+    period: str = Query(default="1y", enum=["1w", "1mo", "3mo", "6mo", "1y", "2y", "5y", "all"]),
     current_user: models.User = Depends(auth.get_current_user)
 ):
     try:
         t = ticker.upper()
 
-        period_days = {"1mo": 30, "3mo": 90, "6mo": 180, "1y": 365, "2y": 730, "5y": 1825}
+        period_days = {
+            "1w": 7, "1mo": 30, "3mo": 90, "6mo": 180,
+            "1y": 365, "2y": 730, "5y": 1825, "all": 5000
+        }
         days = period_days.get(period, 365)
         cutoff = datetime.now() - timedelta(days=days)
         start_date = cutoff.strftime("%Y-%m-%d")
         end_date = datetime.now().strftime("%Y-%m-%d")
 
-        # SimFin - preturi zilnice
         data = simfin_get("/companies/prices/compact", {
             "ticker": t,
             "start": start_date,
@@ -298,6 +310,105 @@ def get_stock_history(
         raise HTTPException(status_code=500, detail=str(e))
 
 
+# ─── INTRADAY (1D) ───────────────────────────────────────────
+# Finnhub stock/candle cu resolution=60 (hourly), ultimele 48h
+
+@router.get("/{ticker}/intraday")
+def get_intraday(
+    ticker: str,
+    current_user: models.User = Depends(auth.get_current_user)
+):
+    t = ticker.upper()
+    to_ts = int(time.time())
+    from_ts = to_ts - 172800  # 48h in urma (garantam date pt ziua curenta de tranzactionare)
+
+    try:
+        data = finnhub_get("/stock/candle", {
+            "symbol": t,
+            "resolution": "60",
+            "from": from_ts,
+            "to": to_ts,
+        })
+
+        if data.get("s") != "ok":
+            raise HTTPException(status_code=404, detail="No intraday data available")
+
+        timestamps = data.get("t", [])
+        closes = data.get("c", [])
+        opens = data.get("o", [])
+        highs = data.get("h", [])
+        lows = data.get("l", [])
+        volumes = data.get("v", [])
+
+        result = []
+        for i, ts in enumerate(timestamps):
+            dt = datetime.utcfromtimestamp(ts)
+            result.append({
+                "time": ts,
+                "date": dt.strftime("%m/%d %H:%M"),
+                "open": clean_value(opens[i]) if i < len(opens) else None,
+                "high": clean_value(highs[i]) if i < len(highs) else None,
+                "low": clean_value(lows[i]) if i < len(lows) else None,
+                "close": clean_value(closes[i]) if i < len(closes) else None,
+                "volume": int(volumes[i]) if i < len(volumes) else 0,
+            })
+
+        result = [r for r in result if r["close"] is not None]
+        return {"ticker": t, "resolution": "60", "data": result}
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# ─── NEWS ────────────────────────────────────────────────────
+# Finnhub company-news, ultimele 30 zile, max 10 articole
+
+@router.get("/{ticker}/news")
+def get_stock_news(
+    ticker: str,
+    current_user: models.User = Depends(auth.get_current_user)
+):
+    t = ticker.upper()
+    from_date = (datetime.now() - timedelta(days=30)).strftime("%Y-%m-%d")
+    to_date = datetime.now().strftime("%Y-%m-%d")
+
+    try:
+        news = finnhub_get("/company-news", {
+            "symbol": t,
+            "from": from_date,
+            "to": to_date,
+        })
+
+        filtered = []
+        seen = set()
+        for item in news:
+            headline = item.get("headline", "").strip()
+            url = item.get("url", "")
+            if not headline or not url or headline in seen:
+                continue
+            seen.add(headline)
+            summary = item.get("summary", "")
+            filtered.append({
+                "id": item.get("id"),
+                "headline": headline,
+                "summary": summary[:250] if summary else "",
+                "source": item.get("source", ""),
+                "url": url,
+                "image": item.get("image", ""),
+                "datetime": item.get("datetime"),
+                "category": item.get("category", ""),
+            })
+            if len(filtered) >= 10:
+                break
+
+        return filtered
+
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 # ─── SEARCH ──────────────────────────────────────────────────
 
 @router.get("/search/{query}")
@@ -327,17 +438,6 @@ def search_ticker(
 
 
 # ─── FLUX SCORE ──────────────────────────────────────────────
-#
-# Formula:
-#   VALUE    = (rank_Graham_Upside + rank_PB_inv + rank_PS_inv) / 3
-#   GROWTH   = (rank_Revenue_CAGR + rank_EPS_Growth + rank_ROIC + rank_Momentum) / 4
-#   FINAL    = (VALUE + GROWTH) / 2
-#
-# Surse date:
-#   - Finnhub /stock/metric  -> P/B, P/S, EPS, revenue growth, ROE (rapid, fara rate limit sever)
-#   - Finnhub /quote         -> pret curent
-#   - SimFin prices          -> momentum 6M/12M
-#   - SimFin ratios/pl/cf    -> ROIC, Revenue CAGR, FCF CAGR (cu fallback la Finnhub)
 
 @router.get("/{ticker}/flux-score")
 def get_flux_score(
@@ -347,25 +447,21 @@ def get_flux_score(
     try:
         t = ticker.upper()
 
-        # ── 1. Peers ─────────────────────────────────────────
         try:
             peers_raw = finnhub_get("/stock/peers", {"symbol": t})
             all_tickers = list(dict.fromkeys([t] + [p for p in peers_raw if p != t]))[:16]
         except Exception:
             all_tickers = [t]
 
-        # ── 2. fetch_fundamentals folosind Finnhub ca sursa primara ──
         def fetch_fundamentals(tick: str) -> dict:
             result = {"ticker": tick}
             try:
-                # Finnhub quote (pret)
                 try:
                     q = finnhub_get("/quote", {"symbol": tick})
                     result["price"] = clean_value(q.get("c"))
                 except Exception:
                     result["price"] = None
 
-                # Finnhub metrics - sursa PRIMARA pentru ratios
                 fh_metrics = {}
                 try:
                     m = finnhub_get("/stock/metric", {"symbol": tick, "metric": "all"})
@@ -385,29 +481,22 @@ def get_flux_score(
                                 continue
                     return None
 
-                # P/B si P/S din Finnhub (inversat in formula)
                 result["pb"] = fh("pbQuarterly", "pb")
                 result["ps"] = fh("psTTM", "ps")
-
-                # EPS din Finnhub
                 result["eps"] = fh("epsBasicExclExtraItemsTTM", "epsTTM", "epsInclExtraItemsTTM")
 
-                # Revenue Growth YoY din Finnhub (procent)
                 rev_growth_raw = fh("revenueGrowthTTMYoy", "revenueGrowth5Y")
                 if rev_growth_raw is not None:
-                    # Finnhub returneaza ca zecimala (ex: 0.08 = 8%) sau procent
                     result["revenue_cagr"] = rev_growth_raw if abs(rev_growth_raw) > 1 else rev_growth_raw * 100
                 else:
                     result["revenue_cagr"] = None
 
-                # ROE ca proxy pentru ROIC din Finnhub
                 roe_raw = fh("roeTTM", "roe5Y")
                 if roe_raw is not None:
                     result["roic"] = roe_raw if abs(roe_raw) > 1 else roe_raw * 100
                 else:
                     result["roic"] = None
 
-                # SimFin - doar pentru FCF CAGR si ROIC mai precis (optional, cu timeout scurt)
                 try:
                     sf_ratios = simfin_get("/companies/ratios/compact", {"ticker": tick})
                     if sf_ratios and len(sf_ratios) > 0:
@@ -417,7 +506,6 @@ def get_flux_score(
                         if cols and rows:
                             rd = dict(zip(cols, rows[-1]))
 
-                            # Override ROIC cu SimFin daca disponibil (mai precis)
                             for key in ["Return on Invested Capital", "ROIC", "Return on Equity"]:
                                 v = rd.get(key)
                                 if v is not None:
@@ -429,7 +517,6 @@ def get_flux_score(
                                     except (TypeError, ValueError):
                                         continue
 
-                            # Override Revenue CAGR cu SimFin daca disponibil
                             for key in ["Revenue Growth (YoY)", "Revenue Growth"]:
                                 v = rd.get(key)
                                 if v is not None:
@@ -441,7 +528,6 @@ def get_flux_score(
                                     except (TypeError, ValueError):
                                         continue
 
-                            # P/B si P/S override cu SimFin
                             for sf_key, res_key in [("P/B", "pb"), ("Price to Book Value", "pb"),
                                                      ("P/S", "ps"), ("Price to Sales", "ps")]:
                                 if result.get(res_key) is None:
@@ -456,16 +542,12 @@ def get_flux_score(
                 except Exception:
                     pass
 
-                # EPS Growth YoY din Finnhub (inlocuieste FCF CAGR - mai stabil pentru peers)
-                # epsGrowthTTMYoy = crestere EPS TTM fata de aceeasi perioada an trecut
                 eps_growth_raw = fh("epsGrowthTTMYoy", "epsGrowth3Y", "epsGrowth5Y")
                 if eps_growth_raw is not None:
-                    # Finnhub returneaza ca zecimala (0.15 = 15%) sau procent
                     result["eps_growth"] = eps_growth_raw if abs(eps_growth_raw) > 1 else eps_growth_raw * 100
                 else:
                     result["eps_growth"] = None
 
-                # Graham Upside = (EPS * (8.5 + 2g) - Price) / Price
                 eps   = result.get("eps")
                 price = result.get("price")
                 g     = result.get("revenue_cagr")
@@ -481,7 +563,6 @@ def get_flux_score(
 
             return result
 
-        # ── 3. Momentum din SimFin prices ────────────────────
         def fetch_momentum(tick: str) -> dict:
             try:
                 end_date   = datetime.now().strftime("%Y-%m-%d")
@@ -547,7 +628,6 @@ def get_flux_score(
             except Exception:
                 return {}
 
-        # ── 4. Fetch toti peers ───────────────────────────────
         peers_data = []
         for tick in all_tickers:
             try:
@@ -557,7 +637,6 @@ def get_flux_score(
             except Exception:
                 peers_data.append({"ticker": tick})
 
-        # ── 5. Percentile rank ────────────────────────────────
         def percentile_rank(all_vals: list, target_val, inverted=False) -> float:
             valid = []
             for v in all_vals:
@@ -571,7 +650,7 @@ def get_flux_score(
                     continue
 
             if not valid or target_val is None:
-                return None   # None = date lipsa, nu default 50
+                return None
 
             try:
                 tv = float(target_val)
@@ -599,7 +678,6 @@ def get_flux_score(
         rank_roic     = percentile_rank(all_vals("roic"),          target.get("roic"),          inverted=False)
         rank_momentum = percentile_rank(all_vals("momentum"),      target.get("momentum"),      inverted=False)
 
-        # ── 6. Scoruri compuse (ignora metricele lipsa) ───────
         def avg_ranks(*ranks):
             valid = [r for r in ranks if r is not None]
             return sum(valid) / len(valid) if valid else 50.0
@@ -608,7 +686,6 @@ def get_flux_score(
         growth_score = avg_ranks(rank_rev_cagr, rank_eps_growth, rank_roic, rank_momentum)
         final_score  = (value_score + growth_score) / 2
 
-        # ── 7. Badge ──────────────────────────────────────────
         if final_score >= 80:
             badge = {"label": "Strong Buy", "color": "green"}
         elif final_score >= 60:
@@ -656,9 +733,9 @@ def get_flux_score(
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Eroare Flux Score: {str(e)}")
+
+
 # ─── CANDLE DATA (SimFin) ──────────────────────────────────
-# Fetch extra days (+ 250) so MA200 can be computed properly
-# Returns only candles in requested window, indicators computed on full series
 
 @router.get("/{ticker}/candles")
 def get_candles(
@@ -670,7 +747,6 @@ def get_candles(
     try:
         t = ticker.upper()
 
-        # Fetch extra 260 trading days so MA200 is valid from day 1 of the window
         fetch_days = days + 260
         end_date   = datetime.now().strftime("%Y-%m-%d")
         start_date = (datetime.now() - timedelta(days=fetch_days)).strftime("%Y-%m-%d")
@@ -691,7 +767,6 @@ def get_candles(
         if not cols or not rows:
             raise HTTPException(status_code=404, detail=f"Empty data for {t}")
 
-        # Build flexible column map (lowercase)
         col_map = {c.lower().strip(): i for i, c in enumerate(cols)}
 
         def get_col(row, *names):
@@ -704,11 +779,9 @@ def get_candles(
                         continue
             return None
 
-        # Debug: log available columns
         import logging
         logging.info(f"SimFin columns for {t}: {cols}")
 
-        # Parse daily OHLCV
         daily = []
         cutoff_date = (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d")
 
@@ -729,7 +802,6 @@ def get_candles(
             high_val  = get_col(row, "high")  or close_val
             low_val   = get_col(row, "low")   or close_val
 
-            # Volume — try many possible column names SimFin uses
             vol_val = get_col(row,
                 "volume", "adj. volume", "shares traded",
                 "shares outstanding", "vol"
@@ -737,7 +809,6 @@ def get_candles(
 
             try:
                 dt = datetime.strptime(date_str[:10], "%Y-%m-%d")
-                # UTC midnight timestamp (avoids timezone offset issues)
                 ts = int((dt - datetime(1970, 1, 1)).total_seconds())
             except ValueError:
                 continue
@@ -758,7 +829,6 @@ def get_candles(
 
         daily.sort(key=lambda x: x["time"])
 
-        # ── Aggregate W / M ────────────────────────────────
         def aggregate(rows_in, period):
             buckets = {}
             for r in rows_in:
@@ -777,7 +847,6 @@ def get_candles(
                 g = buckets[key]
                 dt_key = datetime.strptime(key, "%Y-%m-%d")
                 ts = int((dt_key - datetime(1970, 1, 1)).total_seconds())
-                # A bucket is "in_window" if ANY day in it is in window
                 in_win = any(r["in_window"] for r in g)
                 out.append({
                     "time":      ts,
@@ -801,7 +870,6 @@ def get_candles(
         if not all_candles:
             raise HTTPException(status_code=404, detail="No candles after aggregation")
 
-        # ── Compute indicators on FULL series (for valid MA200) ──
         closes_series = pd.Series([c["close"] for c in all_candles])
 
         ma21   = closes_series.rolling(21).mean()
@@ -813,7 +881,6 @@ def get_candles(
         macd_line, signal_line = calculate_macd(closes_series)
         macd_hist = macd_line - signal_line
 
-        # EMA 9 for extra indicator
         ema9 = closes_series.ewm(span=9, adjust=False).mean()
 
         def safe(series, i):
@@ -836,7 +903,6 @@ def get_candles(
             c["macd_signal"] = safe(signal_line, i)
             c["macd_hist"]   = safe(macd_hist,   i)
 
-        # ── Return only candles in requested window ────────
         result = [c for c in all_candles if c.get("in_window", True)]
         for c in result:
             c.pop("date",      None)
