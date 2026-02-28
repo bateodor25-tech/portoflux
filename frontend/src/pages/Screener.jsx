@@ -544,7 +544,7 @@ export default function Screener() {
         <SaveModal visible onSave={handleSaveScreener} onClose={() => setShowSaveModal(false)} t={t} />
       )}
 
-      <div className="pt-20 max-w-screen-2xl mx-auto px-6 py-8">
+      <div className="pt-20 max-w-screen-2xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
         {/* ── HEADER ─────────────────────────────────────── */}
         <ScrollReveal animation="slide-up">
           <div className="flex items-center justify-between mb-8 flex-wrap gap-4">
@@ -627,11 +627,11 @@ export default function Screener() {
           </div>
         </ScrollReveal>
 
-        <div className="flex gap-6">
+        <div className="flex flex-col lg:flex-row gap-4 sm:gap-6">
           {/* ── FILTER PANEL ───────────────────────────── */}
-          <ScrollReveal animation="slide-right" className="w-60 shrink-0">
-            <div className="bg-gray-900/50 backdrop-blur-sm rounded-2xl border border-gray-700/50 p-5 
-              sticky top-24 max-h-[calc(100vh-140px)] overflow-y-auto custom-scrollbar">
+          <ScrollReveal animation="slide-right" className="w-full lg:w-60 shrink-0">
+            <div className="bg-gray-900/50 backdrop-blur-sm rounded-2xl border border-gray-700/50 p-4 sm:p-5 
+              lg:sticky lg:top-24 max-h-[calc(100vh-140px)] overflow-y-auto custom-scrollbar">
               <div className="flex items-center justify-between mb-5">
                 <h2 className="text-sm font-semibold text-white flex items-center gap-2">
                   <Filter className="w-4 h-4 text-emerald-400" />

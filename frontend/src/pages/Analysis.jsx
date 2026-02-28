@@ -393,13 +393,13 @@ export default function Analysis() {
   return (
     <div className="min-h-screen bg-gray-950">
       <Navbar />
-      <div className="pt-20 max-w-7xl mx-auto px-6 py-8">
+      <div className="pt-20 max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
 
         {/* Header */}
-        <div className="flex items-center justify-between mb-6">
-          <h1 className="text-2xl font-bold text-white">{t('analysis.title')}</h1>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+          <h1 className="text-xl sm:text-2xl font-bold text-white">{t('analysis.title')}</h1>
           <select value={selectedId ?? ''} onChange={e => setSelectedId(Number(e.target.value))}
-            className="bg-gray-800 border border-gray-700 rounded-lg px-4 py-2 text-white text-sm focus:outline-none focus:border-blue-500">
+            className="bg-gray-800 border border-gray-700 rounded-lg px-4 py-2 text-white text-sm focus:outline-none focus:border-emerald-500 w-full sm:w-auto">
             {portfolios.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
         </div>
@@ -410,7 +410,7 @@ export default function Analysis() {
         {/* ── STATISTICI ─────────────────────────────────── */}
         {!loading && !error && stats && (
           <>
-            <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-6">
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3 sm:gap-4 mb-6">
               <MetricCard label={t('analysis.annualReturn')} value={`${fmt(stats.metrics.annual_return)}%`}
                 interpretation={stats.metrics.annual_return > 0 ? t('analysis.positive') : t('analysis.negative')}
                 positive={stats.metrics.annual_return > 0} />
@@ -427,7 +427,7 @@ export default function Analysis() {
                 positive={stats.metrics.alpha > 0} />
             </div>
 
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4 mb-6">
               <MetricCard label={t('analysis.sortino')} value={fmt(stats.metrics.sortino_ratio)}
                 interpretation={stats.metrics.sortino_ratio > 1 ? t('analysis.good') : t('analysis.acceptable')}
                 positive={stats.metrics.sortino_ratio > 1} />

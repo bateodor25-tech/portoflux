@@ -284,8 +284,8 @@ function HoldingsTable({ portfolioId, t }) {
 
       {holdings?.holdings?.length > 0 ? (
         <ScrollReveal animation="fade">
-          <div className="overflow-x-auto rounded-2xl border border-gray-700/50 bg-gray-900/50 backdrop-blur-sm">
-            <table className="w-full text-sm">
+          <div className="overflow-x-auto -mx-4 sm:mx-0 px-4 sm:px-0 rounded-2xl border border-gray-700/50 bg-gray-900/50 backdrop-blur-sm">
+            <table className="w-full text-sm min-w-[800px] sm:min-w-0">
               <thead>
                 <tr className="text-gray-500 border-b border-gray-800 bg-gray-800/50">
                   <th className="text-left pb-4 pt-4 px-4 font-medium">{t('dashboard.ticker')}</th>
@@ -353,9 +353,9 @@ function HoldingsTable({ portfolioId, t }) {
       )}
 
       <button onClick={() => setShowAddModal(true)}
-        className="mt-6 bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 hover:to-emerald-400 
+        className="mt-6 w-full sm:w-auto bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 hover:to-emerald-400 
           text-white text-sm px-6 py-3 rounded-xl transition-all duration-200 font-medium
-          shadow-lg shadow-emerald-500/20 hover:shadow-emerald-500/40 hover:scale-105 flex items-center gap-2">
+          shadow-lg shadow-emerald-500/20 hover:shadow-emerald-500/40 hover:scale-105 flex items-center justify-center gap-2">
         <Plus className="w-4 h-4" />
         {t('dashboard.addTransaction')}
       </button>
@@ -405,19 +405,20 @@ export default function Dashboard() {
   return (
     <div className="min-h-screen bg-gray-950">
       <Navbar />
-      <div className="pt-20 max-w-7xl mx-auto px-6 py-8">
+      <div className="pt-20 max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
         <ScrollReveal animation="slide-up">
-          <div className="flex items-center justify-between mb-8">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 sm:mb-8">
             <div>
-              <h1 className="text-3xl font-bold text-white">{t('dashboard.title')}</h1>
+              <h1 className="text-2xl sm:text-3xl font-bold text-white">{t('dashboard.title')}</h1>
               <p className="text-gray-500 text-sm mt-1">Manage your investment portfolios</p>
             </div>
             <button onClick={() => setShowCreateModal(true)}
               className="bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 hover:to-emerald-400 
-                text-white text-sm px-6 py-3 rounded-xl transition-all duration-200 font-medium
-                shadow-lg shadow-emerald-500/20 hover:shadow-emerald-500/40 hover:scale-105 flex items-center gap-2">
+                text-white text-sm px-4 sm:px-6 py-2.5 sm:py-3 rounded-xl transition-all duration-200 font-medium
+                shadow-lg shadow-emerald-500/20 hover:shadow-emerald-500/40 hover:scale-105 flex items-center justify-center gap-2">
               <Plus className="w-4 h-4" />
-              {t('dashboard.newPortfolio')}
+              <span className="hidden sm:inline">{t('dashboard.newPortfolio')}</span>
+              <span className="sm:hidden">New</span>
             </button>
           </div>
         </ScrollReveal>
@@ -441,10 +442,10 @@ export default function Dashboard() {
             </div>
           </ScrollReveal>
         ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
+          <div className="grid grid-cols-1 lg:grid-cols-4 gap-4 sm:gap-6">
             {/* Portfolio List */}
-            <ScrollReveal animation="slide-right" className="lg:col-span-1">
-              <div className="bg-gray-900/50 backdrop-blur-sm rounded-2xl border border-gray-700/50 p-4 sticky top-24">
+            <ScrollReveal animation="slide-right" className="lg:col-span-1 order-2 lg:order-1">
+              <div className="bg-gray-900/50 backdrop-blur-sm rounded-2xl border border-gray-700/50 p-4 lg:sticky lg:top-24">
                 <h2 className="text-sm font-semibold text-white mb-4 flex items-center gap-2">
                   <Package className="w-4 h-4 text-emerald-400" />
                   Portfolios
