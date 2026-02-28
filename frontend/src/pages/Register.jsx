@@ -93,7 +93,7 @@ export default function Register() {
                     className="w-full bg-gray-800/60 border border-gray-700 rounded-xl pl-12 pr-4 py-3 text-white 
                       placeholder-gray-500 focus:outline-none focus:border-emerald-500/50 focus:ring-2 focus:ring-emerald-500/20 
                       transition-all duration-200"
-                    placeholder="email@exemplu.com"
+                    placeholder="email@example.com"
                     required
                   />
                 </div>

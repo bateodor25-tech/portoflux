@@ -43,13 +43,6 @@ const LoadingScreen = () => (
   </div>
 );
 
-const ProtectedRoute = ({ children }) => {
-  const { user, loading } = useAuth();
-  if (loading) return <LoadingScreen />;
-  // Allow access to all routes, even without login
-  return children;
-};
-
 const PublicRoute = ({ children }) => {
   const { user, loading } = useAuth();
   if (loading) return <LoadingScreen />;
@@ -65,11 +58,11 @@ function AppRoutes() {
       {/* All routes are now public - accessible without login */}
       <Route path="/screener" element={<Screener />} />
       <Route path="/stock/:ticker" element={<Stock />} />
-      <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
-      <Route path="/watchlist" element={<ProtectedRoute><Watchlist /></ProtectedRoute>} />
-      <Route path="/analysis" element={<ProtectedRoute><Analysis /></ProtectedRoute>} />
-      <Route path="/transactions" element={<ProtectedRoute><Transactions /></ProtectedRoute>} />
-      <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
+      <Route path="/dashboard" element={<Dashboard />} />
+      <Route path="/watchlist" element={<Watchlist />} />
+      <Route path="/analysis" element={<Analysis />} />
+      <Route path="/transactions" element={<Transactions />} />
+      <Route path="/profile" element={<Profile />} />
     </Routes>
   );
 }
