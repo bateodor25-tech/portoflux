@@ -208,7 +208,16 @@ def google_auth(data: GoogleAuthRequest, db: Session = Depends(get_db)):
             expires_delta=timedelta(minutes=auth.ACCESS_TOKEN_EXPIRE_MINUTES)
         )
         
-        return {"access_token": access_token, "token_type": "bearer"}
+        return {
+            "access_token": access_token,
+            "token_type": "bearer",
+            "user": {
+                "id": user.id,
+                "email": user.email,
+                "username": user.username,
+                "created_at": user.created_at.isoformat() if user.created_at else None,
+            }
+        }
         
     except HTTPException:
         raise
