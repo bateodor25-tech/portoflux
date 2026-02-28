@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import { useTranslation } from '../context/LanguageContext.jsx';
 import Navbar from '../components/Navbar.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -225,10 +225,27 @@ export default function Profile() {
     );
   }
 
-  // Guard: redirect daca nu e autentificat
+  // Show login prompt for non-logged users
   if (!user) {
-    navigate('/login');
-    return null;
+    return (
+      <div className="min-h-screen bg-gray-950">
+        <Navbar />
+        {/* Spacer for fixed navbar */}
+        <div className="h-20" />
+        <div className="max-w-3xl mx-auto px-4 sm:px-6 py-6 sm:py-8 text-center">
+          <h1 className="text-2xl font-bold text-white mb-4">{t('profile.title')}</h1>
+          <p className="text-gray-400 mb-6">Sign in to view and manage your account settings.</p>
+          <div className="flex gap-4 justify-center">
+            <Link to="/login" className="bg-blue-600 hover:bg-blue-500 text-white px-6 py-3 rounded-xl font-medium transition-all">
+              Sign In
+            </Link>
+            <Link to="/register" className="bg-gray-800 hover:bg-gray-700 text-white px-6 py-3 rounded-xl font-medium transition-all">
+              Create Account
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   const tabs = [
