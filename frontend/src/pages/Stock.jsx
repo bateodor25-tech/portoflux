@@ -278,7 +278,7 @@ export default function Stock() {
 
             {/* ── Key Stats ─────────────────────────────────── */}
             <div className="bg-gray-900 rounded-2xl p-6 border border-gray-800 mb-6">
-              <h2 className="text-lg font-semibold text-white mb-4">Key Statistics</h2>
+              <h2 className="text-lg font-semibold text-white mb-4">{t('stock.keyStats')}</h2>
 
               {/* 52W range bar */}
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-3">
@@ -309,7 +309,7 @@ export default function Stock() {
 
             {/* ── Financial Health ──────────────────────────── */}
             <div className="bg-gray-900 rounded-2xl p-6 border border-gray-800 mb-6">
-              <h2 className="text-lg font-semibold text-white mb-4">Financial Health</h2>
+              <h2 className="text-lg font-semibold text-white mb-4">{t('stock.financialHealth')}</h2>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                 <StatCard
                   label="Revenue"
@@ -337,7 +337,7 @@ export default function Stock() {
 
             {/* ── Trading Data ──────────────────────────────── */}
             <div className="bg-gray-900 rounded-2xl p-6 border border-gray-800 mb-6">
-              <h2 className="text-lg font-semibold text-white mb-4">Trading Data</h2>
+              <h2 className="text-lg font-semibold text-white mb-4">{t('stock.tradingData')}</h2>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                 <StatCard label="Open"              value={format(info.open)} />
                 <StatCard label="Previous Close"    value={format(info.previous_close)} />
@@ -361,8 +361,8 @@ export default function Stock() {
             {/* ── News ─────────────────────────────────────── */}
             <div className="bg-gray-900 rounded-2xl p-6 border border-gray-800 mb-6">
               <div className="flex items-center justify-between mb-4">
-                <h2 className="text-lg font-semibold text-white">Latest News</h2>
-                <span className="text-xs text-gray-600">Last 30 days</span>
+                <h2 className="text-lg font-semibold text-white">{t('stock.latestNews')}</h2>
+                <span className="text-xs text-gray-600">{t('stock.last30Days')}</span>
               </div>
 
               {newsLoading ? (
@@ -370,7 +370,7 @@ export default function Stock() {
                   <div className="w-6 h-6 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
                 </div>
               ) : news.length === 0 ? (
-                <p className="text-gray-600 text-sm text-center py-6">No recent news available</p>
+                <p className="text-gray-600 text-sm text-center py-6">{t('stock.noNews')}</p>
               ) : (
                 <div className="space-y-2">
                   {news.map((item, i) => (
@@ -383,7 +383,7 @@ export default function Stock() {
             {/* ── About / Description ──────────────────────── */}
             {info.description && (
               <div className="bg-gray-900 rounded-2xl p-6 border border-gray-800">
-                <h2 className="text-lg font-semibold text-white mb-3">About {info.name}</h2>
+                <h2 className="text-lg font-semibold text-white mb-3">{t('stock.about')} {info.name}</h2>
                 <DescriptionText text={info.description} />
               </div>
             )}

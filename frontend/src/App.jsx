@@ -14,6 +14,24 @@ import Transactions from './pages/Transactions.jsx';
 import Screener from './pages/Screener.jsx';
 import Profile from './pages/Profile.jsx';
 
+// Demo portfolio data for non-logged users
+export const DEMO_PORTFOLIO = {
+  id: 'demo',
+  name: 'Demo Portfolio',
+  description: 'Sample portfolio with 5 popular stocks',
+  holdings: [
+    { ticker: 'AAPL', name: 'Apple Inc.', shares: 10, avg_buy_price: 150.00, current_price: 175.00, current_value: 1750.00, pnl: 250.00, pnl_percent: 16.67, sector: 'Technology' },
+    { ticker: 'MSFT', name: 'Microsoft Corp.', shares: 5, avg_buy_price: 300.00, current_price: 330.00, current_value: 1650.00, pnl: 150.00, pnl_percent: 10.00, sector: 'Technology' },
+    { ticker: 'NVDA', name: 'NVIDIA Corp.', shares: 8, avg_buy_price: 200.00, current_price: 460.00, current_value: 3680.00, pnl: 2080.00, pnl_percent: 130.00, sector: 'Technology' },
+    { ticker: 'JNJ', name: 'Johnson & Johnson', shares: 12, avg_buy_price: 160.00, current_price: 155.00, current_value: 1860.00, pnl: -60.00, pnl_percent: -3.13, sector: 'Healthcare' },
+    { ticker: 'JPM', name: 'JPMorgan Chase', shares: 15, avg_buy_price: 140.00, current_price: 145.00, current_value: 2175.00, pnl: 75.00, pnl_percent: 3.57, sector: 'Financials' },
+  ],
+  total_value: 11115.00,
+  total_cost: 8950.00,
+  total_pnl: 2495.00,
+  total_pnl_percent: 27.88,
+};
+
 // Animated loading component
 const LoadingScreen = () => (
   <div className="flex flex-col items-center justify-center h-screen bg-gray-950">
@@ -28,7 +46,8 @@ const LoadingScreen = () => (
 const ProtectedRoute = ({ children }) => {
   const { user, loading } = useAuth();
   if (loading) return <LoadingScreen />;
-  return user ? children : <Navigate to="/login" />;
+  // Allow access to all routes, even without login
+  return children;
 };
 
 const PublicRoute = ({ children }) => {
@@ -43,10 +62,9 @@ function AppRoutes() {
       <Route path="/" element={<Navigate to="/screener" />} />
       <Route path="/login" element={<PublicRoute><Login /></PublicRoute>} />
       <Route path="/register" element={<PublicRoute><Register /></PublicRoute>} />
-      {/* Public routes - accessible without login */}
+      {/* All routes are now public - accessible without login */}
       <Route path="/screener" element={<Screener />} />
       <Route path="/stock/:ticker" element={<Stock />} />
-      {/* Protected routes - require login */}
       <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
       <Route path="/watchlist" element={<ProtectedRoute><Watchlist /></ProtectedRoute>} />
       <Route path="/analysis" element={<ProtectedRoute><Analysis /></ProtectedRoute>} />

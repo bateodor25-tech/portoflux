@@ -6,6 +6,8 @@ import { ScrollReveal, StaggerContainer } from '../components/ScrollReveal.jsx';
 import AnimatedNumber from '../components/AnimatedNumber.jsx';
 import { portfolioService } from '../services/api.js';
 import { useTranslation } from '../context/LanguageContext.jsx';
+import { useAuth } from '../context/AuthContext.jsx';
+import { DEMO_PORTFOLIO } from '../App.jsx';
 import { 
   Wallet, TrendingUp, TrendingDown, DollarSign, 
   PieChart, Activity, Plus, Trash2, Package,
@@ -369,12 +371,22 @@ function HoldingsTable({ portfolioId, t }) {
 
 export default function Dashboard() {
   const { t }                                     = useTranslation();
+  const { user }                                  = useAuth();
   const [portfolios, setPortfolios]               = useState([]);
   const [selectedPortfolio, setSelectedPortfolio] = useState(null);
   const [showCreateModal, setShowCreateModal]     = useState(false);
   const [loading, setLoading]                     = useState(true);
+  const isDemoMode                                = !user;
 
   const fetchPortfolios = async () => {
+    // If not logged in, use demo portfolio
+    if (!user) {
+      setPortfolios([DEMO_PORTFOLIO]);
+      setSelectedPortfolio(DEMO_PORTFOLIO);
+      setLoading(false);
+      return;
+    }
+    
     setLoading(true);
     try {
       const res = await portfolioService.getAll();
@@ -389,9 +401,14 @@ export default function Dashboard() {
     }
   };
 
-  useEffect(() => { fetchPortfolios(); }, []);
+  useEffect(() => { fetchPortfolios(); }, [user]);
 
   const handleDeletePortfolio = async (id) => {
+    // Don't allow deleting demo portfolio
+    if (id === 'demo') {
+      alert('This is a demo portfolio. Create an account to manage your own portfolios!');
+      return;
+    }
     if (!confirm(t('dashboard.deletePortfolio'))) return;
     try {
       await portfolioService.delete(id);
@@ -408,20 +425,36 @@ export default function Dashboard() {
       {/* Spacer for fixed navbar */}
       <div className="h-20" />
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
+        {/* Demo Mode Banner */}
+        {isDemoMode && (
+          <div className="mb-6 bg-blue-500/10 border border-blue-500/20 rounded-xl p-4 flex items-center justify-between">
+            <div>
+              <p className="text-blue-400 font-medium">Demo Mode</p>
+              <p className="text-gray-400 text-sm">This is a sample portfolio. Create an account to build your own!</p>
+            </div>
+            <Link to="/register"
+              className="bg-blue-600 hover:bg-blue-500 text-white text-sm px-4 py-2 rounded-lg transition-all duration-200 font-medium">
+              Sign Up Free
+            </Link>
+          </div>
+        )}
+        
         <ScrollReveal animation="slide-up">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 sm:mb-8">
             <div>
               <h1 className="text-2xl sm:text-3xl font-bold text-white">{t('dashboard.title')}</h1>
-              <p className="text-gray-500 text-sm mt-1">Manage your investment portfolios</p>
+              <p className="text-gray-500 text-sm mt-1">{t('dashboard.subtitle')}</p>
             </div>
-            <button onClick={() => setShowCreateModal(true)}
-              className="bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 hover:to-emerald-400 
-                text-white text-sm px-4 sm:px-6 py-2.5 sm:py-3 rounded-xl transition-all duration-200 font-medium
-                shadow-lg shadow-emerald-500/20 hover:shadow-emerald-500/40 hover:scale-105 flex items-center justify-center gap-2">
-              <Plus className="w-4 h-4" />
-              <span className="hidden sm:inline">{t('dashboard.newPortfolio')}</span>
-              <span className="sm:hidden">New</span>
-            </button>
+            {!isDemoMode && (
+              <button onClick={() => setShowCreateModal(true)}
+                className="bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 hover:to-emerald-400 
+                  text-white text-sm px-4 sm:px-6 py-2.5 sm:py-3 rounded-xl transition-all duration-200 font-medium
+                  shadow-lg shadow-emerald-500/20 hover:shadow-emerald-500/40 hover:scale-105 flex items-center justify-center gap-2">
+                <Plus className="w-4 h-4" />
+                <span className="hidden sm:inline">{t('dashboard.newPortfolio')}</span>
+                <span className="sm:hidden">{t('dashboard.new')}</span>
+              </button>
+            )}
           </div>
         </ScrollReveal>
 
@@ -450,7 +483,7 @@ export default function Dashboard() {
               <div className="bg-gray-900/50 backdrop-blur-sm rounded-2xl border border-gray-700/50 p-4 lg:sticky lg:top-24">
                 <h2 className="text-sm font-semibold text-white mb-4 flex items-center gap-2">
                   <Package className="w-4 h-4 text-emerald-400" />
-                  Portfolios
+                  {t('dashboard.portfolios')}
                 </h2>
                 <div className="space-y-2">
                   {portfolios.map((p, idx) => (

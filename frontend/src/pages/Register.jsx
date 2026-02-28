@@ -183,15 +183,15 @@ export default function Register() {
           <div className="flex items-center justify-center gap-6 mt-8 text-gray-500 text-xs">
             <span className="flex items-center gap-1.5">
               <TrendingUp className="w-3.5 h-3.5 text-emerald-500" />
-              Free Forever
+              {t('auth.feature4')}
             </span>
             <span className="flex items-center gap-1.5">
               <Shield className="w-3.5 h-3.5 text-blue-500" />
-              Secure Data
+              {t('auth.feature5')}
             </span>
             <span className="flex items-center gap-1.5">
               <span className="w-3.5 h-3.5 bg-purple-500 rounded-full flex items-center justify-center text-[8px] text-white">AI</span>
-              Smart Analysis
+              {t('auth.feature6')}
             </span>
           </div>
         </ScrollReveal>

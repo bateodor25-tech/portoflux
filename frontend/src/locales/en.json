@@ -34,7 +34,13 @@
     "errorPasswordMatch": "Passwords do not match",
     "errorPasswordShort": "Password must be at least 6 characters",
     "errorRegister": "Registration error",
-    "errorLogin": "Incorrect email or password"
+    "errorLogin": "Incorrect email or password",
+    "feature1": "AI Analysis",
+    "feature2": "Portfolio Tracking",
+    "feature3": "Graham Valuation",
+    "feature4": "Free Forever",
+    "feature5": "Secure Data",
+    "feature6": "Smart Analysis"
   },
   "dashboard": {
     "title": "My Portfolios",
@@ -77,7 +83,10 @@
     "loadingHoldings": "Loading holdings...",
     "adding": "Adding...",
     "buying": "Buy",
-    "selling": "Sell"
+    "selling": "Sell",
+    "subtitle": "Manage your investment portfolios",
+    "portfolios": "Portfolios",
+    "new": "New"
   },
   "transactions": {
     "title": "Transactions",
@@ -225,7 +234,11 @@
       "weightsTitle": "Recommended weights comparison",
       "disclaimer": "* Optimization based on historical returns (2 years). Results do not constitute investment recommendations.",
       "frontierLabel": "Efficient frontier"
-    }
+    },
+    "monteCarloTitle": "Monte Carlo Simulation",
+    "return": "Return",
+    "volatilityShort": "Vol",
+    "sharpeShort": "Sharpe"
   },
   "stock": {
     "back": "← Back",
@@ -253,7 +266,14 @@
     "dividend": "Dividend Yield",
     "week52High": "52W High",
     "week52Low": "52W Low",
-    "growth": "Growth"
+    "growth": "Growth",
+    "keyStats": "Key Statistics",
+    "financialHealth": "Financial Health",
+    "tradingData": "Trading Data",
+    "latestNews": "Latest News",
+    "last30Days": "Last 30 days",
+    "noNews": "No recent news available",
+    "about": "About"
   },
   "profile": {
     "title": "Account Settings",

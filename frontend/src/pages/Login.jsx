@@ -137,15 +137,15 @@ export default function Login() {
           <div className="flex items-center justify-center gap-6 mt-8 text-gray-500 text-xs">
             <span className="flex items-center gap-1.5">
               <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full" />
-              AI Analysis
+              {t('auth.feature1')}
             </span>
             <span className="flex items-center gap-1.5">
               <span className="w-1.5 h-1.5 bg-blue-500 rounded-full" />
-              Portfolio Tracking
+              {t('auth.feature2')}
             </span>
             <span className="flex items-center gap-1.5">
               <span className="w-1.5 h-1.5 bg-purple-500 rounded-full" />
-              Graham Valuation
+              {t('auth.feature3')}
             </span>
           </div>
         </ScrollReveal>

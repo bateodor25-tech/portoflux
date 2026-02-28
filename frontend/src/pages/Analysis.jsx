@@ -504,7 +504,7 @@ export default function Analysis() {
             <div className="flex items-center justify-between flex-wrap gap-3">
               <div className="flex items-center gap-3">
                 <div className="w-2 h-2 rounded-full bg-purple-400" />
-                <h2 className="text-lg font-semibold text-white">Monte Carlo Simulation</h2>
+                <h2 className="text-lg font-semibold text-white">{t('analysis.monteCarloTitle')}</h2>
               </div>
               <div className="flex items-center gap-3 flex-wrap">
                 <div className="flex items-center gap-2">
@@ -694,21 +694,21 @@ export default function Analysis() {
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
                   <div className="bg-gray-800 rounded-xl p-4 border-l-4 border-gray-500">
                     <p className="text-gray-400 text-xs mb-2 font-medium">📍 {t('analysis.mkw.current')}</p>
-                    <p className="text-white text-sm">Return: <span className="font-semibold">{mkw.current_portfolio.return?.toFixed(2)}%</span></p>
-                    <p className="text-white text-sm">Vol: <span className="font-semibold">{mkw.current_portfolio.volatility?.toFixed(2)}%</span></p>
-                    <p className="text-blue-400 text-sm">Sharpe: <span className="font-semibold">{mkw.current_portfolio.sharpe?.toFixed(3)}</span></p>
+                    <p className="text-white text-sm">{t('analysis.return')}: <span className="font-semibold">{mkw.current_portfolio.return?.toFixed(2)}%</span></p>
+                    <p className="text-white text-sm">{t('analysis.volatilityShort')}: <span className="font-semibold">{mkw.current_portfolio.volatility?.toFixed(2)}%</span></p>
+                    <p className="text-blue-400 text-sm">{t('analysis.sharpeShort')}: <span className="font-semibold">{mkw.current_portfolio.sharpe?.toFixed(3)}</span></p>
                   </div>
                   <div className="bg-gray-800 rounded-xl p-4 border-l-4 border-yellow-500">
                     <p className="text-yellow-400 text-xs mb-2 font-medium">⭐ {t('analysis.mkw.maxSharpe')}</p>
-                    <p className="text-white text-sm">Return: <span className="font-semibold">{mkw.max_sharpe_portfolio.return?.toFixed(2)}%</span></p>
-                    <p className="text-white text-sm">Vol: <span className="font-semibold">{mkw.max_sharpe_portfolio.volatility?.toFixed(2)}%</span></p>
-                    <p className="text-yellow-400 text-sm">Sharpe: <span className="font-semibold">{mkw.max_sharpe_portfolio.sharpe?.toFixed(3)}</span></p>
+                    <p className="text-white text-sm">{t('analysis.return')}: <span className="font-semibold">{mkw.max_sharpe_portfolio.return?.toFixed(2)}%</span></p>
+                    <p className="text-white text-sm">{t('analysis.volatilityShort')}: <span className="font-semibold">{mkw.max_sharpe_portfolio.volatility?.toFixed(2)}%</span></p>
+                    <p className="text-yellow-400 text-sm">{t('analysis.sharpeShort')}: <span className="font-semibold">{mkw.max_sharpe_portfolio.sharpe?.toFixed(3)}</span></p>
                   </div>
                   <div className="bg-gray-800 rounded-xl p-4 border-l-4 border-emerald-500">
                     <p className="text-emerald-400 text-xs mb-2 font-medium">🛡 {t('analysis.mkw.minVol')}</p>
-                    <p className="text-white text-sm">Return: <span className="font-semibold">{mkw.min_vol_portfolio.return?.toFixed(2)}%</span></p>
-                    <p className="text-white text-sm">Vol: <span className="font-semibold">{mkw.min_vol_portfolio.volatility?.toFixed(2)}%</span></p>
-                    <p className="text-emerald-400 text-sm">Sharpe: <span className="font-semibold">{mkw.min_vol_portfolio.sharpe?.toFixed(3)}</span></p>
+                    <p className="text-white text-sm">{t('analysis.return')}: <span className="font-semibold">{mkw.min_vol_portfolio.return?.toFixed(2)}%</span></p>
+                    <p className="text-white text-sm">{t('analysis.volatilityShort')}: <span className="font-semibold">{mkw.min_vol_portfolio.volatility?.toFixed(2)}%</span></p>
+                    <p className="text-emerald-400 text-sm">{t('analysis.sharpeShort')}: <span className="font-semibold">{mkw.min_vol_portfolio.sharpe?.toFixed(3)}</span></p>
                   </div>
                 </div>
 
