@@ -108,7 +108,70 @@ def load_data():
     return companies, income, balance, cashflow, prices
 
 
-def calculate_ttm_metrics(ticker, income, balance, cashflow, prices):
+def get_sector_from_simfin(companies_df, ticker):
+    """Extrage sectorul din datele SimFin companies"""
+    comp_rows = companies_df[companies_df['Ticker'] == ticker]
+    if len(comp_rows) == 0:
+        return "Unknown"
+    
+    row = comp_rows.iloc[0]
+    
+    # SimFin folosește IndustryId + Industries, sau direct Sector
+    # Încearcă mai multe coloane posibile
+    sector = (row.get('Sector') or 
+              row.get('Industry') or 
+              row.get('GICS Sector') or 
+              row.get('gics_sector') or 
+              "Unknown")
+    
+    # Mapare simplă Industry -> Sector (dacă e necesar)
+    industry_to_sector = {
+        'Semiconductors': 'Technology',
+        'Software': 'Technology',
+        'Internet': 'Technology',
+        'Hardware': 'Technology',
+        'Biotechnology': 'Health Care',
+        'Pharmaceuticals': 'Health Care',
+        'Health Care': 'Health Care',
+        'Medical Devices': 'Health Care',
+        'Banks': 'Financials',
+        'Insurance': 'Financials',
+        'Financial Services': 'Financials',
+        'Oil & Gas': 'Energy',
+        'Energy': 'Energy',
+        'Mining': 'Materials',
+        'Metals & Mining': 'Materials',
+        'Chemicals': 'Materials',
+        'Materials': 'Materials',
+        'Retail': 'Consumer Discretionary',
+        'Restaurants': 'Consumer Discretionary',
+        'Automotive': 'Consumer Discretionary',
+        'Media': 'Communication Services',
+        'Telecommunications': 'Communication Services',
+        'Utilities': 'Utilities',
+        'Real Estate': 'Real Estate',
+        'REITs': 'Real Estate',
+        'Aerospace': 'Industrials',
+        'Transportation': 'Industrials',
+        'Machinery': 'Industrials',
+        'Industrials': 'Industrials',
+        'Food': 'Consumer Staples',
+        'Beverages': 'Consumer Staples',
+        'Household Products': 'Consumer Staples',
+        'Consumer Staples': 'Consumer Staples',
+    }
+    
+    if sector and sector != "Unknown":
+        # Verifică dacă există în mapare
+        for key, val in industry_to_sector.items():
+            if key.lower() in str(sector).lower():
+                return val
+        return sector
+    
+    return "Unknown"
+
+
+def calculate_ttm_metrics(ticker, companies, income, balance, cashflow, prices):
     """Calculează toate metricile TTM pentru un ticker (ca în notebook)"""
     
     # Date financiare
@@ -277,19 +340,15 @@ def process_all_data(companies, income, balance, cashflow, prices):
     
     for ticker in sp500_set:
         try:
-            data = calculate_ttm_metrics(ticker, income, balance, cashflow, prices)
+            data = calculate_ttm_metrics(ticker, companies, income, balance, cashflow, prices)
             if data:
                 # Adăugăm numele companiei și sectorul
                 comp_row = companies[companies['Ticker'] == ticker]
                 if len(comp_row) > 0:
                     data['name'] = comp_row.iloc[0].get('Company Name') or comp_row.iloc[0].get('Name') or ticker
+                    data['sector'] = get_sector_from_simfin(companies, ticker)
                 else:
                     data['name'] = ticker
-                
-                # Sector din companies
-                if len(comp_row) > 0 and 'Sector' in comp_row.columns:
-                    data['sector'] = comp_row.iloc[0].get('Sector', 'Unknown')
-                else:
                     data['sector'] = 'Unknown'
                 
                 results.append(data)
