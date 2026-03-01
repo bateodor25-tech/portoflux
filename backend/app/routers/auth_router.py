@@ -53,11 +53,11 @@ def verify_firebase_token(id_token: str):
 def register(user_data: schemas.UserCreate, db: Session = Depends(get_db)):
     existing_email = db.query(models.User).filter(models.User.email == user_data.email).first()
     if existing_email:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Email-ul este deja folosit")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Email already in use")
 
     existing_username = db.query(models.User).filter(models.User.username == user_data.username).first()
     if existing_username:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Username-ul este deja folosit")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Username already taken")
 
     new_user = models.User(
         email=user_data.email,
@@ -79,7 +79,7 @@ def login(user_data: schemas.UserLogin, db: Session = Depends(get_db)):
     if not user or not auth.verify_password(user_data.password, user.password_hash):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Email sau parola incorecta",
+            detail="Incorrect email or password",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
@@ -109,7 +109,7 @@ def update_me(
     if update_data.username and update_data.username != current_user.username:
         existing = db.query(models.User).filter(models.User.username == update_data.username).first()
         if existing:
-            raise HTTPException(status_code=400, detail="Username-ul este deja folosit")
+            raise HTTPException(status_code=400, detail="Username already taken")
 
     update_fields = update_data.model_dump(exclude_unset=True)
     for field, value in update_fields.items():
@@ -129,15 +129,15 @@ def change_password(
     db: Session = Depends(get_db)
 ):
     if not auth.verify_password(data.current_password, current_user.password_hash):
-        raise HTTPException(status_code=400, detail="Parola actuala este incorecta")
+        raise HTTPException(status_code=400, detail="Current password is incorrect")
 
     if len(data.new_password) < 6:
-        raise HTTPException(status_code=400, detail="Parola noua trebuie sa aiba minim 6 caractere")
+        raise HTTPException(status_code=400, detail="New password must be at least 6 characters")
 
     current_user.password_hash = auth.hash_password(data.new_password)
     db.commit()
 
-    return {"message": "Parola a fost schimbata cu succes"}
+    return {"message": "Password changed successfully"}
 
 
 # ─── RESET PASSWORD (via Firebase) ─────────────────────────

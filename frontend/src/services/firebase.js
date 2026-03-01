@@ -26,10 +26,13 @@ export const auth = getAuth(app);
 // Send password reset email
 export const sendPasswordReset = async (email) => {
   try {
-    await sendPasswordResetEmail(auth, email, {
-      url: `${window.location.origin}/login`, // Redirect after reset
+    // The user will first land on Firebase's page, then get redirected to this URL
+    // We handle the redirect in AuthAction.jsx which then goes to ResetPassword.jsx
+    const actionCodeSettings = {
+      url: `${window.location.origin}/auth/action`,
       handleCodeInApp: false,
-    });
+    };
+    await sendPasswordResetEmail(auth, email, actionCodeSettings);
     return { success: true };
   } catch (error) {
     return { success: false, error: error.message };
