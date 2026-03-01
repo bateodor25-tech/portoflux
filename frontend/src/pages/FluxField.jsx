@@ -200,109 +200,152 @@ function ConnectionLine({ start, end, correlation, opacity = 0.6 }) {
   
   // Color based on correlation
   const color = useMemo(() => {
-    if (correlation > 0.7) return '#ef4444'; // High - Red
-    if (correlation > 0.4) return '#f97316'; // Medium - Orange
-    if (correlation > 0) return '#3b82f6';   // Low - Blue
-    return '#10b981';                        // Negative - Green
+    if (correlation > 0.7) return '#ef4444'; // High - red
+    if (correlation > 0.4) return '#f97316'; // Medium - orange
+    if (correlation >= 0) return '#3b82f6'; // Low - blue
+    return '#10b981'; // Negative - emerald
   }, [correlation]);
-  
-  useFrame((state) => {
-    if (lineRef.current) {
-      // Animated pulse along the line
-      const pulse = 0.5 + Math.sin(state.clock.elapsedTime * 2) * 0.3;
-      lineRef.current.material.opacity = opacity * pulse;
-    }
-  });
-  
+
   return (
     <Line
       ref={lineRef}
       points={points}
       color={color}
-      lineWidth={Math.abs(correlation) * 3}
+      lineWidth={1 + Math.abs(correlation) * 2}
       transparent
-      opacity={opacity}
+      opacity={opacity * Math.abs(correlation)}
     />
   );
 }
 
 function ParticleField() {
-  const count = 2000;
-  const meshRef = useRef();
-  
-  const [positions, velocities] = useMemo(() => {
-    const pos = new Float32Array(count * 3);
-    const vel = [];
-    
-    for (let i = 0; i < count; i++) {
-      const i3 = i * 3;
-      pos[i3] = (Math.random() - 0.5) * 100;
-      pos[i3 + 1] = (Math.random() - 0.5) * 100;
-      pos[i3 + 2] = (Math.random() - 0.5) * 100;
-      
-      vel.push({
-        x: (Math.random() - 0.5) * 0.02,
-        y: (Math.random() - 0.5) * 0.02,
-        z: (Math.random() - 0.5) * 0.02
-      });
+  const points = useMemo(() => {
+    const p = [];
+    for (let i = 0; i < 100; i++) {
+      p.push([
+        (Math.random() - 0.5) * 40,
+        (Math.random() - 0.5) * 40,
+        (Math.random() - 0.5) * 40
+      ]);
     }
-    
-    return [pos, vel];
+    return p;
   }, []);
-  
-  useFrame(() => {
-    if (!meshRef.current) return;
-    
-    const pos = meshRef.current.geometry.attributes.position.array;
-    
-    for (let i = 0; i < count; i++) {
-      const i3 = i * 3;
-      pos[i3] += velocities[i].x;
-      pos[i3 + 1] += velocities[i].y;
-      pos[i3 + 2] += velocities[i].z;
-      
-      // Wrap around
-      if (Math.abs(pos[i3]) > 50) velocities[i].x *= -1;
-      if (Math.abs(pos[i3 + 1]) > 50) velocities[i].y *= -1;
-      if (Math.abs(pos[i3 + 2]) > 50) velocities[i].z *= -1;
-    }
-    
-    meshRef.current.geometry.attributes.position.needsUpdate = true;
-  });
-  
+
   return (
-    <points ref={meshRef}>
-      <bufferGeometry>
-        <bufferAttribute
-          attach="attributes-position"
-          count={count}
-          array={positions}
-          itemSize={3}
-        />
-      </bufferGeometry>
-      <pointsMaterial
-        size={0.15}
-        color="#6366f1"
-        transparent
-        opacity={0.6}
-        sizeAttenuation
-      />
-    </points>
+    <Sparkles
+      count={100}
+      scale={40}
+      size={2}
+      speed={0.3}
+      color="#ffffff"
+      opacity={0.4}
+    />
   );
 }
 
-function Constellation3D({ holdings, correlations, onNodeHover }) {
+function ConstellationView({ holdings, correlations, onSelectStock }) {
   const [hoveredTicker, setHoveredTicker] = useState(null);
-  const [selectedTicker, setSelectedTicker] = useState(null);
   const [autoRotate, setAutoRotate] = useState(true);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const controlsRef = useRef();
-  const containerRef = useRef(null);
-  
-  // Handle fullscreen toggle
+  const containerRef = useRef();
+
+  // Calculate 3D positions using force-directed layout
+  const nodes = useMemo(() => {
+    if (!holdings?.length) return [];
+    
+    const positions = {};
+    const tickerList = holdings.map(h => h.ticker);
+    
+    // Initialize with random positions on a sphere
+    tickerList.forEach((ticker, i) => {
+      const phi = Math.acos(-1 + (2 * i) / tickerList.length);
+      const theta = Math.sqrt(tickerList.length * Math.PI) * phi;
+      const r = 8;
+      
+      positions[ticker] = {
+        x: r * Math.cos(theta) * Math.sin(phi),
+        y: r * Math.sin(theta) * Math.sin(phi),
+        z: r * Math.cos(phi),
+        ticker,
+        pnl: holdings.find(h => h.ticker === ticker)?.pnl_percent || 0
+      };
+    });
+    
+    // Simple force-directed iteration
+    for (let iter = 0; iter < 50; iter++) {
+      // Repulsion
+      tickerList.forEach(t1 => {
+        tickerList.forEach(t2 => {
+          if (t1 === t2) return;
+          const dx = positions[t1].x - positions[t2].x;
+          const dy = positions[t1].y - positions[t2].y;
+          const dz = positions[t1].z - positions[t2].z;
+          const dist = Math.sqrt(dx*dx + dy*dy + dz*dz) + 0.1;
+          const force = 2 / (dist * dist);
+          
+          positions[t1].x += (dx / dist) * force;
+          positions[t1].y += (dy / dist) * force;
+          positions[t1].z += (dz / dist) * force;
+        });
+      });
+      
+      // Attraction based on correlation
+      correlations?.forEach(conn => {
+        const n1 = positions[conn.ticker1];
+        const n2 = positions[conn.ticker2];
+        if (!n1 || !n2) return;
+        
+        const dx = n2.x - n1.x;
+        const dy = n2.y - n1.y;
+        const dz = n2.z - n1.z;
+        const dist = Math.sqrt(dx*dx + dy*dy + dz*dz) + 0.1;
+        const force = conn.correlation * 0.05;
+        
+        n1.x += (dx / dist) * force;
+        n1.y += (dy / dist) * force;
+        n1.z += (dz / dist) * force;
+        n2.x -= (dx / dist) * force;
+        n2.y -= (dy / dist) * force;
+        n2.z -= (dz / dist) * force;
+      });
+      
+      // Center gravity
+      tickerList.forEach(t => {
+        positions[t].x *= 0.95;
+        positions[t].y *= 0.95;
+        positions[t].z *= 0.95;
+      });
+    }
+    
+    return Object.values(positions);
+  }, [holdings, correlations]);
+
+  const connections = useMemo(() => {
+    if (!correlations?.length) return [];
+    // Filter out duplicates (A-B vs B-A)
+    const seen = new Set();
+    return correlations.filter(c => {
+      const key = [c.ticker1, c.ticker2].sort().join('-');
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }, [correlations]);
+
+  const getNodeColor = (pnl) => {
+    if (pnl > 10) return '#22d3ee'; // cyan for high gain
+    if (pnl > 0) return '#10b981'; // emerald for gain
+    if (pnl > -10) return '#f59e0b'; // amber for small loss
+    return '#ef4444'; // red for big loss
+  };
+
+  const handleNodeHover = useCallback((ticker) => {
+    setHoveredTicker(ticker);
+  }, []);
+
   const toggleFullscreen = async () => {
     if (!containerRef.current) return;
-    
     try {
       if (!document.fullscreenElement) {
         await containerRef.current.requestFullscreen();
@@ -315,8 +358,7 @@ function Constellation3D({ holdings, correlations, onNodeHover }) {
       console.error('Fullscreen error:', err);
     }
   };
-  
-  // Listen for fullscreen changes (user pressing ESC)
+
   useEffect(() => {
     const handleFullscreenChange = () => {
       setIsFullscreen(!!document.fullscreenElement);
@@ -324,229 +366,32 @@ function Constellation3D({ holdings, correlations, onNodeHover }) {
     document.addEventListener('fullscreenchange', handleFullscreenChange);
     return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
   }, []);
-  
-  // Physics simulation for node positioning
-  const nodes = useMemo(() => {
-    if (!holdings?.length) return [];
-    
-    const positions = {};
-    
-    // Initialize with spherical distribution
-    holdings.forEach((h, i) => {
-      const theta = (i / holdings.length) * Math.PI * 2;
-      const phi = Math.acos(2 * Math.random() - 1);
-      const radius = 8 + Math.random() * 4;
-      
-      positions[h.ticker] = {
-        ticker: h.ticker,
-        name: h.name,
-        value: h.current_value,
-        pnl: h.pnl_percent,
-        sector: h.sector,
-        x: radius * Math.sin(phi) * Math.cos(theta),
-        y: radius * Math.sin(phi) * Math.sin(theta),
-        z: radius * Math.cos(phi),
-        vx: 0, vy: 0, vz: 0
-      };
-    });
-    
-    // Force-directed simulation iterations
-    const iterations = 100;
-    for (let iter = 0; iter < iterations; iter++) {
-      // Repulsion between all nodes (prevents overlap)
-      holdings.forEach((h1, i) => {
-        holdings.forEach((h2, j) => {
-          if (i >= j) return;
-          
-          const n1 = positions[h1.ticker];
-          const n2 = positions[h2.ticker];
-          
-          const dx = n2.x - n1.x;
-          const dy = n2.y - n1.y;
-          const dz = n2.z - n1.z;
-          const dist = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;
-          
-          // Softer repulsion to allow clustering
-          const force = 30 / (dist * dist);
-          const fx = (dx / dist) * force;
-          const fy = (dy / dist) * force;
-          const fz = (dz / dist) * force;
-          
-          n1.vx -= fx; n1.vy -= fy; n1.vz -= fz;
-          n2.vx += fx; n2.vy += fy; n2.vz += fz;
-        });
-      });
-      
-      // Attraction/Repulsion based on correlation
-      correlations.forEach(c => {
-        if (c.ticker1 === c.ticker2) return;
-        if (Math.abs(c.correlation) < 0.1) return; // Skip very weak correlations
-        
-        const n1 = positions[c.ticker1];
-        const n2 = positions[c.ticker2];
-        if (!n1 || !n2) return;
-        
-        const dx = n2.x - n1.x;
-        const dy = n2.y - n1.y;
-        const dz = n2.z - n1.z;
-        const dist = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;
-        
-        // Use absolute correlation for strength, but sign determines direction
-        const absCorr = Math.abs(c.correlation);
-        const strength = absCorr * 0.08;
-        
-        // Target distance: 
-        // - High positive correlation (0.8) -> close together (dist 2)
-        // - Low correlation (0.1) -> far apart (dist 12)
-        // - Negative correlation -> medium distance but on opposite sides
-        let targetDist;
-        if (c.correlation > 0) {
-          // Positive correlation: close together
-          targetDist = 8 - c.correlation * 6; // 0.8 -> 3.2, 0.1 -> 7.4
-        } else {
-          // Negative correlation: medium distance, will be pushed to opposite sides
-          targetDist = 6 + absCorr * 4; // -0.8 -> 9.2, -0.1 -> 6.4
-        }
-        
-        const force = (dist - targetDist) * strength;
-        
-        const fx = (dx / dist) * force;
-        const fy = (dy / dist) * force;
-        const fz = (dz / dist) * force;
-        
-        n1.vx += fx; n1.vy += fy; n1.vz += fz;
-        n2.vx -= fx; n2.vy -= fy; n2.vz -= fz;
-      });
-      
-      // Apply velocities with damping
-      Object.values(positions).forEach(n => {
-        n.vx *= 0.9;
-        n.vy *= 0.9;
-        n.vz *= 0.9;
-        n.x += n.vx;
-        n.y += n.vy;
-        n.z += n.vz;
-        
-        // Center gravity
-        n.x *= 0.99;
-        n.y *= 0.99;
-        n.z *= 0.99;
-      });
-    }
-    
-    return Object.values(positions);
-  }, [holdings, correlations]);
-  
-  // Get color based on P&L
-  const getNodeColor = useCallback((pnl) => {
-    if (pnl >= 10) return '#059669';
-    if (pnl >= 0) return '#10b981';
-    if (pnl >= -5) return '#f59e0b';
-    return '#ef4444';
-  }, []);
-  
-  // Filter connections for ALL correlations (including negative)
-  const connections = useMemo(() => {
-    if (!correlations?.length || !nodes.length) return [];
-    
-    return correlations.filter(c => {
-      if (c.ticker1 === c.ticker2) return false;
-      // Show all correlations, even weak ones
-      return nodes.find(n => n.ticker === c.ticker1) && nodes.find(n => n.ticker === c.ticker2);
-    });
-  }, [correlations, nodes]);
-  
-  // Get correlations for a specific ticker (remove duplicates - only show A-B, not B-A)
-  const getTickerCorrelations = (ticker) => {
-    if (!ticker || !correlations?.length) return [];
-    
-    const seen = new Set();
-    return correlations
-      .filter(c => {
-        if (c.ticker1 === c.ticker2) return false;
-        if (c.ticker1 !== ticker && c.ticker2 !== ticker) return false;
-        
-        // Create unique key for pair (sorted alphabetically)
-        const otherTicker = c.ticker1 === ticker ? c.ticker2 : c.ticker1;
-        const pairKey = [ticker, otherTicker].sort().join('-');
-        
-        if (seen.has(pairKey)) return false;
-        seen.add(pairKey);
-        return true;
-      })
-      .sort((a, b) => Math.abs(b.correlation) - Math.abs(a.correlation));
-  };
-  
-  const handleNodeHover = (ticker) => {
-    setHoveredTicker(ticker);
-    onNodeHover?.(ticker);
-  };
-  
-  const hoveredNodeData = hoveredTicker ? nodes.find(n => n.ticker === hoveredTicker) : null;
-  const hoveredCorrelations = getTickerCorrelations(hoveredTicker);
-  
+
   return (
     <div 
       ref={containerRef}
-      className={`relative w-full rounded-2xl overflow-hidden bg-gradient-to-b from-gray-950 via-gray-900 to-black border border-gray-800 ${
+      className={`relative w-full rounded-2xl overflow-hidden bg-gradient-to-b from-gray-900 to-gray-950 border border-gray-800 ${
         isFullscreen ? 'h-screen fixed inset-0 z-50 rounded-none border-none' : 'h-[600px]'
       }`}
     >
-      {/* Fixed corner info panel */}
-      <div className="absolute top-4 left-4 z-10 bg-gray-900/90 backdrop-blur-xl rounded-xl p-4 border border-gray-800 min-w-[220px] max-w-[280px]">
-        {hoveredNodeData ? (
+      {/* Info Panel */}
+      <div className="absolute top-4 left-4 z-10 bg-gray-900/90 backdrop-blur-xl rounded-xl p-4 border border-gray-800 min-w-[200px]">
+        {hoveredTicker ? (
           <div>
-            <div className="flex items-center gap-2 mb-3">
-              <div 
-                className="w-3 h-3 rounded-full"
-                style={{ backgroundColor: getNodeColor(hoveredNodeData.pnl) }}
-              />
-              <span className="text-white font-bold text-lg">{hoveredNodeData.ticker}</span>
-            </div>
-            <p className="text-gray-400 text-sm mb-3">{hoveredNodeData.name}</p>
-            
-            <div className="space-y-2 text-sm border-t border-gray-800 pt-3">
-              <div className="flex justify-between">
-                <span className="text-gray-500">Value:</span>
-                <span className="text-white">${hoveredNodeData.value?.toLocaleString()}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-gray-500">P&L:</span>
-                <span className={hoveredNodeData.pnl >= 0 ? 'text-emerald-400' : 'text-red-400'}>
-                  {hoveredNodeData.pnl >= 0 ? '+' : ''}{hoveredNodeData.pnl?.toFixed(2)}%
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-gray-500">Sector:</span>
-                <span className="text-blue-400">{hoveredNodeData.sector}</span>
-              </div>
-            </div>
-            
-            {hoveredCorrelations.length > 0 && (
-              <div className="mt-4 border-t border-gray-800 pt-3">
-                <p className="text-gray-500 text-xs mb-2">Correlations:</p>
-                <div className="space-y-1 max-h-[120px] overflow-y-auto">
-                  {hoveredCorrelations.slice(0, 5).map((corr, i) => {
-                    const otherTicker = corr.ticker1 === hoveredTicker ? corr.ticker2 : corr.ticker1;
-                    const absCorr = Math.abs(corr.correlation);
-                    return (
-                      <div key={i} className="flex justify-between items-center text-xs">
-                        <span className="text-gray-400">{otherTicker}</span>
-                        <span 
-                          className="font-mono"
-                          style={{ 
-                            color: corr.correlation > 0 ? '#ef4444' : '#10b981',
-                            opacity: absCorr < 0.3 ? 0.5 : 1
-                          }}
-                        >
-                          {(corr.correlation * 100).toFixed(0)}%
-                        </span>
-                      </div>
-                    );
-                  })}
+            <div className="text-white font-bold text-xl mb-1">{hoveredTicker}</div>
+            {(() => {
+              const node = nodes.find(n => n.ticker === hoveredTicker);
+              return node ? (
+                <div className={`text-lg font-semibold ${node.pnl >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
+                  {node.pnl >= 0 ? '+' : ''}{node.pnl.toFixed(2)}%
                 </div>
-              </div>
-            )}
+              ) : null;
+            })()}
+            <div className="text-gray-500 text-sm mt-2">
+              {connections.filter(c => 
+                c.ticker1 === hoveredTicker || c.ticker2 === hoveredTicker
+              ).length} connections
+            </div>
           </div>
         ) : (
           <div className="text-gray-500 text-sm">Hover over a planet to see details</div>
@@ -671,7 +516,7 @@ function Constellation3D({ holdings, correlations, onNodeHover }) {
             pnl={node.pnl}
             color={getNodeColor(node.pnl)}
             onHover={handleNodeHover}
-            onClick={setSelectedTicker}
+            onClick={onSelectStock}
             isHovered={hoveredTicker === node.ticker}
           />
         ))}
@@ -921,8 +766,8 @@ function CorrelationMatrix3D({ correlations, tickers, t }) {
 }
 
 // =============================================================================
-// 3D WAVE FUNCTION VISUALIZATION - Bose-Einstein Condensate Style
-// X = Risk (Volatility), Z = Return (1Y), Y = Flux Score
+// 3D WAVE FUNCTION VISUALIZATION - Surface Topology Style
+// X = Flux Score, Z = Return, Y = Risk (Height)
 // =============================================================================
 
 // Calculate volatility from price history
@@ -947,222 +792,79 @@ function calculateReturn(prices) {
   return Math.max(-1, Math.min(1, return_)); // Clamp to -1 to 1
 }
 
-function WaveCondensate({ x, z, fluxScore, risk, return_, ticker, isHovered, onHover }) {
-  const groupRef = useRef();
-  const ringsRef = useRef([]);
+// Risk Peak component - cone representing risk level
+function RiskPeak({ stock, x, z, isSelected, onClick, hovered, onHover }) {
+  const meshRef = useRef();
   
-  const height = fluxScore * 5;
+  // Height represents risk level (volatility)
+  const height = Math.max(0.2, stock.risk * 4);
+  const baseSize = Math.max(0.3, Math.min(0.8, stock.fluxScore * 0.8));
   
-  // BEC color gradient based on flux score
-  const getBECColor = () => {
-    if (fluxScore > 0.8) return '#ffffff';      // White hot
-    if (fluxScore > 0.65) return '#fef08a';     // Yellow
-    if (fluxScore > 0.5) return '#fcd34d';      // Gold
-    if (fluxScore > 0.35) return '#22d3ee';     // Cyan
-    if (fluxScore > 0.2) return '#818cf8';      // Indigo
-    return '#a78bfa'; // Purple
+  // Color based on flux score
+  const getColor = () => {
+    if (stock.fluxScore > 0.75) return '#fbbf24'; // Gold
+    if (stock.fluxScore > 0.6) return '#22d3ee'; // Cyan
+    if (stock.fluxScore > 0.45) return '#3b82f6'; // Blue
+    if (stock.fluxScore > 0.3) return '#8b5cf6'; // Purple
+    return '#ef4444'; // Red
   };
   
-  const color = getBECColor();
-  
-  // Generate beautiful interference pattern rings
-  const rings = useMemo(() => {
-    const r = [];
-    const numRings = 20;
-    for (let i = 0; i < numRings; i++) {
-      const t = i / (numRings - 1);
-      // Exponential falloff with interference oscillation
-      const intensity = Math.exp(-t * 3) * (0.8 + 0.2 * Math.cos(t * Math.PI * 6));
-      r.push({
-        radius: 0.15 + i * 0.18,
-        intensity,
-        phase: i * 0.3
-      });
-    }
-    return r;
-  }, []);
+  const color = getColor();
   
   useFrame((state) => {
-    if (!groupRef.current) return;
-    
-    const time = state.clock.elapsedTime;
-    
-    // Gentle quantum bobbing
-    const bob = Math.sin(time * 0.6 + x * 0.2 + z * 0.15) * 0.06;
-    groupRef.current.position.y = height + bob;
-    
-    // Animate rings with wave interference
-    ringsRef.current.forEach((ring, i) => {
-      if (ring) {
-        const ringData = rings[i];
-        const wave = Math.sin(time * 1.2 + ringData.phase) * 0.06;
-        ring.scale.setScalar(1 + wave);
-        
-        const pulse = (Math.sin(time * 2 + ringData.phase * 1.5) + 1) / 2;
-        const baseOpacity = isHovered ? 0.9 : 0.7;
-        if (ring.material) {
-          ring.material.opacity = ringData.intensity * baseOpacity * (0.6 + pulse * 0.4);
-        }
-      }
-    });
+    if (meshRef.current) {
+      // Pulsing effect based on risk
+      const pulse = 1 + Math.sin(state.clock.elapsedTime * 3 + stock.risk * 10) * 0.1;
+      meshRef.current.scale.set(1, pulse, 1);
+    }
   });
-  
-  const handlePointerOver = (e) => {
-    e.stopPropagation();
-    onHover({ ticker, risk, return_, fluxScore, x, z, height });
-    document.body.style.cursor = 'pointer';
-  };
-  
-  const handlePointerOut = () => {
-    onHover(null);
-    document.body.style.cursor = 'auto';
-  };
-  
+
   return (
-    <group position={[x, 0, z]}>
-      {/* Main condensate */}
-      <group ref={groupRef}>
-        {/* Ultra bright core */}
-        <mesh onPointerOver={handlePointerOver} onPointerOut={handlePointerOut}>
-          <sphereGeometry args={[0.15 + fluxScore * 0.12, 32, 32]} />
-          <meshStandardMaterial
-            color="#ffffff"
-            emissive={color}
-            emissiveIntensity={isHovered ? 5 : 4}
-            roughness={0}
-            metalness={1}
-          />
-        </mesh>
-        
-        {/* Layer 1: Dense inner glow */}
-        <mesh>
-          <sphereGeometry args={[0.35, 32, 32]} />
-          <meshBasicMaterial
-            color={color}
-            transparent
-            opacity={isHovered ? 0.8 : 0.6}
-            side={THREE.BackSide}
-          />
-        </mesh>
-        
-        {/* Layer 2: Middle glow */}
-        <mesh>
-          <sphereGeometry args={[0.6, 32, 32]} />
-          <meshBasicMaterial
-            color={color}
-            transparent
-            opacity={isHovered ? 0.4 : 0.28}
-            side={THREE.BackSide}
-          />
-        </mesh>
-        
-        {/* Layer 3: Outer glow */}
-        <mesh>
-          <sphereGeometry args={[0.9, 32, 32]} />
-          <meshBasicMaterial
-            color={color}
-            transparent
-            opacity={isHovered ? 0.18 : 0.12}
-            side={THREE.BackSide}
-          />
-        </mesh>
-        
-        {/* Layer 4: Diffuse outer halo */}
-        <mesh>
-          <sphereGeometry args={[1.3, 32, 32]} />
-          <meshBasicMaterial
-            color={color}
-            transparent
-            opacity={isHovered ? 0.08 : 0.05}
-            side={THREE.BackSide}
-          />
-        </mesh>
-        
-        {/* Horizontal interference rings */}
-        {rings.map((ring, i) => (
-          <mesh
-            key={i}
-            ref={el => ringsRef.current[i] = el}
-            rotation={[-Math.PI / 2, 0, 0]}
-          >
-            <ringGeometry args={[ring.radius, ring.radius + 0.035, 64]} />
-            <meshBasicMaterial
-              color={color}
-              transparent
-              opacity={ring.intensity * 0.6}
-              side={THREE.DoubleSide}
-            />
-          </mesh>
-        ))}
-        
-        {/* Vertical beam connecting to ground */}
-        <mesh position={[0, -height / 2, 0]}>
-          <cylinderGeometry args={[0.06, 0.2, height, 16, 1, true]} />
-          <meshBasicMaterial
-            color={color}
-            transparent
-            opacity={0.1}
-            side={THREE.DoubleSide}
-          />
-        </mesh>
-      </group>
-      
-      {/* Fixed label using HTML - never rotates */}
-      <Html position={[0, height + 1.3, 0]} center style={{ pointerEvents: 'none' }}>
-        <div className="text-center">
-          <div 
-            className="text-white text-base font-bold whitespace-nowrap"
-            style={{ 
-              textShadow: '0 0 8px rgba(0,0,0,0.9), 0 0 20px rgba(0,0,0,0.7)',
-              fontFamily: 'system-ui, sans-serif'
-            }}
-          >
-            {ticker}
-          </div>
-          <div 
-            className="text-yellow-400 text-sm font-semibold mt-0.5"
-            style={{ 
-              textShadow: '0 0 8px rgba(0,0,0,0.9)',
-              fontFamily: 'system-ui, sans-serif'
-            }}
-          >
-            {(fluxScore * 100).toFixed(0)}
-          </div>
-        </div>
-      </Html>
-      
-      {/* Ground glow */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]}>
-        <circleGeometry args={[0.5, 32]} />
-        <meshBasicMaterial
+    <group position={[x, height / 2, z]}>
+      {/* Risk peak - cone */}
+      <mesh 
+        ref={meshRef}
+        onClick={onClick}
+        onPointerOver={() => onHover(true)}
+        onPointerOut={() => onHover(false)}
+      >
+        <coneGeometry args={[baseSize, height, 8]} />
+        <meshStandardMaterial 
           color={color}
+          emissive={color}
+          emissiveIntensity={0.3}
+          roughness={0.4}
+          metalness={0.6}
           transparent
-          opacity={0.25}
-          side={THREE.DoubleSide}
+          opacity={0.9}
         />
       </mesh>
       
-      {/* Hover tooltip */}
-      {isHovered && (
-        <Html position={[1, height + 0.5, 0]} style={{ pointerEvents: 'none' }}>
-          <div className="bg-gray-900/95 backdrop-blur-xl border border-gray-700 rounded-xl p-3 shadow-2xl min-w-[180px]">
-            <div className="text-white font-bold mb-2">{ticker}</div>
-            <div className="space-y-1 text-xs">
-              <div className="flex justify-between">
-                <span className="text-gray-500">Risk (X):</span>
-                <span className="text-orange-400">{(risk * 100).toFixed(1)}%</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-gray-500">Return (Z):</span>
-                <span className={return_ >= 0 ? 'text-emerald-400' : 'text-red-400'}>
-                  {(return_ * 100).toFixed(1)}%
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-gray-500">Flux (Y):</span>
-                <span className="text-purple-400">{(fluxScore * 100).toFixed(1)}</span>
-              </div>
-            </div>
+      {/* Base glow */}
+      <mesh position={[0, -height / 2 + 0.05, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <circleGeometry args={[baseSize * 1.5, 32]} />
+        <meshBasicMaterial 
+          color={color} 
+          transparent 
+          opacity={0.2}
+        />
+      </mesh>
+      
+      {/* Selection/hover indicator */}
+      {(isSelected || hovered) && (
+        <mesh position={[0, height / 2 + 0.2, 0]}>
+          <sphereGeometry args={[0.1, 8, 8]} />
+          <meshBasicMaterial color="#ffffff" />
+        </mesh>
+      )}
+      
+      {/* Label on hover */}
+      {(isSelected || hovered) && (
+        <Html distanceFactor={8} position={[0, height / 2 + 0.5, 0]}>
+          <div className="bg-slate-900/95 border border-slate-700 rounded-lg px-3 py-2 whitespace-nowrap pointer-events-none">
+            <div className="text-emerald-400 font-bold">{stock.ticker}</div>
+            <div className="text-slate-400 text-xs">Risk: {(stock.risk * 100).toFixed(1)}%</div>
+            <div className="text-amber-400 text-xs">Flux: {(stock.fluxScore * 100).toFixed(0)}</div>
           </div>
         </Html>
       )}
@@ -1170,54 +872,143 @@ function WaveCondensate({ x, z, fluxScore, risk, return_, ticker, isHovered, onH
   );
 }
 
-// Fixed axis labels that never rotate - using HTML overlay instead of 3D text
-function AxisLabels() {
+// Risk Surface - clean heatmap-style surface
+function RiskSurface({ stocks }) {
+  const meshRef = useRef();
+  
+  // Create a smooth surface with proper colors based on risk
+  const { geometry, colors } = useMemo(() => {
+    const geo = new THREE.PlaneGeometry(12, 10, 48, 40);
+    const positions = geo.attributes.position.array;
+    const cols = [];
+    const colorObj = new THREE.Color();
+    
+    for (let i = 0; i < positions.length; i += 3) {
+      const x = positions[i];
+      const z = positions[i + 1];
+      let y = 0;
+      let totalRisk = 0;
+      
+      // Influence from each stock - Gaussian distribution
+      stocks.forEach(stock => {
+        const stockX = (stock.fluxScore - 0.5) * 10;
+        const stockZ = stock.return_ * 5;
+        const dist = Math.sqrt((x - stockX) ** 2 + (z - stockZ) ** 2);
+        const influence = Math.exp(-dist * 0.6) * stock.risk;
+        y += influence * 1.2;
+        totalRisk += influence;
+      });
+      
+      positions[i + 2] = y;
+      
+      // Color based on risk level (low = green, med = yellow, high = red)
+      const riskNorm = Math.min(totalRisk / 0.5, 1);
+      if (riskNorm < 0.33) {
+        colorObj.setHSL(0.35, 0.8, 0.3 + riskNorm * 0.3); // Green
+      } else if (riskNorm < 0.66) {
+        colorObj.setHSL(0.15, 0.8, 0.3 + (riskNorm - 0.33) * 0.3); // Yellow/Orange
+      } else {
+        colorObj.setHSL(0.0, 0.8, 0.3 + (riskNorm - 0.66) * 0.3); // Red
+      }
+      cols.push(colorObj.r, colorObj.g, colorObj.b);
+    }
+    
+    geo.computeVertexNormals();
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+    return { geometry: geo, colors: cols };
+  }, [stocks]);
+
   return (
-    <>
-      {/* X-axis label - Risk */}
-      <Html position={[11, 0.2, 0]} center style={{ pointerEvents: 'none' }}>
-        <div className="text-orange-400 text-sm font-bold whitespace-nowrap" style={{ textShadow: '0 0 10px rgba(249, 115, 22, 0.5)' }}>
-          Risk (X) →
-        </div>
-      </Html>
-      
-      {/* Z-axis label - Return */}
-      <Html position={[0, 0.2, 11]} center style={{ pointerEvents: 'none' }}>
-        <div className="text-emerald-400 text-sm font-bold whitespace-nowrap" style={{ textShadow: '0 0 10px rgba(16, 185, 129, 0.5)' }}>
-          Return (Z) →
-        </div>
-      </Html>
-      
-      {/* Y-axis label - Flux Score */}
-      <Html position={[-11, 5, 0]} center style={{ pointerEvents: 'none' }}>
-        <div className="text-purple-400 text-sm font-bold whitespace-nowrap" style={{ textShadow: '0 0 10px rgba(139, 92, 246, 0.5)' }}>
-          Flux Score ↑
-        </div>
-      </Html>
-    </>
+    <mesh ref={meshRef} geometry={geometry} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]}>
+      <meshStandardMaterial 
+        vertexColors
+        transparent
+        opacity={0.4}
+        roughness={0.8}
+        metalness={0.2}
+        side={THREE.DoubleSide}
+      />
+    </mesh>
   );
 }
 
-function WaveGrid() {
+// 3D Axis Lines with labels
+function AxisLines() {
   return (
-    <group position={[0, 0, 0]}>
-      {/* Main grid on XZ plane (Risk-Return) */}
-      <gridHelper args={[20, 20, '#374151', '#1f2937']} />
+    <group>
+      {/* X Axis - Flux Score */}
+      <Line
+        points={[[-6, 0.01, 0], [6, 0.01, 0]]}
+        color="#06b6d4"
+        lineWidth={2}
+      />
+      {/* Z Axis - Return */}
+      <Line
+        points={[[0, 0.01, -5], [0, 0.01, 5]]}
+        color="#10b981"
+        lineWidth={2}
+      />
+      {/* Y Axis - Risk */}
+      <Line
+        points={[[0, 0, 0], [0, 4, 0]]}
+        color="#f59e0b"
+        lineWidth={2}
+      />
       
-      {/* Axis lines */}
-      <Line points={[new THREE.Vector3(-10, 0, 0), new THREE.Vector3(10, 0, 0)]} color="#f97316" lineWidth={2} />
-      <Line points={[new THREE.Vector3(0, 0, -10), new THREE.Vector3(0, 0, 10)]} color="#10b981" lineWidth={2} />
+      {/* X Axis markers */}
+      {[-5, 0, 5].map(x => (
+        <group key={`x-${x}`}>
+          <mesh position={[x, 0.02, 0]}>
+            <cylinderGeometry args={[0.03, 0.03, 0.1]} />
+            <meshBasicMaterial color="#06b6d4" />
+          </mesh>
+          <Billboard position={[x, 0.15, 0.3]}>
+            <Text fontSize={0.18} color="#06b6d4" anchorX="center">
+              {x === -5 ? 'Low' : x === 0 ? 'Mid' : 'High'}
+            </Text>
+          </Billboard>
+        </group>
+      ))}
       
-      {/* Fixed axis labels */}
-      <AxisLabels />
+      {/* Z Axis markers */}
+      {[-4, 0, 4].map(z => (
+        <group key={`z-${z}`}>
+          <mesh position={[0, 0.02, z]}>
+            <cylinderGeometry args={[0.03, 0.03, 0.1]} />
+            <meshBasicMaterial color="#10b981" />
+          </mesh>
+          <Billboard position={[0.3, 0.15, z]}>
+            <Text fontSize={0.18} color="#10b981" anchorX="center">
+              {z === -4 ? 'Loss' : z === 0 ? '0%' : 'Gain'}
+            </Text>
+          </Billboard>
+        </group>
+      ))}
+      
+      {/* Y Axis markers */}
+      {[1, 2, 3].map(y => (
+        <group key={`y-${y}`}>
+          <mesh position={[0, y, 0]}>
+            <sphereGeometry args={[0.05]} />
+            <meshBasicMaterial color="#f59e0b" />
+          </mesh>
+          <Billboard position={[0.2, y, 0]}>
+            <Text fontSize={0.15} color="#f59e0b" anchorX="left">
+              {y === 3 ? 'High' : y === 1 ? 'Low' : ''}
+            </Text>
+          </Billboard>
+        </group>
+      ))}
     </group>
   );
 }
 
 function WaveFunction3D({ holdings }) {
   const [hoveredStock, setHoveredStock] = useState(null);
+  const [selectedStock, setSelectedStock] = useState(null);
   const [autoRotate, setAutoRotate] = useState(true);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [showSurface, setShowSurface] = useState(true);
   const [stockData, setStockData] = useState({});
   const [loading, setLoading] = useState(true);
   const containerRef = useRef();
@@ -1290,182 +1081,263 @@ function WaveFunction3D({ holdings }) {
     return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
   }, []);
   
-  // Position stocks: X=Risk, Z=Return, Y=Flux
+  // Position stocks: X=FluxScore, Z=Return, Y=Risk (height of cone)
   const stocks = useMemo(() => {
     if (!holdings?.length) return [];
     
     return holdings.map((h) => {
       const data = stockData[h.ticker] || { risk: 0.3, return_: 0, fluxScore: 0.5 };
       
-      // X axis = Risk (volatility), centered around 0
-      const x = (data.risk - 0.5) * 16; // Range -8 to 8
-      
-      // Z axis = Return, centered around 0
-      const z = data.return_ * 8; // Range -8 to 8
-      
       return {
         ticker: h.ticker,
-        x,
-        z,
+        x: (data.fluxScore - 0.5) * 10, // X = Flux Score (quality)
+        z: data.return_ * 5, // Z = Return
         risk: data.risk,
         return_: data.return_,
         fluxScore: data.fluxScore
       };
     });
   }, [holdings, stockData]);
+
+  // Calculate metrics
+  const metrics = useMemo(() => {
+    if (!stocks.length) return { avgRisk: 0, maxRisk: 0, minRisk: 0, highRiskCount: 0 };
+    const risks = stocks.map(s => s.risk);
+    const avgRisk = risks.reduce((a, b) => a + b, 0) / risks.length;
+    const maxRisk = Math.max(...risks);
+    const minRisk = Math.min(...risks);
+    const highRiskCount = stocks.filter(s => s.risk >= 0.5).length;
+    return { avgRisk, maxRisk, minRisk, highRiskCount };
+  }, [stocks]);
   
   return (
-    <div 
-      ref={containerRef}
-      className={`relative w-full rounded-2xl overflow-hidden bg-gradient-to-b from-gray-950 via-gray-900 to-black border border-gray-800 ${
-        isFullscreen ? 'h-screen fixed inset-0 z-50 rounded-none border-none' : 'h-[600px]'
-      }`}
-    >
-      {/* Fixed corner info panel */}
-      <div className="absolute top-4 left-4 z-10 bg-gray-900/90 backdrop-blur-xl rounded-xl p-4 border border-gray-800 min-w-[200px]">
-        {loading ? (
-          <div className="flex items-center gap-2 text-gray-400">
-            <Loader2 className="w-4 h-4 animate-spin" />
-            <span className="text-sm">Loading metrics...</span>
-          </div>
-        ) : hoveredStock ? (
-          <div>
-            <div className="flex items-center gap-2 mb-3">
-              <div 
-                className="w-3 h-3 rounded-full"
-                style={{ 
-                  backgroundColor: hoveredStock.fluxScore > 0.75 ? '#fef3c7' : 
-                                  hoveredStock.fluxScore > 0.55 ? '#fcd34d' : 
-                                  hoveredStock.fluxScore > 0.4 ? '#22d3ee' : 
-                                  hoveredStock.fluxScore > 0.25 ? '#6366f1' : '#8b5cf6'
-                }}
-              />
-              <span className="text-white font-bold text-xl">{hoveredStock.ticker}</span>
-            </div>
-            <div className="space-y-2 text-sm">
-              <div className="flex justify-between items-center">
-                <span className="text-gray-500">Risk (X):</span>
-                <span className="text-orange-400 font-mono">{(hoveredStock.risk * 100).toFixed(1)}%</span>
-              </div>
-              <div className="flex justify-between items-center">
-                <span className="text-gray-500">Return (Z):</span>
-                <span className={hoveredStock.return_ >= 0 ? 'text-emerald-400 font-mono' : 'text-red-400 font-mono'}>
-                  {(hoveredStock.return_ * 100).toFixed(1)}%
-                </span>
-              </div>
-              <div className="flex justify-between items-center">
-                <span className="text-gray-500">Flux Score (Y):</span>
-                <span className="text-purple-400 font-mono">{(hoveredStock.fluxScore * 100).toFixed(1)}</span>
-              </div>
-            </div>
-          </div>
-        ) : (
-          <div>
-            <div className="text-gray-400 text-sm mb-3">BEC Wave Function</div>
-            <div className="space-y-2 text-xs">
-              <div className="flex items-center gap-2">
-                <span className="w-8 h-0.5 bg-orange-500 rounded" />
-                <span className="text-gray-500">X = Risk (Vol)</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="w-8 h-0.5 bg-emerald-500 rounded" />
-                <span className="text-gray-500">Z = Return (1Y)</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="w-8 h-0.5 bg-purple-500 rounded" />
-                <span className="text-gray-500">Y = Flux Score</span>
-              </div>
-            </div>
-            <div className="mt-3 text-xs text-gray-600">
-              Hover condensates for details
+    <div className="w-full">
+      {/* Controls */}
+      <div className="flex flex-wrap gap-3 mb-4 p-4 bg-slate-900/50 rounded-xl border border-slate-800">
+        <label className="flex items-center gap-2 cursor-pointer">
+          <input 
+            type="checkbox" 
+            checked={showSurface}
+            onChange={(e) => setShowSurface(e.target.checked)}
+            className="w-4 h-4 rounded border-slate-600 text-emerald-500 focus:ring-emerald-500"
+          />
+          <span className="text-slate-300 text-sm">Show Risk Surface</span>
+        </label>
+        
+        <button
+          onClick={() => setAutoRotate(!autoRotate)}
+          className={`px-3 py-1.5 rounded-lg text-sm transition-colors ${
+            autoRotate 
+              ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/50' 
+              : 'bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700'
+          }`}
+        >
+          {autoRotate ? 'Stop Rotation' : 'Auto Rotate'}
+        </button>
+
+        <button
+          onClick={toggleFullscreen}
+          className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm rounded-lg transition-colors border border-slate-700"
+        >
+          {isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+        </button>
+
+        {selectedStock && (
+          <button
+            onClick={() => setSelectedStock(null)}
+            className="ml-auto px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm rounded-lg transition-colors"
+          >
+            Clear Selection
+          </button>
+        )}
+      </div>
+
+      {/* 3D Canvas Container */}
+      <div 
+        ref={containerRef}
+        className={`relative rounded-xl overflow-hidden border border-slate-800 ${
+          isFullscreen ? 'h-screen fixed inset-0 z-50' : 'h-[600px]'
+        }`}
+      >
+        {/* Loading Overlay */}
+        {loading && (
+          <div className="absolute inset-0 z-20 bg-gray-950/80 flex items-center justify-center">
+            <div className="flex items-center gap-3 text-gray-400">
+              <Loader2 className="w-6 h-6 animate-spin" />
+              <span>Loading risk metrics...</span>
             </div>
           </div>
         )}
-      </div>
-      
-      {/* Controls */}
-      <div className="absolute top-4 right-4 z-10 flex gap-2">
-        <button
-          onClick={() => setAutoRotate(!autoRotate)}
-          className={`p-2 backdrop-blur rounded-lg border transition-all duration-300 ${
-            autoRotate 
-              ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-400' 
-              : 'bg-gray-800/80 border-gray-700 text-gray-400 hover:border-emerald-500/50'
-          }`}
-          title={autoRotate ? 'Pause Rotation' : 'Start Rotation'}
-        >
-          {autoRotate ? (
-            <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
-              <rect x="6" y="4" width="4" height="16" rx="1" />
-              <rect x="14" y="4" width="4" height="16" rx="1" />
-            </svg>
+
+        {/* Info Panel */}
+        <div className="absolute top-4 left-4 z-10 bg-slate-900/90 backdrop-blur-xl rounded-xl p-4 border border-slate-800 min-w-[200px]">
+          {selectedStock ? (
+            <div>
+              <div className="flex items-center gap-2 mb-3">
+                <span className="text-white font-bold text-xl">{selectedStock.ticker}</span>
+                <span className="text-xs px-2 py-0.5 rounded bg-slate-800 text-slate-400">
+                  Selected
+                </span>
+              </div>
+              <div className="space-y-2 text-sm">
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Risk:</span>
+                  <span className="text-amber-400 font-mono">{(selectedStock.risk * 100).toFixed(1)}%</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Return:</span>
+                  <span className={selectedStock.return_ >= 0 ? 'text-emerald-400 font-mono' : 'text-red-400 font-mono'}>
+                    {(selectedStock.return_ * 100).toFixed(1)}%
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Flux Score:</span>
+                  <span className="text-cyan-400 font-mono">{(selectedStock.fluxScore * 100).toFixed(0)}</span>
+                </div>
+              </div>
+            </div>
+          ) : hoveredStock ? (
+            <div>
+              <div className="text-white font-bold text-xl mb-2">{hoveredStock.ticker}</div>
+              <div className="space-y-1 text-xs">
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Risk (Height):</span>
+                  <span className="text-amber-400">{(hoveredStock.risk * 100).toFixed(1)}%</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Flux (X):</span>
+                  <span className="text-cyan-400">{(hoveredStock.fluxScore * 100).toFixed(0)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Return (Z):</span>
+                  <span className={hoveredStock.return_ >= 0 ? 'text-emerald-400' : 'text-red-400'}>
+                    {(hoveredStock.return_ * 100).toFixed(1)}%
+                  </span>
+                </div>
+              </div>
+            </div>
           ) : (
-            <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
-              <path d="M8 5v14l11-7z" />
-            </svg>
+            <div>
+              <div className="text-slate-400 text-sm mb-3">Risk Topology</div>
+              <div className="space-y-2 text-xs text-slate-500">
+                <div>• Peak Height = Risk level</div>
+                <div>• X Position = Flux Score (quality)</div>
+                <div>• Z Position = Annual Return</div>
+              </div>
+            </div>
           )}
-        </button>
-        <button
-          onClick={toggleFullscreen}
-          className={`p-2 backdrop-blur rounded-lg border transition-all duration-300 ${
-            isFullscreen 
-              ? 'bg-purple-500/20 border-purple-500/50 text-purple-400' 
-              : 'bg-gray-800/80 border-gray-700 text-gray-400 hover:border-purple-500/50'
-          }`}
-          title={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
-        >
-          {isFullscreen ? (
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 9L4 4m0 0l5 5M4 4h5m11 11l-5 5m5-5v5m0-5h-5" />
-            </svg>
-          ) : (
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" />
-            </svg>
-          )}
-        </button>
-      </div>
-      
-      <Canvas camera={{ position: [12, 10, 12], fov: 50 }}>
-        <color attach="background" args={['#020617']} />
+        </div>
         
-        <ambientLight intensity={0.4} />
-        <pointLight position={[10, 15, 10]} intensity={1} color="#6366f1" />
-        <pointLight position={[-10, 5, -10]} intensity={0.5} color="#ec4899" />
-        
-        {/* Wave grid with axis labels */}
-        <WaveGrid />
-        
-        {/* Stock condensates */}
-        {stocks.map((stock) => (
-          <WaveCondensate
-            key={stock.ticker}
-            x={stock.x}
-            z={stock.z}
-            fluxScore={stock.fluxScore}
-            risk={stock.risk}
-            return_={stock.return_}
-            ticker={stock.ticker}
-            isHovered={hoveredStock?.ticker === stock.ticker}
-            onHover={setHoveredStock}
+        <Canvas camera={{ position: [8, 6, 8], fov: 50 }}>
+          <color attach="background" args={['#020617']} />
+          
+          <ambientLight intensity={0.5} />
+          <pointLight position={[10, 10, 10]} intensity={1} />
+          <pointLight position={[-10, 5, -10]} intensity={0.5} color="#f59e0b" />
+          
+          <Stars radius={100} depth={50} count={300} factor={4} saturation={0} fade speed={1} />
+          
+          {/* Grid floor */}
+          <gridHelper args={[12, 24, '#334155', '#1e293b']} position={[0, 0, 0]} />
+          
+          {/* 3D Axis Lines */}
+          <AxisLines />
+          
+          {/* Risk surface - now with vertex colors */}
+          {showSurface && <RiskSurface stocks={stocks} />}
+          
+          {/* Risk peaks for each stock */}
+          {stocks.map((stock) => (
+            <RiskPeak
+              key={stock.ticker}
+              stock={stock}
+              x={stock.x}
+              z={stock.z}
+              isSelected={selectedStock?.ticker === stock.ticker}
+              onClick={() => setSelectedStock(selectedStock?.ticker === stock.ticker ? null : stock)}
+              hovered={hoveredStock?.ticker === stock.ticker}
+              onHover={(isHovered) => setHoveredStock(isHovered ? stock : null)}
+            />
+          ))}
+          
+          <OrbitControls 
+            enablePan={true}
+            enableZoom={true}
+            enableRotate={true}
+            autoRotate={autoRotate}
+            autoRotateSpeed={0.3}
+            minDistance={5}
+            maxDistance={20}
           />
-        ))}
-        
-        <OrbitControls 
-          enablePan={true}
-          enableZoom={true}
-          enableRotate={true}
-          autoRotate={autoRotate}
-          autoRotateSpeed={0.3}
-          minDistance={8}
-          maxDistance={30}
-        />
-        
-        <EffectComposer>
-          <Bloom intensity={1.5} luminanceThreshold={0.2} luminanceSmoothing={0.9} />
-          <ChromaticAberration offset={[0.001, 0.001]} />
-        </EffectComposer>
-      </Canvas>
+          
+          <EffectComposer>
+            <Bloom intensity={1.0} luminanceThreshold={0.3} />
+            <ChromaticAberration offset={[0.0005, 0.0005]} />
+          </EffectComposer>
+        </Canvas>
+
+        {/* FIXED AXIS LABELS - DOM Overlays (never rotate) */}
+        {/* X-axis label - Flux Score */}
+        <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-10 pointer-events-none">
+          <div className="bg-slate-900/80 backdrop-blur px-3 py-1.5 rounded-lg border border-slate-700">
+            <span className="text-cyan-400 text-sm font-bold">Flux Score (X) →</span>
+          </div>
+        </div>
+
+        {/* Z-axis label - Return */}
+        <div className="absolute bottom-8 right-4 z-10 pointer-events-none">
+          <div className="bg-slate-900/80 backdrop-blur px-3 py-1.5 rounded-lg border border-slate-700">
+            <span className="text-emerald-400 text-sm font-bold">Return (Z) →</span>
+          </div>
+        </div>
+
+        {/* Y-axis label - Risk */}
+        <div className="absolute top-1/2 left-4 -translate-y-1/2 z-10 pointer-events-none">
+          <div className="bg-slate-900/80 backdrop-blur px-3 py-1.5 rounded-lg border border-slate-700">
+            <span className="text-amber-400 text-sm font-bold">Risk (Y) ↑</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Portfolio Risk Summary */}
+      <div className="mt-4 grid grid-cols-2 md:grid-cols-4 gap-3">
+        <div className="bg-slate-900/50 rounded-lg p-3 border border-slate-800">
+          <p className="text-xs text-slate-500">Avg Risk</p>
+          <p className="text-xl font-bold text-amber-400">{(metrics.avgRisk * 100).toFixed(1)}%</p>
+        </div>
+        <div className="bg-slate-900/50 rounded-lg p-3 border border-slate-800">
+          <p className="text-xs text-slate-500">Highest Risk</p>
+          <p className="text-xl font-bold text-red-400">{(metrics.maxRisk * 100).toFixed(1)}%</p>
+        </div>
+        <div className="bg-slate-900/50 rounded-lg p-3 border border-slate-800">
+          <p className="text-xs text-slate-500">Lowest Risk</p>
+          <p className="text-xl font-bold text-emerald-400">{(metrics.minRisk * 100).toFixed(1)}%</p>
+        </div>
+        <div className="bg-slate-900/50 rounded-lg p-3 border border-slate-800">
+          <p className="text-xs text-slate-500">High Risk Assets</p>
+          <p className="text-xl font-bold text-orange-400">{metrics.highRiskCount}</p>
+        </div>
+      </div>
+
+      {/* Legend */}
+      <div className="mt-4 bg-slate-900/50 rounded-lg p-4 border border-slate-800">
+        <div className="text-sm text-slate-400 mb-3">Risk Visualization Guide</div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
+          <div className="text-slate-300">
+            <span className="text-amber-400 font-semibold">Peak Height</span> = Risk/Volatility level
+          </div>
+          <div className="text-slate-300">
+            <span className="text-cyan-400 font-semibold">X Position</span> = FluxScore (quality)
+          </div>
+          <div className="text-slate-300">
+            <span className="text-emerald-400 font-semibold">Z Position</span> = Annual Return
+          </div>
+        </div>
+        <p className="text-xs text-slate-500 mt-3">
+          The risk surface shows portfolio-wide risk distribution. Taller peaks indicate higher individual stock risk. 
+          The wireframe surface represents cumulative risk exposure across the portfolio landscape.
+        </p>
+      </div>
     </div>
   );
 }
@@ -1498,449 +1370,254 @@ function CorrelationInsights({ holdings, correlations, t }) {
       });
     }
     
-    // Find diversification opportunities
-    const lowCorr = correlations
-      .filter(c => c.correlation < 0.3 && c.correlation > -0.5 && c.ticker1 !== c.ticker2)
+    // Find negative correlations (diversification)
+    const negCorr = correlations
+      .filter(c => c.correlation < 0 && c.ticker1 !== c.ticker2)
       .sort((a, b) => a.correlation - b.correlation)
-      .slice(0, 3);
+      .slice(0, 2);
     
-    if (lowCorr.length > 0) {
+    if (negCorr.length > 0) {
       result.push({
         type: 'success',
         icon: Target,
-        title: t('fluxfield.diversifiedTitle'),
-        description: lowCorr.map(c => 
+        title: t('fluxfield.diversificationTitle'),
+        description: negCorr.map(c => 
           `${c.ticker1}-${c.ticker2} (${(c.correlation * 100).toFixed(0)}%)`
         ).join(', '),
-        detail: t('fluxfield.diversifiedDetail')
+        detail: t('fluxfield.diversificationDetail')
       });
     }
     
-    // Portfolio concentration warning
-    const totalValue = holdings.reduce((sum, h) => sum + h.current_value, 0);
-    const maxHolding = holdings.reduce((max, h) => h.current_value > max.current_value ? h : max, holdings[0]);
-    const concentration = (maxHolding.current_value / totalValue) * 100;
+    // Check for concentrated sectors
+    const sectors = holdings.reduce((acc, h) => {
+      acc[h.sector] = (acc[h.sector] || 0) + h.value;
+      return acc;
+    }, {});
     
-    if (concentration > 40) {
+    const totalValue = holdings.reduce((sum, h) => sum + h.value, 0);
+    const maxSector = Object.entries(sectors).sort((a, b) => b[1] - a[1])[0];
+    
+    if (maxSector && maxSector[1] / totalValue > 0.4) {
       result.push({
         type: 'info',
         icon: Info,
-        title: t('fluxfield.concentrationTitle'),
-        description: `${maxHolding.ticker} (${concentration.toFixed(1)}%)`,
-        detail: t('fluxfield.concentrationDetail')
+        title: t('fluxfield.sectorConcentrationTitle'),
+        description: `${maxSector[0]} (${((maxSector[1] / totalValue) * 100).toFixed(0)}%)`,
+        detail: t('fluxfield.sectorConcentrationDetail')
       });
     }
     
     return result;
   }, [correlations, holdings, t]);
-
+  
   if (!insights.length) return null;
-
-  const typeStyles = {
-    warning: 'border-amber-500/30 bg-amber-500/10',
-    success: 'border-emerald-500/30 bg-emerald-500/10',
-    info: 'border-blue-500/30 bg-blue-500/10'
-  };
-
-  const iconStyles = {
-    warning: 'text-amber-400',
-    success: 'text-emerald-400',
-    info: 'text-blue-400'
-  };
-
+  
   return (
-    <div className="space-y-3">
-      {insights.map((insight, i) => {
-        const Icon = insight.icon;
-        return (
-          <div 
-            key={i} 
-            className={`p-4 rounded-xl border ${typeStyles[insight.type]} flex gap-3 transition-all duration-300 hover:scale-[1.02]`}
-          >
-            <Icon className={`w-5 h-5 flex-shrink-0 mt-0.5 ${iconStyles[insight.type]}`} />
-            <div>
-              <h4 className="text-white font-medium text-sm">{insight.title}</h4>
-              <p className="text-gray-300 text-sm mt-0.5">{insight.description}</p>
-              <p className="text-gray-500 text-xs mt-1">{insight.detail}</p>
+    <div className="bg-slate-900/50 rounded-xl p-6 border border-slate-800">
+      <h3 className="text-lg font-semibold text-white mb-4 flex items-center gap-2">
+        <Zap className="w-5 h-5 text-amber-400" />
+        {t('fluxfield.insightsTitle')}
+      </h3>
+      
+      <div className="space-y-4">
+        {insights.map((insight, idx) => {
+          const Icon = insight.icon;
+          return (
+            <div 
+              key={idx}
+              className={`p-4 rounded-lg border ${
+                insight.type === 'warning' ? 'bg-red-500/10 border-red-500/30' :
+                insight.type === 'success' ? 'bg-emerald-500/10 border-emerald-500/30' :
+                'bg-blue-500/10 border-blue-500/30'
+              }`}
+            >
+              <div className="flex items-start gap-3">
+                <Icon className={`w-5 h-5 mt-0.5 ${
+                  insight.type === 'warning' ? 'text-red-400' :
+                  insight.type === 'success' ? 'text-emerald-400' :
+                  'text-blue-400'
+                }`} />
+                <div>
+                  <h4 className="text-white font-medium">{insight.title}</h4>
+                  <p className="text-slate-400 text-sm mt-1">{insight.description}</p>
+                  <p className="text-slate-500 text-xs mt-2">{insight.detail}</p>
+                </div>
+              </div>
             </div>
-          </div>
-        );
-      })}
+          );
+        })}
+      </div>
     </div>
   );
 }
 
 // =============================================================================
-// MAIN COMPONENT
+// MAIN FLUX FIELD PAGE
 // =============================================================================
 
 export default function FluxField() {
   const { t } = useTranslation();
   const { user } = useAuth();
-  const [portfolios, setPortfolios] = useState([]);
-  const [selectedPortfolio, setSelectedPortfolio] = useState(null);
+  const navigate = useNavigate();
+  
+  const [activeView, setActiveView] = useState('constellation'); // constellation, matrix, wave
   const [holdings, setHoldings] = useState([]);
   const [correlations, setCorrelations] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [activeView, setActiveView] = useState('constellation'); // 'constellation' | 'matrix' | 'wave'
-  const [hoveredNode, setHoveredNode] = useState(null);
-  const isDemoMode = !user;
+  const [error, setError] = useState(null);
 
+  // Fetch portfolio data
   useEffect(() => {
-    if (isDemoMode) {
-      // Use demo portfolio
-      setPortfolios([DEMO_PORTFOLIO]);
-      setSelectedPortfolio(DEMO_PORTFOLIO);
-      setHoldings(DEMO_PORTFOLIO.holdings);
-      
-      // Generate demo correlations
-      const demoCorrelations = generateDemoCorrelations(DEMO_PORTFOLIO.holdings);
-      setCorrelations(demoCorrelations);
-      setLoading(false);
-      return;
-    }
-    
-    fetchPortfolios();
-  }, [user]);
-
-  const fetchPortfolios = async () => {
-    try {
-      const res = await portfolioService.getAll();
-      setPortfolios(res.data);
-      if (res.data.length > 0) {
-        setSelectedPortfolio(res.data[0]);
-        fetchHoldingsAndCorrelations(res.data[0].id);
-      } else {
+    const fetchData = async () => {
+      try {
+        setLoading(true);
+        
+        // Try to fetch real portfolio, fallback to demo
+        let portfolioData;
+        try {
+          const res = await portfolioService.getPortfolio();
+          portfolioData = res.data;
+        } catch {
+          portfolioData = DEMO_PORTFOLIO;
+        }
+        
+        // Fetch correlations
+        let correlationData = [];
+        try {
+          const corrRes = await analysisService.getCorrelations();
+          correlationData = corrRes.data?.correlations || [];
+        } catch (err) {
+          console.log('Correlations not available');
+        }
+        
+        setHoldings(portfolioData.holdings || []);
+        setCorrelations(correlationData);
+      } catch (err) {
+        setError(err.message);
+      } finally {
         setLoading(false);
       }
-    } catch (err) {
-      setError(t('fluxfield.errorLoad'));
-      setLoading(false);
+    };
+    
+    fetchData();
+  }, []);
+
+  const handleSelectStock = (ticker) => {
+    if (ticker) {
+      navigate(`/stock/${ticker}`);
     }
   };
-
-  const fetchHoldingsAndCorrelations = async (portfolioId) => {
-    setLoading(true);
-    try {
-      const [holdingsRes, statsRes] = await Promise.all([
-        portfolioService.getHoldings(portfolioId),
-        analysisService.getStatistics(portfolioId)
-      ]);
-      
-      setHoldings(holdingsRes.data.holdings || []);
-      setCorrelations(statsRes.data.correlation_matrix || []);
-    } catch (err) {
-      setError(t('fluxfield.errorData'));
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handlePortfolioChange = (portfolioId) => {
-    const portfolio = portfolios.find(p => p.id === Number(portfolioId));
-    setSelectedPortfolio(portfolio);
-    fetchHoldingsAndCorrelations(Number(portfolioId));
-  };
-
-  const tickers = holdings.map(h => h.ticker);
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-gray-950">
+      <div className="min-h-screen bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950">
         <Navbar />
-        <div className="h-20" />
-        <div className="flex items-center justify-center h-[60vh]">
-          <div className="flex flex-col items-center gap-4">
-            <div className="relative">
-              <div className="w-16 h-16 border-4 border-emerald-500/20 border-t-emerald-500 rounded-full animate-spin" />
-              <div className="absolute inset-0 w-16 h-16 border-4 border-purple-500/20 border-b-purple-500 rounded-full animate-spin" style={{ animationDirection: 'reverse', animationDuration: '1.5s' }} />
-            </div>
-            <p className="text-gray-400 animate-pulse">{t('fluxfield.loading')}</p>
+        <div className="flex items-center justify-center h-[calc(100vh-64px)]">
+          <div className="flex items-center gap-3 text-slate-400">
+            <Loader2 className="w-6 h-6 animate-spin" />
+            <span>Loading Flux Field...</span>
           </div>
         </div>
       </div>
     );
   }
 
+  if (error) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950">
+        <Navbar />
+        <div className="flex items-center justify-center h-[calc(100vh-64px)]">
+          <div className="text-red-400">Error: {error}</div>
+        </div>
+      </div>
+    );
+  }
+
+  const tickers = [...new Set(holdings.map(h => h.ticker))];
+
   return (
-    <div className="min-h-screen bg-gray-950">
+    <div className="min-h-screen bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950">
       <Navbar />
-      <div className="h-20" />
       
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
+      <div className="container mx-auto px-4 py-8">
         {/* Header */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-8">
-          <div>
-            <div className="flex items-center gap-3 mb-2">
-              <div className="w-12 h-12 bg-gradient-to-br from-purple-500 via-blue-500 to-emerald-500 rounded-xl flex items-center justify-center shadow-lg shadow-purple-500/20 animate-pulse">
-                <Orbit className="w-6 h-6 text-white" />
-              </div>
-              <div>
-                <h1 className="text-3xl sm:text-4xl font-bold text-white bg-gradient-to-r from-white via-purple-200 to-emerald-200 bg-clip-text text-transparent">
-                  {t('fluxfield.title')}
-                </h1>
-                <p className="text-gray-500 text-sm">{t('fluxfield.subtitle')}</p>
-              </div>
-            </div>
-          </div>
-          
-          <div className="flex flex-wrap items-center gap-3">
-            {/* View Toggle */}
-            <div className="flex bg-gray-800/50 rounded-xl p-1 border border-gray-700">
-              <button
-                onClick={() => setActiveView('constellation')}
-                className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-all duration-300 ${
-                  activeView === 'constellation' 
-                    ? 'bg-gradient-to-r from-purple-500 to-blue-500 text-white shadow-lg' 
-                    : 'text-gray-400 hover:text-white'
-                }`}
-              >
-                <Network className="w-4 h-4" />
-                Space
-              </button>
-              <button
-                onClick={() => setActiveView('matrix')}
-                className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-all duration-300 ${
-                  activeView === 'matrix' 
-                    ? 'bg-gradient-to-r from-purple-500 to-blue-500 text-white shadow-lg' 
-                    : 'text-gray-400 hover:text-white'
-                }`}
-              >
-                <Move3d className="w-4 h-4" />
-                Matrix
-              </button>
-              <button
-                onClick={() => setActiveView('wave')}
-                className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-all duration-300 ${
-                  activeView === 'wave' 
-                    ? 'bg-gradient-to-r from-purple-500 to-blue-500 text-white shadow-lg' 
-                    : 'text-gray-400 hover:text-white'
-                }`}
-              >
-                <Activity className="w-4 h-4" />
-                Wave
-              </button>
-            </div>
-            
-            {/* Portfolio Selector */}
-            {!isDemoMode && portfolios.length > 0 && (
-              <select 
-                value={selectedPortfolio?.id || ''}
-                onChange={(e) => handlePortfolioChange(e.target.value)}
-                className="bg-gray-800 border border-gray-700 rounded-xl px-4 py-2.5 text-white text-sm focus:outline-none focus:border-purple-500 transition-colors"
-              >
-                {portfolios.map(p => (
-                  <option key={p.id} value={p.id}>{p.name}</option>
-                ))}
-              </select>
-            )}
-          </div>
+        <div className="mb-8">
+          <h1 className="text-3xl font-bold text-white mb-2 flex items-center gap-3">
+            <Orbit className="w-8 h-8 text-cyan-400" />
+            {t('fluxfield.title')}
+          </h1>
+          <p className="text-slate-400">{t('fluxfield.subtitle')}</p>
         </div>
 
-        {error && (
-          <div className="mb-6 bg-red-500/10 border border-red-500/30 text-red-400 px-4 py-3 rounded-xl">
-            {error}
-          </div>
-        )}
+        {/* View Toggle */}
+        <div className="flex flex-wrap gap-2 mb-6">
+          <button
+            onClick={() => setActiveView('constellation')}
+            className={`px-4 py-2 rounded-lg flex items-center gap-2 transition-all ${
+              activeView === 'constellation'
+                ? 'bg-cyan-500/20 text-cyan-400 border border-cyan-500/50'
+                : 'bg-slate-800/50 text-slate-400 border border-slate-700 hover:bg-slate-800'
+            }`}
+          >
+            <Network className="w-4 h-4" />
+            {t('fluxfield.constellation')}
+          </button>
+          <button
+            onClick={() => setActiveView('matrix')}
+            className={`px-4 py-2 rounded-lg flex items-center gap-2 transition-all ${
+              activeView === 'matrix'
+                ? 'bg-cyan-500/20 text-cyan-400 border border-cyan-500/50'
+                : 'bg-slate-800/50 text-slate-400 border border-slate-700 hover:bg-slate-800'
+            }`}
+          >
+            <Activity className="w-4 h-4" />
+            {t('fluxfield.matrix')}
+          </button>
+          <button
+            onClick={() => setActiveView('wave')}
+            className={`px-4 py-2 rounded-lg flex items-center gap-2 transition-all ${
+              activeView === 'wave'
+                ? 'bg-cyan-500/20 text-cyan-400 border border-cyan-500/50'
+                : 'bg-slate-800/50 text-slate-400 border border-slate-700 hover:bg-slate-800'
+            }`}
+          >
+            <TrendingUp className="w-4 h-4" />
+            {t('fluxfield.wave')}
+          </button>
+        </div>
 
-        {holdings.length < 2 ? (
-          <div className="bg-gray-900/50 rounded-2xl p-12 border border-gray-800 text-center">
-            <Activity className="w-12 h-12 text-gray-600 mx-auto mb-4" />
-            <p className="text-gray-400">{t('fluxfield.minStocks')}</p>
-          </div>
-        ) : (
-          <div className="space-y-6">
-            {/* Main 3D Visualization */}
-            <div className="bg-gray-900/30 backdrop-blur-sm rounded-3xl p-1 border border-gray-800/50">
-              <div className="bg-gradient-to-br from-gray-900/50 to-black/50 rounded-[20px] p-4">
-                <div className="flex items-center justify-between mb-4">
-                  <div className="flex items-center gap-2">
-                    {activeView === 'constellation' ? (
-                      <>
-                        <Zap className="w-5 h-5 text-purple-400" />
-                        <h2 className="text-lg font-semibold text-white">{t('fluxfield.constellation')}</h2>
-                      </>
-                    ) : activeView === 'matrix' ? (
-                      <>
-                        <Activity className="w-5 h-5 text-blue-400" />
-                        <h2 className="text-lg font-semibold text-white">{t('fluxfield.correlationMatrix')}</h2>
-                      </>
-                    ) : (
-                      <>
-                        <Activity className="w-5 h-5 text-emerald-400" />
-                        <h2 className="text-lg font-semibold text-white">Wave Function</h2>
-                      </>
-                    )}
-                  </div>
-                  <div className="text-xs text-gray-500">
-                    {activeView === 'constellation' ? 'Drag to rotate • Scroll to zoom • Hover nodes' : 
-                     activeView === 'matrix' ? 'Drag to rotate • Hover bars for values' : 
-                     'Drag to rotate • Hover wave points for metrics'}
-                  </div>
-                </div>
-                
-                {activeView === 'constellation' ? (
-                  <Constellation3D 
-                    holdings={holdings} 
-                    correlations={correlations}
-                    onNodeHover={setHoveredNode}
-                  />
-                ) : activeView === 'matrix' ? (
-                  <CorrelationMatrix3D 
-                    correlations={correlations}
-                    tickers={tickers}
-                    t={t}
-                  />
-                ) : (
-                  <WaveFunction3D holdings={holdings} />
-                )}
-              </div>
-            </div>
+        {/* Main Content */}
+        <div className="space-y-6">
+          {activeView === 'constellation' && (
+            <ConstellationView 
+              holdings={holdings} 
+              correlations={correlations}
+              onSelectStock={handleSelectStock}
+            />
+          )}
+          
+          {activeView === 'matrix' && (
+            <CorrelationMatrix3D 
+              correlations={correlations}
+              tickers={tickers}
+              t={t}
+            />
+          )}
+          
+          {activeView === 'wave' && (
+            <WaveFunction3D holdings={holdings} />
+          )}
 
-            {/* Stats & Insights Grid */}
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              {/* Insights */}
-              <div className="bg-gray-900/30 backdrop-blur-sm rounded-2xl p-6 border border-gray-800/50">
-                <div className="flex items-center gap-2 mb-4">
-                  <TrendingUp className="w-5 h-5 text-emerald-400" />
-                  <h2 className="text-lg font-semibold text-white">{t('fluxfield.insights')}</h2>
-                </div>
-                <CorrelationInsights 
-                  holdings={holdings} 
-                  correlations={correlations} 
-                  t={t} 
-                />
-              </div>
-
-              {/* Quick Stats */}
-              <div className="bg-gray-900/30 backdrop-blur-sm rounded-2xl p-6 border border-gray-800/50">
-                <h3 className="text-sm font-medium text-gray-400 mb-4">{t('fluxfield.stats')}</h3>
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between p-3 bg-gray-800/50 rounded-xl">
-                    <span className="text-gray-400 flex items-center gap-2">
-                      <div className="w-2 h-2 rounded-full bg-purple-500" />
-                      {t('fluxfield.stocks')}
-                    </span>
-                    <span className="text-white font-bold text-xl">{holdings.length}</span>
-                  </div>
-                  <div className="flex items-center justify-between p-3 bg-gray-800/50 rounded-xl">
-                    <span className="text-gray-400 flex items-center gap-2">
-                      <div className="w-2 h-2 rounded-full bg-blue-500" />
-                      {t('fluxfield.connections')}
-                    </span>
-                    <span className="text-white font-bold text-xl">
-                      {correlations.filter(c => Math.abs(c.correlation) > 0.3 && c.ticker1 !== c.ticker2).length}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between p-3 bg-gray-800/50 rounded-xl">
-                    <span className="text-gray-400 flex items-center gap-2">
-                      <div className="w-2 h-2 rounded-full bg-emerald-500" />
-                      {t('fluxfield.avgCorr')}
-                    </span>
-                    <span className="text-white font-bold text-xl">
-                      {(correlations.filter(c => c.ticker1 !== c.ticker2).reduce((sum, c) => sum + c.correlation, 0) / 
-                        Math.max(1, correlations.filter(c => c.ticker1 !== c.ticker2).length) * 100).toFixed(1)}%
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Hovered Node Info */}
-              <div className="bg-gray-900/30 backdrop-blur-sm rounded-2xl p-6 border border-gray-800/50">
-                <h3 className="text-sm font-medium text-gray-400 mb-4">Selected Node</h3>
-                {hoveredNode ? (
-                  (() => {
-                    const node = holdings.find(h => h.ticker === hoveredNode);
-                    if (!node) return null;
-                    return (
-                      <div className="space-y-3">
-                        <div className="flex items-center gap-3">
-                          <div className="w-12 h-12 rounded-full bg-gradient-to-br from-purple-500 to-blue-500 flex items-center justify-center">
-                            <span className="text-white font-bold">{node.ticker[0]}</span>
-                          </div>
-                          <div>
-                            <h4 className="text-white font-bold">{node.ticker}</h4>
-                            <p className="text-gray-400 text-sm">{node.name}</p>
-                          </div>
-                        </div>
-                        <div className="grid grid-cols-2 gap-3 pt-3 border-t border-gray-800">
-                          <div>
-                            <span className="text-gray-500 text-xs">Value</span>
-                            <p className="text-white font-medium">${node.current_value?.toLocaleString()}</p>
-                          </div>
-                          <div>
-                            <span className="text-gray-500 text-xs">P&L</span>
-                            <p className={node.pnl_percent >= 0 ? 'text-emerald-400 font-medium' : 'text-red-400 font-medium'}>
-                              {node.pnl_percent >= 0 ? '+' : ''}{node.pnl_percent?.toFixed(2)}%
-                            </p>
-                          </div>
-                          <div className="col-span-2">
-                            <span className="text-gray-500 text-xs">Sector</span>
-                            <p className="text-blue-400 font-medium">{node.sector}</p>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })()
-                ) : (
-                  <div className="flex flex-col items-center justify-center h-32 text-gray-600">
-                    <Orbit className="w-8 h-8 mb-2" />
-                    <p className="text-sm">Hover over a node to see details</p>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        )}
+          {/* Insights */}
+          <CorrelationInsights 
+            holdings={holdings}
+            correlations={correlations}
+            t={t}
+          />
+        </div>
       </div>
     </div>
   );
 }
 
-// =============================================================================
-// HELPER: Generate demo correlations
-// =============================================================================
-
-function generateDemoCorrelations(holdings) {
-  const correlations = [];
-  const tickers = holdings.map(h => h.ticker);
-  
-  // Predefined correlations for demo stocks
-  const correlationMap = {
-    'MSFT-NVDA': 0.75,
-    'NVDA-MSFT': 0.75,
-    'JPM-V': 0.68,
-    'V-JPM': 0.68,
-    'KO-WMT': 0.45,
-    'WMT-KO': 0.45,
-    'MSFT-JPM': 0.35,
-    'JPM-MSFT': 0.35,
-    'NVDA-V': 0.32,
-    'V-NVDA': 0.32,
-  };
-  
-  for (let i = 0; i < tickers.length; i++) {
-    for (let j = 0; j < tickers.length; j++) {
-      const key = `${tickers[i]}-${tickers[j]}`;
-      let correlation;
-      
-      if (i === j) {
-        correlation = 1.0;
-      } else if (correlationMap[key]) {
-        correlation = correlationMap[key];
-      } else {
-        // Random low correlation for other pairs
-        correlation = 0.15 + Math.random() * 0.25;
-      }
-      
-      correlations.push({
-        ticker1: tickers[i],
-        ticker2: tickers[j],
-        correlation: correlation
-      });
-    }
-  }
-  
-  return correlations;
-}
+import { useNavigate } from 'react-router-dom';
