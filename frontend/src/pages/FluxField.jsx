@@ -3,7 +3,7 @@ import { useTranslation } from '../context/LanguageContext.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import Navbar from '../components/Navbar.jsx';
 import { DEMO_PORTFOLIO } from '../App.jsx';
-import { portfolioService, analysisService } from '../services/api.js';
+import { portfolioService, analysisService, stockService } from '../services/api.js';
 import { 
   Network, 
   Activity, 
@@ -456,11 +456,24 @@ function Constellation3D({ holdings, correlations, onNodeHover }) {
     });
   }, [correlations, nodes]);
   
-  // Get correlations for a specific ticker
+  // Get correlations for a specific ticker (remove duplicates - only show A-B, not B-A)
   const getTickerCorrelations = (ticker) => {
     if (!ticker || !correlations?.length) return [];
+    
+    const seen = new Set();
     return correlations
-      .filter(c => (c.ticker1 === ticker || c.ticker2 === ticker) && c.ticker1 !== c.ticker2)
+      .filter(c => {
+        if (c.ticker1 === c.ticker2) return false;
+        if (c.ticker1 !== ticker && c.ticker2 !== ticker) return false;
+        
+        // Create unique key for pair (sorted alphabetically)
+        const otherTicker = c.ticker1 === ticker ? c.ticker2 : c.ticker1;
+        const pairKey = [ticker, otherTicker].sort().join('-');
+        
+        if (seen.has(pairKey)) return false;
+        seen.add(pairKey);
+        return true;
+      })
       .sort((a, b) => Math.abs(b.correlation) - Math.abs(a.correlation));
   };
   
@@ -909,64 +922,92 @@ function CorrelationMatrix3D({ correlations, tickers, t }) {
 
 // =============================================================================
 // 3D WAVE FUNCTION VISUALIZATION - Bose-Einstein Condensate Style
-// X = Risk, Z = Return, Y = Flux Score
+// X = Risk (Volatility), Z = Return (1Y), Y = Flux Score
 // =============================================================================
+
+// Calculate volatility from price history
+function calculateVolatility(prices) {
+  if (!prices || prices.length < 2) return 0.5;
+  const returns = [];
+  for (let i = 1; i < prices.length; i++) {
+    returns.push((prices[i] - prices[i-1]) / prices[i-1]);
+  }
+  const mean = returns.reduce((a, b) => a + b, 0) / returns.length;
+  const variance = returns.reduce((a, b) => a + Math.pow(b - mean, 2), 0) / returns.length;
+  const volatility = Math.sqrt(variance) * Math.sqrt(252); // Annualized
+  return Math.min(Math.max(volatility, 0), 1); // Normalize to 0-1
+}
+
+// Calculate 1-year return from price history
+function calculateReturn(prices) {
+  if (!prices || prices.length < 2) return 0;
+  const startPrice = prices[0];
+  const endPrice = prices[prices.length - 1];
+  const return_ = (endPrice - startPrice) / startPrice;
+  return Math.max(-1, Math.min(1, return_)); // Clamp to -1 to 1
+}
 
 function WaveCondensate({ x, z, fluxScore, risk, return_, ticker, isHovered, onHover }) {
   const groupRef = useRef();
   const ripplesRef = useRef([]);
   
-  // Generate ripple rings
-  const ripples = useMemo(() => {
-    const rings = [];
-    const numRings = 8;
+  // Generate wave function rings - more like BEC image
+  const rings = useMemo(() => {
+    const r = [];
+    const numRings = 12;
     for (let i = 0; i < numRings; i++) {
-      rings.push({
-        radius: 0.5 + i * 0.4,
+      r.push({
+        radius: 0.3 + i * 0.25,
         phase: (i / numRings) * Math.PI * 2,
-        speed: 0.5 + i * 0.1
+        baseOpacity: 0.7 - (i / numRings) * 0.6 // Fade out outer rings
       });
     }
-    return rings;
+    return r;
   }, []);
   
   useFrame((state) => {
     if (!groupRef.current) return;
     
-    // Gentle floating
-    const floatY = Math.sin(state.clock.elapsedTime * 0.5 + x * 0.3 + z * 0.2) * 0.1;
-    groupRef.current.position.y = (fluxScore * 4) + floatY;
+    // Wave function oscillation - gentle bobbing
+    const time = state.clock.elapsedTime;
+    const waveY = Math.sin(time * 1.5 + x * 0.5) * 0.15 + Math.cos(time * 1.2 + z * 0.3) * 0.1;
+    groupRef.current.position.y = (fluxScore * 5) + waveY;
     
-    // Animate ripples
+    // Animate rings with wave-like expansion/contraction
     ripplesRef.current.forEach((ring, i) => {
       if (ring) {
-        const ripple = ripples[i];
-        const expansion = Math.sin(state.clock.elapsedTime * ripple.speed + ripple.phase) * 0.1;
+        const ringData = rings[i];
+        // Wave function: expansion and contraction
+        const wavePhase = time * 2 + ringData.phase;
+        const expansion = Math.sin(wavePhase) * 0.15;
         const scale = 1 + expansion;
         ring.scale.setScalar(scale);
         
-        // Fade out based on expansion
-        const opacity = Math.max(0, 0.6 - (expansion + 0.1) * 2);
+        // Opacity breathes with the wave
+        const breathe = (Math.sin(wavePhase) + 1) / 2;
+        const baseOpacity = isHovered ? ringData.baseOpacity * 1.3 : ringData.baseOpacity;
         if (ring.material) {
-          ring.material.opacity = isHovered ? opacity * 1.5 : opacity * 0.7;
+          ring.material.opacity = baseOpacity * (0.5 + breathe * 0.5);
         }
       }
     });
   });
   
-  // Color gradient based on flux score (like BEC image)
-  const getCondensateColor = () => {
-    if (fluxScore > 0.7) return '#fbbf24'; // Gold center
-    if (fluxScore > 0.5) return '#22d3ee'; // Cyan
-    if (fluxScore > 0.3) return '#818cf8'; // Indigo
-    return '#c084fc'; // Purple
+  // BEC-like color: yellow/white center, transitioning to blue/purple edges
+  const getBECColor = () => {
+    if (fluxScore > 0.75) return '#fef3c7'; // Warm white/yellow (high density)
+    if (fluxScore > 0.55) return '#fcd34d'; // Gold
+    if (fluxScore > 0.4) return '#22d3ee';  // Cyan
+    if (fluxScore > 0.25) return '#6366f1'; // Indigo
+    return '#8b5cf6'; // Purple (low density)
   };
   
-  const color = getCondensateColor();
+  const color = getBECColor();
+  const height = fluxScore * 5;
   
   const handlePointerOver = (e) => {
     e.stopPropagation();
-    onHover({ ticker, risk, return_, fluxScore, x, z });
+    onHover({ ticker, risk, return_, fluxScore, x, z, height });
     document.body.style.cursor = 'pointer';
   };
   
@@ -977,93 +1018,136 @@ function WaveCondensate({ x, z, fluxScore, risk, return_, ticker, isHovered, onH
   
   return (
     <group position={[x, 0, z]}>
-      {/* Main condensate group */}
+      {/* Main condensate group - positioned at flux height */}
       <group ref={groupRef}>
-        {/* Central peak - intense glow */}
+        {/* Central peak - the dense core of the BEC */}
         <mesh onPointerOver={handlePointerOver} onPointerOut={handlePointerOut}>
-          <sphereGeometry args={[0.35 + fluxScore * 0.2, 32, 32]} />
+          <sphereGeometry args={[0.25 + fluxScore * 0.15, 32, 32]} />
           <meshStandardMaterial
             color={color}
             emissive={color}
-            emissiveIntensity={isHovered ? 2 : 1.2}
-            roughness={0.1}
-            metalness={0.9}
+            emissiveIntensity={isHovered ? 3 : 2}
+            roughness={0.05}
+            metalness={0.95}
           />
         </mesh>
         
-        {/* Inner glow halo */}
+        {/* Dense inner glow */}
         <mesh>
-          <sphereGeometry args={[0.6, 32, 32]} />
+          <sphereGeometry args={[0.5, 32, 32]} />
           <meshBasicMaterial
             color={color}
             transparent
-            opacity={isHovered ? 0.4 : 0.25}
+            opacity={isHovered ? 0.6 : 0.4}
             side={THREE.BackSide}
           />
         </mesh>
         
-        {/* Outer glow */}
+        {/* Medium glow */}
         <mesh>
-          <sphereGeometry args={[0.9, 32, 32]} />
+          <sphereGeometry args={[0.8, 32, 32]} />
           <meshBasicMaterial
             color={color}
             transparent
-            opacity={isHovered ? 0.15 : 0.08}
+            opacity={isHovered ? 0.3 : 0.2}
             side={THREE.BackSide}
           />
         </mesh>
         
-        {/* Ripple rings - wave function pattern */}
-        {ripples.map((ripple, i) => (
+        {/* Outer diffuse glow */}
+        <mesh>
+          <sphereGeometry args={[1.2, 32, 32]} />
+          <meshBasicMaterial
+            color={color}
+            transparent
+            opacity={isHovered ? 0.12 : 0.08}
+            side={THREE.BackSide}
+          />
+        </mesh>
+        
+        {/* Wave function rings - characteristic of BEC */}
+        {rings.map((ring, i) => (
           <mesh
             key={i}
             ref={el => ripplesRef.current[i] = el}
             rotation={[-Math.PI / 2, 0, 0]}
-            position={[0, -0.1 - i * 0.05, 0]}
           >
-            <ringGeometry args={[ripple.radius, ripple.radius + 0.08, 64]} />
+            <ringGeometry args={[ring.radius, ring.radius + 0.06, 64]} />
             <meshBasicMaterial
               color={color}
               transparent
-              opacity={0.5}
+              opacity={ring.baseOpacity}
               side={THREE.DoubleSide}
             />
           </mesh>
         ))}
+        
+        {/* Vertical glow column - showing the trap */}
+        <mesh position={[0, -height / 2, 0]}>
+          <cylinderGeometry args={[0.1, 0.3, height, 16, 1, true]} />
+          <meshBasicMaterial
+            color={color}
+            transparent
+            opacity={0.15}
+            side={THREE.DoubleSide}
+          />
+        </mesh>
       </group>
       
-      {/* Label - always visible */}
-      <Billboard position={[0, (fluxScore * 4) + 1.2, 0]}>
+      {/* Label - always visible at top of condensate */}
+      <Billboard position={[0, height + 1, 0]}>
         <Text
-          fontSize={0.35}
+          fontSize={0.4}
           color="white"
           anchorX="center"
           anchorY="middle"
-          outlineWidth={0.03}
+          outlineWidth={0.04}
           outlineColor="#000000"
           letterSpacing={0.05}
         >
           {ticker}
         </Text>
+        <Text
+          position={[0, -0.45, 0]}
+          fontSize={0.25}
+          color="#a78bfa"
+          anchorX="center"
+          anchorY="middle"
+          outlineWidth={0.02}
+          outlineColor="#000000"
+        >
+          {(fluxScore * 100).toFixed(0)}
+        </Text>
       </Billboard>
+      
+      {/* Connection line to base */}
+      <Line
+        points={[new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, height, 0)]}
+        color={color}
+        lineWidth={1}
+        transparent
+        opacity={0.2}
+      />
       
       {/* Hover tooltip */}
       {isHovered && (
-        <Html distanceFactor={10} position={[0.5, (fluxScore * 4) + 0.5, 0]}>
-          <div className="bg-gray-900/95 backdrop-blur-xl border border-gray-700 rounded-xl p-3 shadow-2xl pointer-events-none min-w-[160px]">
+        <Html distanceFactor={10} position={[0.8, height + 0.5, 0]}>
+          <div className="bg-gray-900/95 backdrop-blur-xl border border-gray-700 rounded-xl p-3 shadow-2xl pointer-events-none min-w-[180px]">
             <div className="text-white font-bold mb-2">{ticker}</div>
             <div className="space-y-1 text-xs">
               <div className="flex justify-between">
-                <span className="text-gray-500">Risk:</span>
-                <span className="text-orange-400">{(risk * 100).toFixed(0)}</span>
+                <span className="text-gray-500">Risk (X):</span>
+                <span className="text-orange-400">{(risk * 100).toFixed(1)}%</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-gray-500">Return:</span>
-                <span className="text-emerald-400">{(return_ * 100).toFixed(0)}</span>
+                <span className="text-gray-500">Return (Z):</span>
+                <span className={return_ >= 0 ? 'text-emerald-400' : 'text-red-400'}>
+                  {(return_ * 100).toFixed(1)}%
+                </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-gray-500">Flux:</span>
-                <span className="text-purple-400">{(fluxScore * 100).toFixed(0)}</span>
+                <span className="text-gray-500">Flux (Y):</span>
+                <span className="text-purple-400">{(fluxScore * 100).toFixed(1)}</span>
               </div>
             </div>
           </div>
@@ -1074,23 +1158,26 @@ function WaveCondensate({ x, z, fluxScore, risk, return_, ticker, isHovered, onH
 }
 
 function WaveGrid() {
-  // Grid lines on the Risk-Return plane
   return (
     <group position={[0, 0, 0]}>
-      {/* Main grid */}
-      <gridHelper args={[16, 16, '#374151', '#1f2937']} />
+      {/* Main grid on XZ plane (Risk-Return) */}
+      <gridHelper args={[20, 20, '#374151', '#1f2937']} />
+      
+      {/* Axis lines */}
+      <Line points={[new THREE.Vector3(-10, 0, 0), new THREE.Vector3(10, 0, 0)]} color="#f97316" lineWidth={2} />
+      <Line points={[new THREE.Vector3(0, 0, -10), new THREE.Vector3(0, 0, 10)]} color="#10b981" lineWidth={2} />
       
       {/* Axis labels */}
-      <Billboard position={[9, 0.2, 0]}>
-        <Text fontSize={0.4} color="#f97316" anchorX="center">Risk →</Text>
+      <Billboard position={[10.5, 0.3, 0]}>
+        <Text fontSize={0.45} color="#f97316" anchorX="center">Risk (X) →</Text>
       </Billboard>
       
-      <Billboard position={[0, 0.2, 9]}>
-        <Text fontSize={0.4} color="#10b981" anchorX="center">Return →</Text>
+      <Billboard position={[0, 0.3, 10.5]}>
+        <Text fontSize={0.45} color="#10b981" anchorX="center">Return (Z) →</Text>
       </Billboard>
       
-      <Billboard position={[-9, 2, 0]}>
-        <Text fontSize={0.4} color="#8b5cf6" anchorX="center" rotation={[0, 0, Math.PI / 2]}>Flux ↑</Text>
+      <Billboard position={[-11, 2.5, 0]}>
+        <Text fontSize={0.45} color="#8b5cf6" anchorX="center" rotation={[0, 0, Math.PI / 2]}>Flux Score ↑</Text>
       </Billboard>
     </group>
   );
@@ -1100,7 +1187,53 @@ function WaveFunction3D({ holdings }) {
   const [hoveredStock, setHoveredStock] = useState(null);
   const [autoRotate, setAutoRotate] = useState(true);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [stockData, setStockData] = useState({});
+  const [loading, setLoading] = useState(true);
   const containerRef = useRef();
+  
+  // Fetch real data for all holdings
+  useEffect(() => {
+    if (!holdings?.length) return;
+    
+    const fetchData = async () => {
+      setLoading(true);
+      const data = {};
+      
+      await Promise.all(holdings.map(async (h) => {
+        try {
+          // Fetch flux score
+          const fluxRes = await stockService.getFluxScore(h.ticker);
+          const fluxScore = fluxRes.data?.flux_score || 50;
+          
+          // Fetch 1-year history for volatility and return
+          const historyRes = await stockService.getHistory(h.ticker, '1y');
+          const prices = historyRes.data?.data?.map(d => d.close) || [];
+          
+          const risk = calculateVolatility(prices);
+          const return_ = calculateReturn(prices);
+          
+          data[h.ticker] = {
+            fluxScore: fluxScore / 100,
+            risk,
+            return_
+          };
+        } catch (err) {
+          console.error(`Error fetching data for ${h.ticker}:`, err);
+          // Fallback values
+          data[h.ticker] = {
+            fluxScore: 0.5,
+            risk: 0.3,
+            return_: h.pnl_percent / 100
+          };
+        }
+      }));
+      
+      setStockData(data);
+      setLoading(false);
+    };
+    
+    fetchData();
+  }, [holdings]);
   
   // Toggle fullscreen
   const toggleFullscreen = async () => {
@@ -1131,27 +1264,24 @@ function WaveFunction3D({ holdings }) {
     if (!holdings?.length) return [];
     
     return holdings.map((h) => {
-      // X axis = Risk (using absolute P&L as volatility proxy, 0-1 range)
-      const risk = Math.min(Math.abs(h.pnl_percent) / 25, 1);
-      const x = (risk - 0.5) * 12; // Center around 0, range -6 to 6
+      const data = stockData[h.ticker] || { risk: 0.3, return_: 0, fluxScore: 0.5 };
       
-      // Z axis = Return (normalized P&L, -1 to 1 range)
-      const return_ = Math.max(-1, Math.min(1, h.pnl_percent / 20));
-      const z = return_ * 6;
+      // X axis = Risk (volatility), centered around 0
+      const x = (data.risk - 0.5) * 16; // Range -8 to 8
       
-      // Y axis = Flux Score (simulated, would come from API)
-      const fluxScore = 0.25 + Math.random() * 0.5 + (h.pnl_percent > 0 ? 0.15 : -0.1);
+      // Z axis = Return, centered around 0
+      const z = data.return_ * 8; // Range -8 to 8
       
       return {
         ticker: h.ticker,
         x,
         z,
-        risk,
-        return_,
-        fluxScore: Math.max(0.1, Math.min(1, fluxScore))
+        risk: data.risk,
+        return_: data.return_,
+        fluxScore: data.fluxScore
       };
     });
-  }, [holdings]);
+  }, [holdings, stockData]);
   
   return (
     <div 
@@ -1162,15 +1292,21 @@ function WaveFunction3D({ holdings }) {
     >
       {/* Fixed corner info panel */}
       <div className="absolute top-4 left-4 z-10 bg-gray-900/90 backdrop-blur-xl rounded-xl p-4 border border-gray-800 min-w-[200px]">
-        {hoveredStock ? (
+        {loading ? (
+          <div className="flex items-center gap-2 text-gray-400">
+            <Loader2 className="w-4 h-4 animate-spin" />
+            <span className="text-sm">Loading metrics...</span>
+          </div>
+        ) : hoveredStock ? (
           <div>
             <div className="flex items-center gap-2 mb-3">
               <div 
                 className="w-3 h-3 rounded-full"
                 style={{ 
-                  backgroundColor: hoveredStock.fluxScore > 0.7 ? '#fbbf24' : 
-                                  hoveredStock.fluxScore > 0.5 ? '#22d3ee' : 
-                                  hoveredStock.fluxScore > 0.3 ? '#818cf8' : '#c084fc'
+                  backgroundColor: hoveredStock.fluxScore > 0.75 ? '#fef3c7' : 
+                                  hoveredStock.fluxScore > 0.55 ? '#fcd34d' : 
+                                  hoveredStock.fluxScore > 0.4 ? '#22d3ee' : 
+                                  hoveredStock.fluxScore > 0.25 ? '#6366f1' : '#8b5cf6'
                 }}
               />
               <span className="text-white font-bold text-xl">{hoveredStock.ticker}</span>
@@ -1178,7 +1314,7 @@ function WaveFunction3D({ holdings }) {
             <div className="space-y-2 text-sm">
               <div className="flex justify-between items-center">
                 <span className="text-gray-500">Risk (X):</span>
-                <span className="text-orange-400 font-mono">{(hoveredStock.risk * 100).toFixed(1)}</span>
+                <span className="text-orange-400 font-mono">{(hoveredStock.risk * 100).toFixed(1)}%</span>
               </div>
               <div className="flex justify-between items-center">
                 <span className="text-gray-500">Return (Z):</span>
@@ -1194,15 +1330,15 @@ function WaveFunction3D({ holdings }) {
           </div>
         ) : (
           <div>
-            <div className="text-gray-400 text-sm mb-3">Wave Function</div>
+            <div className="text-gray-400 text-sm mb-3">BEC Wave Function</div>
             <div className="space-y-2 text-xs">
               <div className="flex items-center gap-2">
                 <span className="w-8 h-0.5 bg-orange-500 rounded" />
-                <span className="text-gray-500">X = Risk</span>
+                <span className="text-gray-500">X = Risk (Vol)</span>
               </div>
               <div className="flex items-center gap-2">
                 <span className="w-8 h-0.5 bg-emerald-500 rounded" />
-                <span className="text-gray-500">Z = Return</span>
+                <span className="text-gray-500">Z = Return (1Y)</span>
               </div>
               <div className="flex items-center gap-2">
                 <span className="w-8 h-0.5 bg-purple-500 rounded" />

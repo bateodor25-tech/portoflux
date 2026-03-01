@@ -174,10 +174,13 @@ export default function Navbar() {
                 {result?.error && (
                   <p className="text-red-400 text-sm py-2">{result.error}</p>
                 )}
-                {result && !result.error && (
-                  <button
+                {result && !result.error && result.ticker && (
+                  <div
                     onClick={() => handleGoToStock(result.ticker)}
-                    className="w-full text-left hover:bg-white/5 rounded-xl p-3 transition-all duration-200 group"
+                    className="w-full text-left hover:bg-white/5 rounded-xl p-3 transition-all duration-200 group cursor-pointer"
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => e.key === 'Enter' && handleGoToStock(result.ticker)}
                   >
                     <div className="flex items-center justify-between">
                       <div>
@@ -192,7 +195,7 @@ export default function Navbar() {
                         <span className="text-xs text-emerald-400">Click to view →</span>
                       </div>
                     </div>
-                  </button>
+                  </div>
                 )}
               </div>
             )}
