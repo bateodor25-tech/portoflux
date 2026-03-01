@@ -949,17 +949,33 @@ function calculateReturn(prices) {
 
 function WaveCondensate({ x, z, fluxScore, risk, return_, ticker, isHovered, onHover }) {
   const groupRef = useRef();
-  const ripplesRef = useRef([]);
+  const ringsRef = useRef([]);
+  const particlesRef = useRef();
   
-  // Generate wave function rings - more like BEC image
+  const height = fluxScore * 5;
+  
+  // BEC color: intense white/yellow center, fading to blue/purple
+  const getBECColor = () => {
+    if (fluxScore > 0.75) return '#ffffff'; // White hot center
+    if (fluxScore > 0.6) return '#fef3c7';  // Warm yellow
+    if (fluxScore > 0.45) return '#fcd34d'; // Gold
+    if (fluxScore > 0.3) return '#22d3ee';  // Cyan
+    if (fluxScore > 0.2) return '#6366f1';  // Indigo
+    return '#8b5cf6'; // Purple
+  };
+  
+  const color = getBECColor();
+  
+  // Generate interference rings data
   const rings = useMemo(() => {
     const r = [];
-    const numRings = 12;
+    const numRings = 15;
     for (let i = 0; i < numRings; i++) {
+      const normalizedPos = i / (numRings - 1);
       r.push({
-        radius: 0.3 + i * 0.25,
-        phase: (i / numRings) * Math.PI * 2,
-        baseOpacity: 0.7 - (i / numRings) * 0.6 // Fade out outer rings
+        radius: 0.2 + i * 0.22,
+        intensity: Math.exp(-normalizedPos * 2) * (1 + Math.sin(normalizedPos * Math.PI * 4) * 0.3),
+        phase: i * 0.4
       });
     }
     return r;
@@ -968,42 +984,35 @@ function WaveCondensate({ x, z, fluxScore, risk, return_, ticker, isHovered, onH
   useFrame((state) => {
     if (!groupRef.current) return;
     
-    // Wave function oscillation - gentle bobbing
     const time = state.clock.elapsedTime;
-    const waveY = Math.sin(time * 1.5 + x * 0.5) * 0.15 + Math.cos(time * 1.2 + z * 0.3) * 0.1;
-    groupRef.current.position.y = (fluxScore * 5) + waveY;
     
-    // Animate rings with wave-like expansion/contraction
-    ripplesRef.current.forEach((ring, i) => {
+    // Very gentle floating - subtle quantum fluctuation
+    const quantumFloat = Math.sin(time * 0.8 + x * 0.3) * 0.08;
+    groupRef.current.position.y = height + quantumFloat;
+    
+    // Animate rings like interference patterns
+    ringsRef.current.forEach((ring, i) => {
       if (ring) {
         const ringData = rings[i];
-        // Wave function: expansion and contraction
-        const wavePhase = time * 2 + ringData.phase;
-        const expansion = Math.sin(wavePhase) * 0.15;
-        const scale = 1 + expansion;
+        // Breathing effect - rings expand and contract slightly
+        const breathe = Math.sin(time * 1.5 + ringData.phase) * 0.08;
+        const scale = 1 + breathe;
         ring.scale.setScalar(scale);
         
-        // Opacity breathes with the wave
-        const breathe = (Math.sin(wavePhase) + 1) / 2;
-        const baseOpacity = isHovered ? ringData.baseOpacity * 1.3 : ringData.baseOpacity;
+        // Opacity pulses with interference pattern
+        const interference = (Math.sin(time * 2 + ringData.phase * 2) + 1) / 2;
+        const opacity = ringData.intensity * (0.4 + interference * 0.6);
         if (ring.material) {
-          ring.material.opacity = baseOpacity * (0.5 + breathe * 0.5);
+          ring.material.opacity = isHovered ? Math.min(1, opacity * 1.5) : opacity;
         }
       }
     });
+    
+    // Rotate particles slowly
+    if (particlesRef.current) {
+      particlesRef.current.rotation.y += 0.002;
+    }
   });
-  
-  // BEC-like color: yellow/white center, transitioning to blue/purple edges
-  const getBECColor = () => {
-    if (fluxScore > 0.75) return '#fef3c7'; // Warm white/yellow (high density)
-    if (fluxScore > 0.55) return '#fcd34d'; // Gold
-    if (fluxScore > 0.4) return '#22d3ee';  // Cyan
-    if (fluxScore > 0.25) return '#6366f1'; // Indigo
-    return '#8b5cf6'; // Purple (low density)
-  };
-  
-  const color = getBECColor();
-  const height = fluxScore * 5;
   
   const handlePointerOver = (e) => {
     e.stopPropagation();
@@ -1018,116 +1027,119 @@ function WaveCondensate({ x, z, fluxScore, risk, return_, ticker, isHovered, onH
   
   return (
     <group position={[x, 0, z]}>
-      {/* Main condensate group - positioned at flux height */}
+      {/* Main condensate group */}
       <group ref={groupRef}>
-        {/* Central peak - the dense core of the BEC */}
+        {/* The central peak - intense white core */}
         <mesh onPointerOver={handlePointerOver} onPointerOut={handlePointerOut}>
-          <sphereGeometry args={[0.25 + fluxScore * 0.15, 32, 32]} />
+          <sphereGeometry args={[0.2 + fluxScore * 0.1, 32, 32]} />
           <meshStandardMaterial
-            color={color}
+            color="#ffffff"
             emissive={color}
-            emissiveIntensity={isHovered ? 3 : 2}
-            roughness={0.05}
-            metalness={0.95}
+            emissiveIntensity={isHovered ? 4 : 3}
+            roughness={0.02}
+            metalness={1}
           />
         </mesh>
         
-        {/* Dense inner glow */}
+        {/* Inner dense glow sphere */}
         <mesh>
-          <sphereGeometry args={[0.5, 32, 32]} />
+          <sphereGeometry args={[0.4, 32, 32]} />
           <meshBasicMaterial
             color={color}
             transparent
-            opacity={isHovered ? 0.6 : 0.4}
+            opacity={isHovered ? 0.7 : 0.5}
             side={THREE.BackSide}
           />
         </mesh>
         
-        {/* Medium glow */}
+        {/* Middle glow */}
         <mesh>
-          <sphereGeometry args={[0.8, 32, 32]} />
+          <sphereGeometry args={[0.7, 32, 32]} />
           <meshBasicMaterial
             color={color}
             transparent
-            opacity={isHovered ? 0.3 : 0.2}
+            opacity={isHovered ? 0.35 : 0.25}
             side={THREE.BackSide}
           />
         </mesh>
         
-        {/* Outer diffuse glow */}
+        {/* Outer diffuse glow - largest */}
         <mesh>
-          <sphereGeometry args={[1.2, 32, 32]} />
+          <sphereGeometry args={[1.1, 32, 32]} />
           <meshBasicMaterial
             color={color}
             transparent
-            opacity={isHovered ? 0.12 : 0.08}
+            opacity={isHovered ? 0.15 : 0.1}
             side={THREE.BackSide}
           />
         </mesh>
         
-        {/* Wave function rings - characteristic of BEC */}
+        {/* Interference rings - horizontal like BEC image */}
         {rings.map((ring, i) => (
           <mesh
             key={i}
-            ref={el => ripplesRef.current[i] = el}
+            ref={el => ringsRef.current[i] = el}
             rotation={[-Math.PI / 2, 0, 0]}
+            position={[0, -0.05, 0]}
           >
-            <ringGeometry args={[ring.radius, ring.radius + 0.06, 64]} />
+            <ringGeometry args={[ring.radius, ring.radius + 0.04, 64]} />
             <meshBasicMaterial
               color={color}
               transparent
-              opacity={ring.baseOpacity}
+              opacity={ring.intensity * 0.5}
               side={THREE.DoubleSide}
             />
           </mesh>
         ))}
         
-        {/* Vertical glow column - showing the trap */}
+        {/* Vertical beam - the trap */}
         <mesh position={[0, -height / 2, 0]}>
-          <cylinderGeometry args={[0.1, 0.3, height, 16, 1, true]} />
+          <cylinderGeometry args={[0.08, 0.25, height, 16, 1, true]} />
           <meshBasicMaterial
             color={color}
             transparent
-            opacity={0.15}
+            opacity={0.12}
             side={THREE.DoubleSide}
           />
         </mesh>
       </group>
       
-      {/* Label - always visible at top of condensate */}
-      <Billboard position={[0, height + 1, 0]}>
+      {/* Label - always visible, no rotation */}
+      <Billboard position={[0, height + 1.2, 0]}>
         <Text
-          fontSize={0.4}
-          color="white"
+          fontSize={0.42}
+          color="#ffffff"
           anchorX="center"
           anchorY="middle"
           outlineWidth={0.04}
           outlineColor="#000000"
-          letterSpacing={0.05}
+          letterSpacing={0.03}
         >
           {ticker}
         </Text>
         <Text
-          position={[0, -0.45, 0]}
-          fontSize={0.25}
-          color="#a78bfa"
+          position={[0, -0.5, 0]}
+          fontSize={0.28}
+          color="#fbbf24"
           anchorX="center"
           anchorY="middle"
-          outlineWidth={0.02}
+          outlineWidth={0.025}
           outlineColor="#000000"
         >
           {(fluxScore * 100).toFixed(0)}
         </Text>
       </Billboard>
       
-      {/* Connection line to base */}
-      <Line
-        points={[new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, height, 0)]}
-        color={color}
-        lineWidth={1}
-        transparent
-        opacity={0.2}
-      />
+      {/* Base glow at ground */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]}>
+        <circleGeometry args={[0.6, 32]} />
+        <meshBasicMaterial
+          color={color}
+          transparent
+          opacity={0.3}
+          side={THREE.DoubleSide}
+        />
+      </mesh>
       
       {/* Hover tooltip */}
       {isHovered && (
@@ -1167,7 +1179,7 @@ function WaveGrid() {
       <Line points={[new THREE.Vector3(-10, 0, 0), new THREE.Vector3(10, 0, 0)]} color="#f97316" lineWidth={2} />
       <Line points={[new THREE.Vector3(0, 0, -10), new THREE.Vector3(0, 0, 10)]} color="#10b981" lineWidth={2} />
       
-      {/* Axis labels */}
+      {/* Axis labels - NO ROTATION, always facing camera */}
       <Billboard position={[10.5, 0.3, 0]}>
         <Text fontSize={0.45} color="#f97316" anchorX="center">Risk (X) →</Text>
       </Billboard>
@@ -1177,7 +1189,7 @@ function WaveGrid() {
       </Billboard>
       
       <Billboard position={[-11, 2.5, 0]}>
-        <Text fontSize={0.45} color="#8b5cf6" anchorX="center" rotation={[0, 0, Math.PI / 2]}>Flux Score ↑</Text>
+        <Text fontSize={0.45} color="#8b5cf6" anchorX="center">Flux Score ↑</Text>
       </Billboard>
     </group>
   );
