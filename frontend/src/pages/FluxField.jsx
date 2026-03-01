@@ -947,64 +947,28 @@ function calculateReturn(prices) {
   return Math.max(-1, Math.min(1, return_)); // Clamp to -1 to 1
 }
 
-function WaveCondensate({ x, z, fluxScore, risk, return_, ticker, isHovered, onHover }) {
+// Elegant glowing pillar/crystal design
+function StockPillar({ x, z, fluxScore, risk, return_, ticker, isHovered, onHover }) {
   const groupRef = useRef();
-  const ringsRef = useRef([]);
-  
   const height = fluxScore * 5;
   
-  // BEC color gradient based on flux score
-  const getBECColor = () => {
-    if (fluxScore > 0.8) return '#ffffff';      // White hot
-    if (fluxScore > 0.65) return '#fef08a';     // Yellow
-    if (fluxScore > 0.5) return '#fcd34d';      // Gold
-    if (fluxScore > 0.35) return '#22d3ee';     // Cyan
-    if (fluxScore > 0.2) return '#818cf8';      // Indigo
-    return '#a78bfa'; // Purple
+  // Color based on flux score - elegant gradient
+  const getColor = () => {
+    if (fluxScore > 0.8) return '#fbbf24';      // Amber
+    if (fluxScore > 0.65) return '#22d3ee';     // Cyan
+    if (fluxScore > 0.5) return '#60a5fa';      // Blue
+    if (fluxScore > 0.35) return '#a78bfa';     // Purple
+    return '#f472b6'; // Pink
   };
   
-  const color = getBECColor();
-  
-  // Generate beautiful interference pattern rings
-  const rings = useMemo(() => {
-    const r = [];
-    const numRings = 20;
-    for (let i = 0; i < numRings; i++) {
-      const t = i / (numRings - 1);
-      // Exponential falloff with interference oscillation
-      const intensity = Math.exp(-t * 3) * (0.8 + 0.2 * Math.cos(t * Math.PI * 6));
-      r.push({
-        radius: 0.15 + i * 0.18,
-        intensity,
-        phase: i * 0.3
-      });
-    }
-    return r;
-  }, []);
+  const color = getColor();
   
   useFrame((state) => {
     if (!groupRef.current) return;
-    
     const time = state.clock.elapsedTime;
-    
-    // Gentle quantum bobbing
-    const bob = Math.sin(time * 0.6 + x * 0.2 + z * 0.15) * 0.06;
-    groupRef.current.position.y = height + bob;
-    
-    // Animate rings with wave interference
-    ringsRef.current.forEach((ring, i) => {
-      if (ring) {
-        const ringData = rings[i];
-        const wave = Math.sin(time * 1.2 + ringData.phase) * 0.06;
-        ring.scale.setScalar(1 + wave);
-        
-        const pulse = (Math.sin(time * 2 + ringData.phase * 1.5) + 1) / 2;
-        const baseOpacity = isHovered ? 0.9 : 0.7;
-        if (ring.material) {
-          ring.material.opacity = ringData.intensity * baseOpacity * (0.6 + pulse * 0.4);
-        }
-      }
-    });
+    // Gentle pulse
+    const pulse = 1 + Math.sin(time * 1.5) * 0.03;
+    groupRef.current.scale.y = pulse;
   });
   
   const handlePointerOver = (e) => {
@@ -1020,132 +984,80 @@ function WaveCondensate({ x, z, fluxScore, risk, return_, ticker, isHovered, onH
   
   return (
     <group position={[x, 0, z]}>
-      {/* Main condensate */}
-      <group ref={groupRef}>
-        {/* Ultra bright core */}
+      {/* The pillar group */}
+      <group ref={groupRef} position={[0, height / 2, 0]}>
+        {/* Main crystal pillar */}
         <mesh onPointerOver={handlePointerOver} onPointerOut={handlePointerOut}>
-          <sphereGeometry args={[0.15 + fluxScore * 0.12, 32, 32]} />
+          <cylinderGeometry args={[0.15, 0.25, height, 8]} />
+          <meshStandardMaterial
+            color={color}
+            emissive={color}
+            emissiveIntensity={isHovered ? 1.2 : 0.8}
+            roughness={0.2}
+            metalness={0.8}
+            transparent
+            opacity={0.9}
+          />
+        </mesh>
+        
+        {/* Inner bright core */}
+        <mesh>
+          <cylinderGeometry args={[0.08, 0.12, height * 0.95, 8]} />
+          <meshBasicMaterial
+            color="#ffffff"
+            transparent
+            opacity={0.6}
+          />
+        </mesh>
+        
+        {/* Top cap - glowing sphere */}
+        <mesh position={[0, height / 2, 0]}>
+          <sphereGeometry args={[0.3 + fluxScore * 0.1, 16, 16]} />
           <meshStandardMaterial
             color="#ffffff"
             emissive={color}
-            emissiveIntensity={isHovered ? 5 : 4}
-            roughness={0}
-            metalness={1}
+            emissiveIntensity={isHovered ? 3 : 2}
+            roughness={0.1}
+            metalness={0.9}
           />
         </mesh>
         
-        {/* Layer 1: Dense inner glow */}
-        <mesh>
-          <sphereGeometry args={[0.35, 32, 32]} />
-          <meshBasicMaterial
-            color={color}
-            transparent
-            opacity={isHovered ? 0.8 : 0.6}
-            side={THREE.BackSide}
-          />
-        </mesh>
-        
-        {/* Layer 2: Middle glow */}
-        <mesh>
-          <sphereGeometry args={[0.6, 32, 32]} />
-          <meshBasicMaterial
-            color={color}
-            transparent
-            opacity={isHovered ? 0.4 : 0.28}
-            side={THREE.BackSide}
-          />
-        </mesh>
-        
-        {/* Layer 3: Outer glow */}
-        <mesh>
-          <sphereGeometry args={[0.9, 32, 32]} />
-          <meshBasicMaterial
-            color={color}
-            transparent
-            opacity={isHovered ? 0.18 : 0.12}
-            side={THREE.BackSide}
-          />
-        </mesh>
-        
-        {/* Layer 4: Diffuse outer halo */}
-        <mesh>
-          <sphereGeometry args={[1.3, 32, 32]} />
-          <meshBasicMaterial
-            color={color}
-            transparent
-            opacity={isHovered ? 0.08 : 0.05}
-            side={THREE.BackSide}
-          />
-        </mesh>
-        
-        {/* Horizontal interference rings */}
-        {rings.map((ring, i) => (
-          <mesh
-            key={i}
-            ref={el => ringsRef.current[i] = el}
-            rotation={[-Math.PI / 2, 0, 0]}
-          >
-            <ringGeometry args={[ring.radius, ring.radius + 0.035, 64]} />
+        {/* Outer glow layers */}
+        {[0.4, 0.6, 0.9].map((radius, i) => (
+          <mesh key={i} position={[0, height / 2, 0]}>
+            <sphereGeometry args={[radius, 16, 16]} />
             <meshBasicMaterial
               color={color}
               transparent
-              opacity={ring.intensity * 0.6}
-              side={THREE.DoubleSide}
+              opacity={(isHovered ? 0.4 : 0.25) / (i + 1)}
+              side={THREE.BackSide}
             />
           </mesh>
         ))}
-        
-        {/* Vertical beam connecting to ground */}
-        <mesh position={[0, -height / 2, 0]}>
-          <cylinderGeometry args={[0.06, 0.2, height, 16, 1, true]} />
-          <meshBasicMaterial
-            color={color}
-            transparent
-            opacity={0.1}
-            side={THREE.DoubleSide}
-          />
-        </mesh>
       </group>
       
-      {/* Fixed label using HTML - never rotates */}
-      <Html position={[0, height + 1.3, 0]} center style={{ pointerEvents: 'none' }}>
+      {/* Label */}
+      <Html position={[0, height + 1.2, 0]} center style={{ pointerEvents: 'none' }}>
         <div className="text-center">
-          <div 
-            className="text-white text-base font-bold whitespace-nowrap"
-            style={{ 
-              textShadow: '0 0 8px rgba(0,0,0,0.9), 0 0 20px rgba(0,0,0,0.7)',
-              fontFamily: 'system-ui, sans-serif'
-            }}
-          >
+          <div className="text-white text-sm font-bold whitespace-nowrap" style={{ textShadow: '0 0 8px rgba(0,0,0,0.9)' }}>
             {ticker}
           </div>
-          <div 
-            className="text-yellow-400 text-sm font-semibold mt-0.5"
-            style={{ 
-              textShadow: '0 0 8px rgba(0,0,0,0.9)',
-              fontFamily: 'system-ui, sans-serif'
-            }}
-          >
+          <div className="text-yellow-400 text-xs font-semibold">
             {(fluxScore * 100).toFixed(0)}
           </div>
         </div>
       </Html>
       
-      {/* Ground glow */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]}>
-        <circleGeometry args={[0.5, 32]} />
-        <meshBasicMaterial
-          color={color}
-          transparent
-          opacity={0.25}
-          side={THREE.DoubleSide}
-        />
+      {/* Ground glow ring */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.01, 0]}>
+        <ringGeometry args={[0.3, 0.6, 32]} />
+        <meshBasicMaterial color={color} transparent opacity={0.3} />
       </mesh>
       
       {/* Hover tooltip */}
       {isHovered && (
         <Html position={[1, height + 0.5, 0]} style={{ pointerEvents: 'none' }}>
-          <div className="bg-gray-900/95 backdrop-blur-xl border border-gray-700 rounded-xl p-3 shadow-2xl min-w-[180px]">
+          <div className="bg-gray-900/95 backdrop-blur-xl border border-gray-700 rounded-xl p-3 shadow-2xl min-w-[170px]">
             <div className="text-white font-bold mb-2">{ticker}</div>
             <div className="space-y-1 text-xs">
               <div className="flex justify-between">
@@ -1170,31 +1082,43 @@ function WaveCondensate({ x, z, fluxScore, risk, return_, ticker, isHovered, onH
   );
 }
 
-// Fixed axis labels - using DOM overlays instead of 3D text for truly locked positioning
-function AxisLabelsOverlay() {
+// 3D Axes with arrows - positioned in scene
+function SceneAxes() {
+  const arrowSize = 0.4;
+  const axisLength = 11;
+  
   return (
-    <>
-      {/* X-axis label - Risk - fixed at bottom center */}
-      <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-10 pointer-events-none">
-        <div className="text-orange-400 text-sm font-bold whitespace-nowrap" style={{ textShadow: '0 0 10px rgba(249, 115, 22, 0.5)' }}>
-          Risk (X) →
-        </div>
-      </div>
+    <group>
+      {/* X Axis - Risk (Orange) */}
+      <Line points={[new THREE.Vector3(-axisLength, 0, 0), new THREE.Vector3(axisLength, 0, 0)]} color="#f97316" lineWidth={2} />
+      <mesh position={[axisLength, 0, 0]} rotation={[0, 0, -Math.PI / 2]}>
+        <coneGeometry args={[arrowSize, arrowSize * 2, 16]} />
+        <meshBasicMaterial color="#f97316" />
+      </mesh>
+      <Billboard position={[axisLength + 1, 0.3, 0]}>
+        <Text fontSize={0.5} color="#f97316" anchorX="center">Risk</Text>
+      </Billboard>
       
-      {/* Z-axis label - Return - fixed at right center */}
-      <div className="absolute bottom-1/2 right-4 translate-y-1/2 z-10 pointer-events-none">
-        <div className="text-emerald-400 text-sm font-bold whitespace-nowrap" style={{ textShadow: '0 0 10px rgba(16, 185, 129, 0.5)' }}>
-          Return (Z) →
-        </div>
-      </div>
+      {/* Z Axis - Return (Emerald) */}
+      <Line points={[new THREE.Vector3(0, 0, -axisLength), new THREE.Vector3(0, 0, axisLength)]} color="#10b981" lineWidth={2} />
+      <mesh position={[0, 0, axisLength]} rotation={[Math.PI / 2, 0, 0]}>
+        <coneGeometry args={[arrowSize, arrowSize * 2, 16]} />
+        <meshBasicMaterial color="#10b981" />
+      </mesh>
+      <Billboard position={[0, 0.3, axisLength + 1]}>
+        <Text fontSize={0.5} color="#10b981" anchorX="center">Return</Text>
+      </Billboard>
       
-      {/* Y-axis label - Flux Score - fixed at left center */}
-      <div className="absolute top-1/2 left-4 -translate-y-1/2 z-10 pointer-events-none">
-        <div className="text-purple-400 text-sm font-bold whitespace-nowrap" style={{ textShadow: '0 0 10px rgba(139, 92, 246, 0.5)' }}>
-          Flux Score ↑
-        </div>
-      </div>
-    </>
+      {/* Y Axis - Flux Score (Purple) */}
+      <Line points={[new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 6, 0)]} color="#8b5cf6" lineWidth={2} />
+      <mesh position={[0, 6, 0]}>
+        <coneGeometry args={[arrowSize, arrowSize * 2, 16]} />
+        <meshBasicMaterial color="#8b5cf6" />
+      </mesh>
+      <Billboard position={[0, 7, 0]}>
+        <Text fontSize={0.5} color="#8b5cf6" anchorX="center">Flux</Text>
+      </Billboard>
+    </group>
   );
 }
 
@@ -1204,9 +1128,8 @@ function WaveGrid() {
       {/* Main grid on XZ plane (Risk-Return) */}
       <gridHelper args={[20, 20, '#374151', '#1f2937']} />
       
-      {/* Axis lines */}
-      <Line points={[new THREE.Vector3(-10, 0, 0), new THREE.Vector3(10, 0, 0)]} color="#f97316" lineWidth={2} />
-      <Line points={[new THREE.Vector3(0, 0, -10), new THREE.Vector3(0, 0, 10)]} color="#10b981" lineWidth={2} />
+      {/* 3D Axes with arrows */}
+      <SceneAxes />
     </group>
   );
 }
@@ -1433,9 +1356,9 @@ function WaveFunction3D({ holdings }) {
         {/* Wave grid with axis labels */}
         <WaveGrid />
         
-        {/* Stock condensates */}
+        {/* Elegant glowing pillars */}
         {stocks.map((stock) => (
-          <WaveCondensate
+          <StockPillar
             key={stock.ticker}
             x={stock.x}
             z={stock.z}
