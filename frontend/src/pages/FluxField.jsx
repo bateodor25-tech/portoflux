@@ -1170,30 +1170,30 @@ function WaveCondensate({ x, z, fluxScore, risk, return_, ticker, isHovered, onH
   );
 }
 
-// Fixed axis labels that never rotate - using HTML overlay instead of 3D text
-function AxisLabels() {
+// Fixed axis labels - using DOM overlays instead of 3D text for truly locked positioning
+function AxisLabelsOverlay() {
   return (
     <>
-      {/* X-axis label - Risk */}
-      <Html position={[11, 0.2, 0]} center style={{ pointerEvents: 'none' }}>
+      {/* X-axis label - Risk - fixed at bottom center */}
+      <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-10 pointer-events-none">
         <div className="text-orange-400 text-sm font-bold whitespace-nowrap" style={{ textShadow: '0 0 10px rgba(249, 115, 22, 0.5)' }}>
           Risk (X) →
         </div>
-      </Html>
+      </div>
       
-      {/* Z-axis label - Return */}
-      <Html position={[0, 0.2, 11]} center style={{ pointerEvents: 'none' }}>
+      {/* Z-axis label - Return - fixed at right center */}
+      <div className="absolute bottom-1/2 right-4 translate-y-1/2 z-10 pointer-events-none">
         <div className="text-emerald-400 text-sm font-bold whitespace-nowrap" style={{ textShadow: '0 0 10px rgba(16, 185, 129, 0.5)' }}>
           Return (Z) →
         </div>
-      </Html>
+      </div>
       
-      {/* Y-axis label - Flux Score */}
-      <Html position={[-11, 5, 0]} center style={{ pointerEvents: 'none' }}>
+      {/* Y-axis label - Flux Score - fixed at left center */}
+      <div className="absolute top-1/2 left-4 -translate-y-1/2 z-10 pointer-events-none">
         <div className="text-purple-400 text-sm font-bold whitespace-nowrap" style={{ textShadow: '0 0 10px rgba(139, 92, 246, 0.5)' }}>
           Flux Score ↑
         </div>
-      </Html>
+      </div>
     </>
   );
 }
@@ -1207,9 +1207,6 @@ function WaveGrid() {
       {/* Axis lines */}
       <Line points={[new THREE.Vector3(-10, 0, 0), new THREE.Vector3(10, 0, 0)]} color="#f97316" lineWidth={2} />
       <Line points={[new THREE.Vector3(0, 0, -10), new THREE.Vector3(0, 0, 10)]} color="#10b981" lineWidth={2} />
-      
-      {/* Fixed axis labels */}
-      <AxisLabels />
     </group>
   );
 }
@@ -1466,6 +1463,9 @@ function WaveFunction3D({ holdings }) {
           <ChromaticAberration offset={[0.001, 0.001]} />
         </EffectComposer>
       </Canvas>
+      
+      {/* Fixed axis labels - DOM overlays that never rotate with camera */}
+      <AxisLabelsOverlay />
     </div>
   );
 }
