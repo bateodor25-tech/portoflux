@@ -12,8 +12,7 @@
     "register": "Inregistrare",
     "search": "Cauta ticker... AAPL",
     "searching": "Se cauta...",
-    "notFound": "Simbol negasit",
-    "fluxfield": "Flux Field"
+    "notFound": "Simbol negasit"
   },
   "auth": {
     "loginSubtitle": "Bine ai revenit",

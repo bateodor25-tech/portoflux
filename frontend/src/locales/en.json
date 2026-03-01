@@ -12,8 +12,7 @@
     "register": "Register",
     "search": "Search ticker... AAPL",
     "searching": "Searching...",
-    "notFound": "Ticker not found",
-    "fluxfield": "Flux Field"
+    "notFound": "Ticker not found"
   },
   "auth": {
     "loginSubtitle": "Welcome back",

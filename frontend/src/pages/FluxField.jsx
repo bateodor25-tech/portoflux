@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useTranslation } from '../context/LanguageContext.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import Navbar from '../components/Navbar.jsx';
@@ -12,358 +12,723 @@ import {
   Info,
   Loader2,
   Target,
-  Zap
+  Zap,
+  Orbit,
+  Move3d,
+  RotateCw,
+  Maximize2
 } from 'lucide-react';
 
-// ─── CONSTELLATION VISUALIZATION ─────────────────────────────────
-function ConstellationMap({ holdings, correlations, t }) {
-  const canvasRef = useRef(null);
-  const [hoveredNode, setHoveredNode] = useState(null);
-  const [mousePos, setMousePos] = useState({ x: 0, y: 0 });
+// Three.js imports
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import { 
+  OrbitControls, 
+  Stars, 
+  Html, 
+  Trail,
+  Float,
+  Sphere,
+  MeshDistortMaterial,
+  Sparkles,
+  Billboard,
+  Text,
+  Line,
+  PerspectiveCamera
+} from '@react-three/drei';
+import { EffectComposer, Bloom, ChromaticAberration, Noise } from '@react-three/postprocessing';
+import * as THREE from 'three';
 
+// =============================================================================
+// 3D CONSTELLATION - FORCE-DIRECTED GRAPH IN SPACE
+// =============================================================================
+
+function StockNode({ position, ticker, name, value, pnl, sector, color, onHover, onClick, isHovered, correlations, allNodes }) {
+  const meshRef = useRef();
+  const glowRef = useRef();
+  const [hovered, setHovered] = useState(false);
+  
+  // Pulsing animation based on P&L magnitude
+  const pulseSpeed = useMemo(() => {
+    const absPnl = Math.abs(pnl || 0);
+    return 0.5 + absPnl * 0.05;
+  }, [pnl]);
+  
+  useFrame((state) => {
+    if (meshRef.current) {
+      // Gentle floating motion
+      meshRef.current.position.y = position[1] + Math.sin(state.clock.elapsedTime * pulseSpeed + position[0]) * 0.3;
+      
+      // Rotation
+      meshRef.current.rotation.y += 0.005;
+      meshRef.current.rotation.x += 0.002;
+      
+      // Scale pulse on hover
+      const targetScale = (isHovered || hovered) ? 1.5 : 1;
+      meshRef.current.scale.lerp(new THREE.Vector3(targetScale, targetScale, targetScale), 0.1);
+    }
+    
+    if (glowRef.current) {
+      // Glow pulse
+      const pulse = 1 + Math.sin(state.clock.elapsedTime * 2) * 0.2;
+      glowRef.current.scale.setScalar(pulse);
+    }
+  });
+
+  const handlePointerOver = (e) => {
+    e.stopPropagation();
+    setHovered(true);
+    onHover(ticker);
+    document.body.style.cursor = 'pointer';
+  };
+
+  const handlePointerOut = () => {
+    setHovered(false);
+    onHover(null);
+    document.body.style.cursor = 'auto';
+  };
+
+  // Calculate node size based on value
+  const nodeSize = useMemo(() => {
+    const baseSize = 0.8;
+    const valueFactor = Math.log10(value / 100 + 1) * 0.3;
+    return baseSize + valueFactor;
+  }, [value]);
+
+  return (
+    <group position={position}>
+      {/* Outer Glow */}
+      <mesh ref={glowRef}>
+        <sphereGeometry args={[nodeSize * 2, 32, 32]} />
+        <meshBasicMaterial 
+          color={color} 
+          transparent 
+          opacity={0.15} 
+          side={THREE.BackSide}
+        />
+      </mesh>
+      
+      {/* Main Planet/Star */}
+      <mesh 
+        ref={meshRef}
+        onPointerOver={handlePointerOver}
+        onPointerOut={handlePointerOut}
+        onClick={() => onClick(ticker)}
+      >
+        <sphereGeometry args={[nodeSize, 64, 64]} />
+        <MeshDistortMaterial
+          color={color}
+          emissive={color}
+          emissiveIntensity={0.5}
+          roughness={0.2}
+          metalness={0.8}
+          distort={0.15}
+          speed={2}
+        />
+      </mesh>
+      
+      {/* Inner Core */}
+      <mesh>
+        <sphereGeometry args={[nodeSize * 0.4, 16, 16]} />
+        <meshBasicMaterial color="#ffffff" />
+      </mesh>
+      
+      {/* Orbital Ring */}
+      <mesh rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[nodeSize * 2.5, 0.02, 16, 100]} />
+        <meshBasicMaterial color={color} transparent opacity={0.3} />
+      </mesh>
+      
+      {/* Label - Always facing camera */}
+      <Billboard position={[0, nodeSize * 2.5, 0]}>
+        <Text
+          fontSize={0.5}
+          color="white"
+          anchorX="center"
+          anchorY="middle"
+          outlineWidth={0.02}
+          outlineColor="#000000"
+        >
+          {ticker}
+        </Text>
+        <Text
+          position={[0, -0.4, 0]}
+          fontSize={0.25}
+          color="#94a3b8"
+          anchorX="center"
+          anchorY="middle"
+        >
+          {pnl >= 0 ? '+' : ''}{pnl?.toFixed(1)}%
+        </Text>
+      </Billboard>
+      
+      {/* Tooltip on hover */}
+      {(isHovered || hovered) && (
+        <Html distanceFactor={10}>
+          <div className="bg-gray-900/95 backdrop-blur-xl border border-gray-700 rounded-xl p-4 shadow-2xl pointer-events-none min-w-[220px]">
+            <h4 className="text-white font-bold text-lg">{ticker}</h4>
+            <p className="text-gray-400 text-sm mb-2">{name}</p>
+            <div className="space-y-1 text-sm">
+              <div className="flex justify-between">
+                <span className="text-gray-500">Value:</span>
+                <span className="text-white">${value?.toLocaleString()}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-gray-500">P&L:</span>
+                <span className={pnl >= 0 ? 'text-emerald-400' : 'text-red-400'}>
+                  {pnl >= 0 ? '+' : ''}{pnl?.toFixed(2)}%
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-gray-500">Sector:</span>
+                <span className="text-blue-400">{sector}</span>
+              </div>
+            </div>
+          </div>
+        </Html>
+      )}
+    </group>
+  );
+}
+
+function ConnectionLine({ start, end, correlation, opacity = 0.6 }) {
+  const lineRef = useRef();
+  const points = useMemo(() => [new THREE.Vector3(...start), new THREE.Vector3(...end)], [start, end]);
+  
+  // Color based on correlation
+  const color = useMemo(() => {
+    if (correlation > 0.7) return '#ef4444'; // High - Red
+    if (correlation > 0.4) return '#f97316'; // Medium - Orange
+    if (correlation > 0) return '#3b82f6';   // Low - Blue
+    return '#10b981';                        // Negative - Green
+  }, [correlation]);
+  
+  useFrame((state) => {
+    if (lineRef.current) {
+      // Animated pulse along the line
+      const pulse = 0.5 + Math.sin(state.clock.elapsedTime * 2) * 0.3;
+      lineRef.current.material.opacity = opacity * pulse;
+    }
+  });
+  
+  return (
+    <Line
+      ref={lineRef}
+      points={points}
+      color={color}
+      lineWidth={Math.abs(correlation) * 3}
+      transparent
+      opacity={opacity}
+    />
+  );
+}
+
+function ParticleField() {
+  const count = 2000;
+  const meshRef = useRef();
+  
+  const [positions, velocities] = useMemo(() => {
+    const pos = new Float32Array(count * 3);
+    const vel = [];
+    
+    for (let i = 0; i < count; i++) {
+      const i3 = i * 3;
+      pos[i3] = (Math.random() - 0.5) * 100;
+      pos[i3 + 1] = (Math.random() - 0.5) * 100;
+      pos[i3 + 2] = (Math.random() - 0.5) * 100;
+      
+      vel.push({
+        x: (Math.random() - 0.5) * 0.02,
+        y: (Math.random() - 0.5) * 0.02,
+        z: (Math.random() - 0.5) * 0.02
+      });
+    }
+    
+    return [pos, vel];
+  }, []);
+  
+  useFrame(() => {
+    if (!meshRef.current) return;
+    
+    const pos = meshRef.current.geometry.attributes.position.array;
+    
+    for (let i = 0; i < count; i++) {
+      const i3 = i * 3;
+      pos[i3] += velocities[i].x;
+      pos[i3 + 1] += velocities[i].y;
+      pos[i3 + 2] += velocities[i].z;
+      
+      // Wrap around
+      if (Math.abs(pos[i3]) > 50) velocities[i].x *= -1;
+      if (Math.abs(pos[i3 + 1]) > 50) velocities[i].y *= -1;
+      if (Math.abs(pos[i3 + 2]) > 50) velocities[i].z *= -1;
+    }
+    
+    meshRef.current.geometry.attributes.position.needsUpdate = true;
+  });
+  
+  return (
+    <points ref={meshRef}>
+      <bufferGeometry>
+        <bufferAttribute
+          attach="attributes-position"
+          count={count}
+          array={positions}
+          itemSize={3}
+        />
+      </bufferGeometry>
+      <pointsMaterial
+        size={0.15}
+        color="#6366f1"
+        transparent
+        opacity={0.6}
+        sizeAttenuation
+      />
+    </points>
+  );
+}
+
+function Constellation3D({ holdings, correlations, onNodeHover }) {
+  const [hoveredTicker, setHoveredTicker] = useState(null);
+  const [selectedTicker, setSelectedTicker] = useState(null);
+  const [autoRotate, setAutoRotate] = useState(true);
+  const controlsRef = useRef();
+  
+  // Physics simulation for node positioning
   const nodes = useMemo(() => {
     if (!holdings?.length) return [];
-    const centerX = 400;
-    const centerY = 250;
-    const radius = 180;
-    const angleStep = (2 * Math.PI) / holdings.length;
     
-    return holdings.map((h, i) => {
-      const angle = i * angleStep - Math.PI / 2;
-      return {
-        id: h.ticker,
+    const positions = {};
+    
+    // Initialize with spherical distribution
+    holdings.forEach((h, i) => {
+      const theta = (i / holdings.length) * Math.PI * 2;
+      const phi = Math.acos(2 * Math.random() - 1);
+      const radius = 8 + Math.random() * 4;
+      
+      positions[h.ticker] = {
+        ticker: h.ticker,
         name: h.name,
-        x: centerX + Math.cos(angle) * radius,
-        y: centerY + Math.sin(angle) * radius,
         value: h.current_value,
         pnl: h.pnl_percent,
         sector: h.sector,
-        angle
+        x: radius * Math.sin(phi) * Math.cos(theta),
+        y: radius * Math.sin(phi) * Math.sin(theta),
+        z: radius * Math.cos(phi),
+        vx: 0, vy: 0, vz: 0
       };
     });
-  }, [holdings]);
-
-  const edges = useMemo(() => {
-    if (!correlations?.length || !nodes.length) return [];
-    const edgesList = [];
     
-    for (let i = 0; i < nodes.length; i++) {
-      for (let j = i + 1; j < nodes.length; j++) {
-        const corr = correlations.find(
-          c => (c.ticker1 === nodes[i].id && c.ticker2 === nodes[j].id) ||
-               (c.ticker1 === nodes[j].id && c.ticker2 === nodes[i].id)
-        );
-        if (corr && Math.abs(corr.correlation) > 0.3) {
-          edgesList.push({
-            from: nodes[i],
-            to: nodes[j],
-            correlation: corr.correlation,
-            strength: Math.abs(corr.correlation)
-          });
-        }
-      }
-    }
-    return edgesList;
-  }, [correlations, nodes]);
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas || !nodes.length) return;
-    
-    const ctx = canvas.getContext('2d');
-    const dpr = window.devicePixelRatio || 1;
-    canvas.width = 800 * dpr;
-    canvas.height = 500 * dpr;
-    ctx.scale(dpr, dpr);
-    canvas.style.width = '800px';
-    canvas.style.height = '500px';
-
-    // Clear
-    ctx.clearRect(0, 0, 800, 500);
-
-    // Draw edges
-    edges.forEach(edge => {
-      const isHovered = hoveredNode && (edge.from.id === hoveredNode || edge.to.id === hoveredNode);
-      ctx.beginPath();
-      ctx.moveTo(edge.from.x, edge.from.y);
-      ctx.lineTo(edge.to.x, edge.to.y);
-      
-      const alpha = isHovered ? 0.8 : 0.3;
-      const width = isHovered ? 3 : 1 + edge.strength * 2;
-      
-      if (edge.correlation > 0.7) {
-        ctx.strokeStyle = `rgba(239, 68, 68, ${alpha})`; // Red - high correlation
-      } else if (edge.correlation > 0.4) {
-        ctx.strokeStyle = `rgba(249, 115, 22, ${alpha})`; // Orange - medium
-      } else if (edge.correlation > 0) {
-        ctx.strokeStyle = `rgba(59, 130, 246, ${alpha})`; // Blue - low
-      } else {
-        ctx.strokeStyle = `rgba(34, 197, 94, ${alpha})`; // Green - negative
-      }
-      
-      ctx.lineWidth = width;
-      ctx.stroke();
-    });
-
-    // Draw nodes
-    nodes.forEach(node => {
-      const isHovered = hoveredNode === node.id;
-      const radius = isHovered ? 35 : 28;
-      
-      // Glow effect
-      if (isHovered) {
-        const gradient = ctx.createRadialGradient(node.x, node.y, 0, node.x, node.y, radius + 20);
-        gradient.addColorStop(0, 'rgba(16, 185, 129, 0.4)');
-        gradient.addColorStop(1, 'rgba(16, 185, 129, 0)');
-        ctx.fillStyle = gradient;
-        ctx.beginPath();
-        ctx.arc(node.x, node.y, radius + 20, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      
-      // Node circle
-      ctx.beginPath();
-      ctx.arc(node.x, node.y, radius, 0, Math.PI * 2);
-      
-      // Color based on P&L
-      if (node.pnl >= 10) {
-        ctx.fillStyle = '#059669';
-      } else if (node.pnl >= 0) {
-        ctx.fillStyle = '#10b981';
-      } else if (node.pnl >= -5) {
-        ctx.fillStyle = '#f59e0b';
-      } else {
-        ctx.fillStyle = '#ef4444';
-      }
-      
-      ctx.fill();
-      
-      // Border
-      ctx.strokeStyle = isHovered ? '#34d399' : 'rgba(255,255,255,0.3)';
-      ctx.lineWidth = isHovered ? 3 : 2;
-      ctx.stroke();
-      
-      // Ticker text
-      ctx.fillStyle = '#ffffff';
-      ctx.font = `bold ${isHovered ? 14 : 12}px sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(node.id, node.x, node.y);
-    });
-
-    // Draw center hub
-    ctx.beginPath();
-    ctx.arc(400, 250, 8, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(16, 185, 129, 0.6)';
-    ctx.fill();
-    ctx.strokeStyle = '#10b981';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-  }, [nodes, edges, hoveredNode]);
-
-  const handleMouseMove = (e) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    
-    const rect = canvas.getBoundingClientRect();
-    const x = (e.clientX - rect.left) * (800 / rect.width);
-    const y = (e.clientY - rect.top) * (500 / rect.height);
-    setMousePos({ x: e.clientX - rect.left, y: e.clientY - rect.top });
-    
-    // Find hovered node
-    const hovered = nodes.find(node => {
-      const dx = x - node.x;
-      const dy = y - node.y;
-      return Math.sqrt(dx * dx + dy * dy) < 35;
-    });
-    
-    setHoveredNode(hovered ? hovered.id : null);
-  };
-
-  const hoveredNodeData = nodes.find(n => n.id === hoveredNode);
-
-  return (
-    <div className="relative">
-      <canvas
-        ref={canvasRef}
-        onMouseMove={handleMouseMove}
-        onMouseLeave={() => setHoveredNode(null)}
-        className="w-full max-w-[800px] mx-auto cursor-crosshair"
-        style={{ aspectRatio: '8/5' }}
-      />
-      
-      {/* Tooltip */}
-      {hoveredNodeData && (
-        <div 
-          className="absolute bg-gray-900/95 backdrop-blur-xl border border-gray-700 rounded-xl p-4 shadow-2xl pointer-events-none z-10 min-w-[200px]"
-          style={{
-            left: Math.min(mousePos.x + 20, 600),
-            top: Math.min(mousePos.y, 400)
-          }}
-        >
-          <h4 className="text-white font-bold text-lg">{hoveredNodeData.id}</h4>
-          <p className="text-gray-400 text-sm mb-2">{hoveredNodeData.name}</p>
-          <div className="space-y-1 text-sm">
-            <div className="flex justify-between">
-              <span className="text-gray-500">{t('fluxfield.value')}:</span>
-              <span className="text-white">${hoveredNodeData.value?.toLocaleString()}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-gray-500">{t('fluxfield.pnl')}:</span>
-              <span className={hoveredNodeData.pnl >= 0 ? 'text-emerald-400' : 'text-red-400'}>
-                {hoveredNodeData.pnl >= 0 ? '+' : ''}{hoveredNodeData.pnl?.toFixed(2)}%
-              </span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-gray-500">{t('fluxfield.sector')}:</span>
-              <span className="text-blue-400">{hoveredNodeData.sector}</span>
-            </div>
-          </div>
+    // Force-directed simulation iterations
+    const iterations = 100;
+    for (let iter = 0; iter < iterations; iter++) {
+      // Repulsion between all nodes
+      holdings.forEach((h1, i) => {
+        holdings.forEach((h2, j) => {
+          if (i >= j) return;
           
-          {/* Connected stocks */}
-          {(() => {
-            const connected = edges
-              .filter(e => e.from.id === hoveredNode || e.to.id === hoveredNode)
-              .sort((a, b) => b.strength - a.strength)
-              .slice(0, 3);
-            
-            if (connected.length === 0) return null;
-            
-            return (
-              <div className="mt-3 pt-3 border-t border-gray-700">
-                <p className="text-gray-500 text-xs mb-1">{t('fluxfield.connected')}:</p>
-                {connected.map((edge, i) => {
-                  const other = edge.from.id === hoveredNode ? edge.to : edge.from;
-                  return (
-                    <div key={i} className="flex justify-between text-xs">
-                      <span className="text-gray-400">{other.id}</span>
-                      <span className={edge.correlation > 0.5 ? 'text-red-400' : 'text-blue-400'}>
-                        {(edge.correlation * 100).toFixed(0)}%
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            );
-          })()}
-        </div>
-      )}
+          const n1 = positions[h1.ticker];
+          const n2 = positions[h2.ticker];
+          
+          const dx = n2.x - n1.x;
+          const dy = n2.y - n1.y;
+          const dz = n2.z - n1.z;
+          const dist = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;
+          
+          const force = 50 / (dist * dist);
+          const fx = (dx / dist) * force;
+          const fy = (dy / dist) * force;
+          const fz = (dz / dist) * force;
+          
+          n1.vx -= fx; n1.vy -= fy; n1.vz -= fz;
+          n2.vx += fx; n2.vy += fy; n2.vz += fz;
+        });
+      });
+      
+      // Attraction based on correlation
+      correlations.forEach(c => {
+        if (c.ticker1 === c.ticker2) return;
+        if (c.correlation < 0.3) return;
+        
+        const n1 = positions[c.ticker1];
+        const n2 = positions[c.ticker2];
+        if (!n1 || !n2) return;
+        
+        const dx = n2.x - n1.x;
+        const dy = n2.y - n1.y;
+        const dz = n2.z - n1.z;
+        const dist = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;
+        
+        // Stronger attraction for higher correlation
+        const attractionStrength = c.correlation * 0.05;
+        const targetDist = 5 - c.correlation * 3; // Higher correlation = closer
+        const force = (dist - targetDist) * attractionStrength;
+        
+        const fx = (dx / dist) * force;
+        const fy = (dy / dist) * force;
+        const fz = (dz / dist) * force;
+        
+        n1.vx += fx; n1.vy += fy; n1.vz += fz;
+        n2.vx -= fx; n2.vy -= fy; n2.vz -= fz;
+      });
+      
+      // Apply velocities with damping
+      Object.values(positions).forEach(n => {
+        n.vx *= 0.9;
+        n.vy *= 0.9;
+        n.vz *= 0.9;
+        n.x += n.vx;
+        n.y += n.vy;
+        n.z += n.vz;
+        
+        // Center gravity
+        n.x *= 0.99;
+        n.y *= 0.99;
+        n.z *= 0.99;
+      });
+    }
+    
+    return Object.values(positions);
+  }, [holdings, correlations]);
+  
+  // Get color based on P&L
+  const getNodeColor = useCallback((pnl) => {
+    if (pnl >= 10) return '#059669';
+    if (pnl >= 0) return '#10b981';
+    if (pnl >= -5) return '#f59e0b';
+    return '#ef4444';
+  }, []);
+  
+  // Filter connections for significant correlations
+  const connections = useMemo(() => {
+    if (!correlations?.length || !nodes.length) return [];
+    
+    return correlations.filter(c => {
+      if (c.ticker1 === c.ticker2) return false;
+      if (Math.abs(c.correlation) < 0.3) return false;
+      return nodes.find(n => n.ticker === c.ticker1) && nodes.find(n => n.ticker === c.ticker2);
+    });
+  }, [correlations, nodes]);
+  
+  const handleNodeHover = (ticker) => {
+    setHoveredTicker(ticker);
+    onNodeHover?.(ticker);
+  };
+  
+  const handleResetView = () => {
+    if (controlsRef.current) {
+      controlsRef.current.reset();
+    }
+  };
+  
+  return (
+    <div className="relative w-full h-[600px] rounded-2xl overflow-hidden bg-gradient-to-b from-gray-950 via-gray-900 to-black border border-gray-800">
+      {/* Controls overlay */}
+      <div className="absolute top-4 right-4 z-10 flex gap-2">
+        <button
+          onClick={() => setAutoRotate(!autoRotate)}
+          className="p-2 bg-gray-800/80 backdrop-blur rounded-lg border border-gray-700 hover:border-emerald-500/50 transition-colors"
+          title="Toggle Auto-Rotate"
+        >
+          <RotateCw className={`w-5 h-5 text-gray-400 ${autoRotate ? 'animate-spin' : ''}`} />
+        </button>
+        <button
+          onClick={handleResetView}
+          className="p-2 bg-gray-800/80 backdrop-blur rounded-lg border border-gray-700 hover:border-emerald-500/50 transition-colors"
+          title="Reset View"
+        >
+          <Maximize2 className="w-5 h-5 text-gray-400" />
+        </button>
+      </div>
       
       {/* Legend */}
-      <div className="flex flex-wrap justify-center gap-4 mt-4 text-xs text-gray-500">
-        <span className="flex items-center gap-1.5">
-          <span className="w-3 h-3 rounded-full bg-emerald-500" /> {t('fluxfield.positive')}
-        </span>
-        <span className="flex items-center gap-1.5">
-          <span className="w-3 h-3 rounded-full bg-amber-500" /> {t('fluxfield.neutral')}
-        </span>
-        <span className="flex items-center gap-1.5">
-          <span className="w-3 h-3 rounded-full bg-red-500" /> {t('fluxfield.negative')}
-        </span>
-        <span className="flex items-center gap-1.5">
-          <span className="w-8 h-0.5 bg-red-500/60" /> {t('fluxfield.highCorr')}
-        </span>
-        <span className="flex items-center gap-1.5">
-          <span className="w-8 h-0.5 bg-blue-500/30" /> {t('fluxfield.lowCorr')}
-        </span>
+      <div className="absolute bottom-4 left-4 z-10 bg-gray-900/80 backdrop-blur-xl rounded-xl p-4 border border-gray-800">
+        <h4 className="text-white text-sm font-medium mb-3">Correlation Links</h4>
+        <div className="space-y-2 text-xs">
+          <div className="flex items-center gap-2">
+            <span className="w-6 h-0.5 bg-red-500 rounded" />
+            <span className="text-gray-400">High (&gt;70%)</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="w-6 h-0.5 bg-orange-500 rounded" />
+            <span className="text-gray-400">Medium (40-69%)</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="w-6 h-0.5 bg-blue-500 rounded" />
+            <span className="text-gray-400">Low (0-39%)</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="w-6 h-0.5 bg-emerald-500 rounded" />
+            <span className="text-gray-400">Negative (&lt;0%)</span>
+          </div>
+        </div>
       </div>
+      
+      <Canvas camera={{ position: [0, 0, 25], fov: 60 }}>
+        <color attach="background" args={['#020617']} />
+        
+        {/* Lighting */}
+        <ambientLight intensity={0.3} />
+        <pointLight position={[10, 10, 10]} intensity={1} color="#6366f1" />
+        <pointLight position={[-10, -10, -10]} intensity={0.5} color="#ec4899" />
+        <pointLight position={[0, 20, 0]} intensity={0.5} color="#10b981" />
+        
+        {/* Stars background */}
+        <Stars radius={100} depth={50} count={5000} factor={4} saturation={0} fade speed={1} />
+        
+        {/* Animated particles */}
+        <ParticleField />
+        
+        {/* Connection lines */}
+        {connections.map((conn, idx) => {
+          const n1 = nodes.find(n => n.ticker === conn.ticker1);
+          const n2 = nodes.find(n => n.ticker === conn.ticker2);
+          if (!n1 || !n2) return null;
+          
+          // Hide lines not connected to hovered node
+          const isConnectedToHover = hoveredTicker && 
+            (conn.ticker1 === hoveredTicker || conn.ticker2 === hoveredTicker);
+          const opacity = hoveredTicker 
+            ? (isConnectedToHover ? 0.9 : 0.1)
+            : 0.6;
+          
+          return (
+            <ConnectionLine
+              key={idx}
+              start={[n1.x, n1.y, n1.z]}
+              end={[n2.x, n2.y, n2.z]}
+              correlation={conn.correlation}
+              opacity={opacity}
+            />
+          );
+        })}
+        
+        {/* Stock nodes */}
+        {nodes.map((node) => (
+          <StockNode
+            key={node.ticker}
+            position={[node.x, node.y, node.z]}
+            ticker={node.ticker}
+            name={node.name}
+            value={node.value}
+            pnl={node.pnl}
+            sector={node.sector}
+            color={getNodeColor(node.pnl)}
+            onHover={handleNodeHover}
+            onClick={setSelectedTicker}
+            isHovered={hoveredTicker === node.ticker}
+          />
+        ))}
+        
+        {/* Camera controls */}
+        <OrbitControls 
+          ref={controlsRef}
+          enablePan={true}
+          enableZoom={true}
+          enableRotate={true}
+          autoRotate={autoRotate}
+          autoRotateSpeed={0.5}
+          minDistance={10}
+          maxDistance={60}
+        />
+        
+        {/* Post-processing effects */}
+        <EffectComposer>
+          <Bloom intensity={1.5} luminanceThreshold={0.2} luminanceSmoothing={0.9} />
+          <ChromaticAberration offset={[0.001, 0.001]} />
+          <Noise opacity={0.03} />
+        </EffectComposer>
+      </Canvas>
     </div>
   );
 }
 
-// ─── ENHANCED CORRELATION MATRIX ─────────────────────────────────
-function EnhancedCorrelationMatrix({ data, tickers, t }) {
-  if (!data || tickers.length < 2) return null;
+// =============================================================================
+// 3D CORRELATION MATRIX - ANIMATED CUBE/GRID
+// =============================================================================
+
+function CorrelationBar3D({ x, z, height, color, ticker1, ticker2, correlation, onHover }) {
+  const meshRef = useRef();
+  const [hovered, setHovered] = useState(false);
+  
+  useFrame((state) => {
+    if (meshRef.current) {
+      // Gentle wave animation
+      const wave = Math.sin(state.clock.elapsedTime * 2 + x * 0.5 + z * 0.5) * 0.1;
+      meshRef.current.position.y = height / 2 + wave;
+      
+      // Scale on hover
+      const targetScale = hovered ? 1.2 : 1;
+      meshRef.current.scale.setScalar(THREE.MathUtils.lerp(meshRef.current.scale.x, targetScale, 0.1));
+    }
+  });
+  
+  const handlePointerOver = () => {
+    setHovered(true);
+    onHover?.({ ticker1, ticker2, correlation, x, z });
+  };
+  
+  const handlePointerOut = () => {
+    setHovered(false);
+    onHover?.(null);
+  };
+  
+  return (
+    <group position={[x, 0, z]}>
+      <mesh 
+        ref={meshRef}
+        position={[0, height / 2, 0]}
+        onPointerOver={handlePointerOver}
+        onPointerOut={handlePointerOut}
+      >
+        <boxGeometry args={[0.8, Math.max(height, 0.1), 0.8]} />
+        <meshStandardMaterial 
+          color={color} 
+          emissive={color}
+          emissiveIntensity={hovered ? 0.5 : 0.2}
+          roughness={0.3}
+          metalness={0.7}
+        />
+      </mesh>
+      
+      {/* Value label on top */}
+      {hovered && (
+        <Billboard position={[0, height + 0.5, 0]}>
+          <Text
+            fontSize={0.3}
+            color="white"
+            anchorX="center"
+            anchorY="middle"
+            outlineWidth={0.02}
+            outlineColor="#000000"
+          >
+            {correlation.toFixed(2)}
+          </Text>
+        </Billboard>
+      )}
+    </group>
+  );
+}
+
+function CorrelationMatrix3D({ correlations, tickers, t }) {
+  const [hoveredCell, setHoveredCell] = useState(null);
   
   const getColor = (val) => {
-    if (val >= 0.7) return { bg: 'bg-red-500/60', text: 'text-white', glow: 'shadow-red-500/50' };
-    if (val >= 0.4) return { bg: 'bg-orange-500/40', text: 'text-white', glow: '' };
-    if (val >= 0) return { bg: 'bg-blue-500/30', text: 'text-white', glow: '' };
-    return { bg: 'bg-emerald-500/30', text: 'text-emerald-100', glow: '' };
+    if (val >= 0.7) return '#ef4444';
+    if (val >= 0.4) return '#f97316';
+    if (val >= 0) return '#3b82f6';
+    return '#10b981';
   };
-
-  const getCorrelationText = (val) => {
-    if (val >= 0.7) return t('fluxfield.veryHigh');
-    if (val >= 0.4) return t('fluxfield.high');
-    if (val >= 0) return t('fluxfield.low');
-    return t('fluxfield.negative');
+  
+  const getHeight = (val) => {
+    // Map correlation 0-1 to height 0.5-3
+    return 0.5 + Math.abs(val) * 2.5;
   };
-
+  
+  const bars = useMemo(() => {
+    const result = [];
+    const spacing = 1.2;
+    const offset = ((tickers.length - 1) * spacing) / 2;
+    
+    tickers.forEach((t1, i) => {
+      tickers.forEach((t2, j) => {
+        const cell = correlations.find(d => d.ticker1 === t1 && d.ticker2 === t2);
+        const val = i === j ? 1 : (cell?.correlation ?? 0);
+        
+        result.push({
+          key: `${t1}-${t2}`,
+          x: i * spacing - offset,
+          z: j * spacing - offset,
+          height: getHeight(val),
+          color: i === j ? '#4b5563' : getColor(val),
+          ticker1: t1,
+          ticker2: t2,
+          correlation: val,
+          isDiagonal: i === j
+        });
+      });
+    });
+    
+    return result;
+  }, [correlations, tickers]);
+  
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-sm">
-        <thead>
-          <tr>
-            <th className="w-20 p-2" />
-            {tickers.map(tk => (
-              <th key={tk} className="text-gray-400 font-medium p-2 text-center min-w-[60px]">
-                {tk}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {tickers.map((t1, i) => (
-            <tr key={t1} className="border-b border-gray-800/50">
-              <td className="text-gray-400 font-medium p-2 text-right">{t1}</td>
-              {tickers.map((t2, j) => {
-                const cell = data.find(d => d.ticker1 === t1 && d.ticker2 === t2);
-                const val = i === j ? 1 : (cell?.correlation ?? 0);
-                const colors = getColor(val);
-                const isDiagonal = i === j;
-                
-                return (
-                  <td key={t2} className="p-1">
-                    <div 
-                      className={`
-                        ${isDiagonal ? 'bg-gray-700' : colors.bg} 
-                        ${colors.glow}
-                        ${isDiagonal ? '' : 'hover:scale-110'}
-                        rounded-lg p-2 text-center transition-all duration-200 cursor-pointer
-                        group relative
-                      `}
-                      title={isDiagonal ? t('fluxfield.self') : `${t1} ↔ ${t2}: ${(val * 100).toFixed(0)}% ${getCorrelationText(val)}`}
-                    >
-                      <span className={`${isDiagonal ? 'text-gray-500' : colors.text} font-medium`}>
-                        {val.toFixed(2)}
-                      </span>
-                      
-                      {/* Hover tooltip */}
-                      {!isDiagonal && (
-                        <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 px-2 py-1 bg-gray-800 text-xs text-white rounded opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap z-10">
-                          {getCorrelationText(val)}
-                        </div>
-                      )}
-                    </div>
-                  </td>
-                );
-              })}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      
-      {/* Legend */}
-      <div className="flex flex-wrap gap-4 mt-6 text-xs text-gray-500 justify-center">
-        <span className="flex items-center gap-2">
-          <span className="w-4 h-4 rounded bg-red-500/60" /> {t('fluxfield.veryHigh')} (70-100%)
-        </span>
-        <span className="flex items-center gap-2">
-          <span className="w-4 h-4 rounded bg-orange-500/40" /> {t('fluxfield.high')} (40-69%)
-        </span>
-        <span className="flex items-center gap-2">
-          <span className="w-4 h-4 rounded bg-blue-500/30" /> {t('fluxfield.low')} (0-39%)
-        </span>
-        <span className="flex items-center gap-2">
-          <span className="w-4 h-4 rounded bg-emerald-500/30" /> {t('fluxfield.negative')} (&lt;0%)
-        </span>
+    <div className="relative w-full h-[500px] rounded-2xl overflow-hidden bg-gradient-to-b from-gray-900 to-gray-950 border border-gray-800">
+      {/* Axis labels */}
+      <div className="absolute top-2 left-1/2 -translate-x-1/2 text-gray-500 text-xs font-mono">
+        {hoveredCell ? `${hoveredCell.ticker1} ↔ ${hoveredCell.ticker2}: ${(hoveredCell.correlation * 100).toFixed(0)}%` : 'Hover bars for details'}
       </div>
+      
+      <Canvas camera={{ position: [12, 10, 12], fov: 50 }}>
+        <color attach="background" args={['#0f172a']} />
+        
+        <ambientLight intensity={0.4} />
+        <directionalLight position={[5, 10, 5]} intensity={1} />
+        <pointLight position={[-5, 5, -5]} intensity={0.5} color="#6366f1" />
+        
+        {/* Grid */}
+        <gridHelper args={[20, 20, '#1e293b', '#1e293b']} position={[0, 0, 0]} />
+        
+        {/* Axis labels */}
+        {tickers.map((ticker, i) => {
+          const spacing = 1.2;
+          const offset = ((tickers.length - 1) * spacing) / 2;
+          const pos = i * spacing - offset;
+          
+          return (
+            <group key={ticker}>
+              {/* X-axis label */}
+              <Billboard position={[pos, 0.1, offset + 1]}>
+                <Text fontSize={0.25} color="#94a3b8" anchorX="center">
+                  {ticker}
+                </Text>
+              </Billboard>
+              {/* Z-axis label */}
+              <Billboard position={[offset + 1, 0.1, pos]}>
+                <Text fontSize={0.25} color="#94a3b8" anchorX="center">
+                  {ticker}
+                </Text>
+              </Billboard>
+            </group>
+          );
+        })}
+        
+        {/* Correlation bars */}
+        {bars.map(bar => (
+          <CorrelationBar3D
+            key={bar.key}
+            x={bar.x}
+            z={bar.z}
+            height={bar.height}
+            color={bar.color}
+            ticker1={bar.ticker1}
+            ticker2={bar.ticker2}
+            correlation={bar.correlation}
+            onHover={setHoveredCell}
+          />
+        ))}
+        
+        <OrbitControls 
+          enablePan={true}
+          enableZoom={true}
+          autoRotate={true}
+          autoRotateSpeed={0.3}
+          minDistance={8}
+          maxDistance={25}
+          maxPolarAngle={Math.PI / 2.2}
+        />
+        
+        <EffectComposer>
+          <Bloom intensity={0.8} luminanceThreshold={0.3} />
+        </EffectComposer>
+      </Canvas>
     </div>
   );
 }
 
-// ─── CORRELATION INSIGHTS ────────────────────────────────────────
+// =============================================================================
+// INSIGHTS COMPONENT
+// =============================================================================
+
 function CorrelationInsights({ holdings, correlations, t }) {
   const insights = useMemo(() => {
     if (!correlations?.length || !holdings?.length) return [];
@@ -388,7 +753,7 @@ function CorrelationInsights({ holdings, correlations, t }) {
       });
     }
     
-    // Find diversification opportunities (low/negative correlation)
+    // Find diversification opportunities
     const lowCorr = correlations
       .filter(c => c.correlation < 0.3 && c.correlation > -0.5 && c.ticker1 !== c.ticker2)
       .sort((a, b) => a.correlation - b.correlation)
@@ -445,7 +810,7 @@ function CorrelationInsights({ holdings, correlations, t }) {
         return (
           <div 
             key={i} 
-            className={`p-4 rounded-xl border ${typeStyles[insight.type]} flex gap-3`}
+            className={`p-4 rounded-xl border ${typeStyles[insight.type]} flex gap-3 transition-all duration-300 hover:scale-[1.02]`}
           >
             <Icon className={`w-5 h-5 flex-shrink-0 mt-0.5 ${iconStyles[insight.type]}`} />
             <div>
@@ -460,7 +825,10 @@ function CorrelationInsights({ holdings, correlations, t }) {
   );
 }
 
-// ─── MAIN COMPONENT ─────────────────────────────────────────────
+// =============================================================================
+// MAIN COMPONENT
+// =============================================================================
+
 export default function FluxField() {
   const { t } = useTranslation();
   const { user } = useAuth();
@@ -470,6 +838,8 @@ export default function FluxField() {
   const [correlations, setCorrelations] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [activeView, setActiveView] = useState('constellation'); // 'constellation' | 'matrix'
+  const [hoveredNode, setHoveredNode] = useState(null);
   const isDemoMode = !user;
 
   useEffect(() => {
@@ -537,8 +907,11 @@ export default function FluxField() {
         <div className="h-20" />
         <div className="flex items-center justify-center h-[60vh]">
           <div className="flex flex-col items-center gap-4">
-            <Loader2 className="w-10 h-10 text-emerald-500 animate-spin" />
-            <p className="text-gray-400">{t('fluxfield.loading')}</p>
+            <div className="relative">
+              <div className="w-16 h-16 border-4 border-emerald-500/20 border-t-emerald-500 rounded-full animate-spin" />
+              <div className="absolute inset-0 w-16 h-16 border-4 border-purple-500/20 border-b-purple-500 rounded-full animate-spin" style={{ animationDirection: 'reverse', animationDuration: '1.5s' }} />
+            </div>
+            <p className="text-gray-400 animate-pulse">{t('fluxfield.loading')}</p>
           </div>
         </div>
       </div>
@@ -552,28 +925,61 @@ export default function FluxField() {
       
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
         {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-8">
           <div>
             <div className="flex items-center gap-3 mb-2">
-              <div className="w-10 h-10 bg-gradient-to-br from-purple-500 to-blue-600 rounded-xl flex items-center justify-center">
-                <Network className="w-5 h-5 text-white" />
+              <div className="w-12 h-12 bg-gradient-to-br from-purple-500 via-blue-500 to-emerald-500 rounded-xl flex items-center justify-center shadow-lg shadow-purple-500/20 animate-pulse">
+                <Orbit className="w-6 h-6 text-white" />
               </div>
-              <h1 className="text-2xl sm:text-3xl font-bold text-white">{t('fluxfield.title')}</h1>
+              <div>
+                <h1 className="text-3xl sm:text-4xl font-bold text-white bg-gradient-to-r from-white via-purple-200 to-emerald-200 bg-clip-text text-transparent">
+                  {t('fluxfield.title')}
+                </h1>
+                <p className="text-gray-500 text-sm">{t('fluxfield.subtitle')}</p>
+              </div>
             </div>
-            <p className="text-gray-500 text-sm">{t('fluxfield.subtitle')}</p>
           </div>
           
-          {!isDemoMode && portfolios.length > 0 && (
-            <select 
-              value={selectedPortfolio?.id || ''}
-              onChange={(e) => handlePortfolioChange(e.target.value)}
-              className="bg-gray-800 border border-gray-700 rounded-xl px-4 py-2.5 text-white text-sm focus:outline-none focus:border-emerald-500"
-            >
-              {portfolios.map(p => (
-                <option key={p.id} value={p.id}>{p.name}</option>
-              ))}
-            </select>
-          )}
+          <div className="flex flex-wrap items-center gap-3">
+            {/* View Toggle */}
+            <div className="flex bg-gray-800/50 rounded-xl p-1 border border-gray-700">
+              <button
+                onClick={() => setActiveView('constellation')}
+                className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all duration-300 ${
+                  activeView === 'constellation' 
+                    ? 'bg-gradient-to-r from-purple-500 to-blue-500 text-white shadow-lg' 
+                    : 'text-gray-400 hover:text-white'
+                }`}
+              >
+                <Network className="w-4 h-4" />
+                3D Space
+              </button>
+              <button
+                onClick={() => setActiveView('matrix')}
+                className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all duration-300 ${
+                  activeView === 'matrix' 
+                    ? 'bg-gradient-to-r from-purple-500 to-blue-500 text-white shadow-lg' 
+                    : 'text-gray-400 hover:text-white'
+                }`}
+              >
+                <Move3d className="w-4 h-4" />
+                3D Matrix
+              </button>
+            </div>
+            
+            {/* Portfolio Selector */}
+            {!isDemoMode && portfolios.length > 0 && (
+              <select 
+                value={selectedPortfolio?.id || ''}
+                onChange={(e) => handlePortfolioChange(e.target.value)}
+                className="bg-gray-800 border border-gray-700 rounded-xl px-4 py-2.5 text-white text-sm focus:outline-none focus:border-purple-500 transition-colors"
+              >
+                {portfolios.map(p => (
+                  <option key={p.id} value={p.id}>{p.name}</option>
+                ))}
+              </select>
+            )}
+          </div>
         </div>
 
         {error && (
@@ -588,19 +994,49 @@ export default function FluxField() {
             <p className="text-gray-400">{t('fluxfield.minStocks')}</p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-            {/* Constellation Map - Takes up 2 columns */}
-            <div className="xl:col-span-2 bg-gray-900/50 backdrop-blur-sm rounded-2xl p-6 border border-gray-800">
-              <div className="flex items-center gap-2 mb-6">
-                <Zap className="w-5 h-5 text-purple-400" />
-                <h2 className="text-lg font-semibold text-white">{t('fluxfield.constellation')}</h2>
+          <div className="space-y-6">
+            {/* Main 3D Visualization */}
+            <div className="bg-gray-900/30 backdrop-blur-sm rounded-3xl p-1 border border-gray-800/50">
+              <div className="bg-gradient-to-br from-gray-900/50 to-black/50 rounded-[20px] p-4">
+                <div className="flex items-center justify-between mb-4">
+                  <div className="flex items-center gap-2">
+                    {activeView === 'constellation' ? (
+                      <>
+                        <Zap className="w-5 h-5 text-purple-400" />
+                        <h2 className="text-lg font-semibold text-white">{t('fluxfield.constellation')}</h2>
+                      </>
+                    ) : (
+                      <>
+                        <Activity className="w-5 h-5 text-blue-400" />
+                        <h2 className="text-lg font-semibold text-white">{t('fluxfield.correlationMatrix')}</h2>
+                      </>
+                    )}
+                  </div>
+                  <div className="text-xs text-gray-500">
+                    {activeView === 'constellation' ? 'Drag to rotate • Scroll to zoom • Hover nodes' : 'Drag to rotate • Hover bars for values'}
+                  </div>
+                </div>
+                
+                {activeView === 'constellation' ? (
+                  <Constellation3D 
+                    holdings={holdings} 
+                    correlations={correlations}
+                    onNodeHover={setHoveredNode}
+                  />
+                ) : (
+                  <CorrelationMatrix3D 
+                    correlations={correlations}
+                    tickers={tickers}
+                    t={t}
+                  />
+                )}
               </div>
-              <ConstellationMap holdings={holdings} correlations={correlations} t={t} />
             </div>
 
-            {/* Insights Sidebar */}
-            <div className="space-y-6">
-              <div className="bg-gray-900/50 backdrop-blur-sm rounded-2xl p-6 border border-gray-800">
+            {/* Stats & Insights Grid */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+              {/* Insights */}
+              <div className="bg-gray-900/30 backdrop-blur-sm rounded-2xl p-6 border border-gray-800/50">
                 <div className="flex items-center gap-2 mb-4">
                   <TrendingUp className="w-5 h-5 text-emerald-400" />
                   <h2 className="text-lg font-semibold text-white">{t('fluxfield.insights')}</h2>
@@ -613,37 +1049,82 @@ export default function FluxField() {
               </div>
 
               {/* Quick Stats */}
-              <div className="bg-gray-900/50 backdrop-blur-sm rounded-2xl p-6 border border-gray-800">
+              <div className="bg-gray-900/30 backdrop-blur-sm rounded-2xl p-6 border border-gray-800/50">
                 <h3 className="text-sm font-medium text-gray-400 mb-4">{t('fluxfield.stats')}</h3>
-                <div className="space-y-3">
-                  <div className="flex justify-between">
-                    <span className="text-gray-500">{t('fluxfield.stocks')}</span>
-                    <span className="text-white font-medium">{holdings.length}</span>
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between p-3 bg-gray-800/50 rounded-xl">
+                    <span className="text-gray-400 flex items-center gap-2">
+                      <div className="w-2 h-2 rounded-full bg-purple-500" />
+                      {t('fluxfield.stocks')}
+                    </span>
+                    <span className="text-white font-bold text-xl">{holdings.length}</span>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-gray-500">{t('fluxfield.connections')}</span>
-                    <span className="text-white font-medium">
+                  <div className="flex items-center justify-between p-3 bg-gray-800/50 rounded-xl">
+                    <span className="text-gray-400 flex items-center gap-2">
+                      <div className="w-2 h-2 rounded-full bg-blue-500" />
+                      {t('fluxfield.connections')}
+                    </span>
+                    <span className="text-white font-bold text-xl">
                       {correlations.filter(c => Math.abs(c.correlation) > 0.3 && c.ticker1 !== c.ticker2).length}
                     </span>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-gray-500">{t('fluxfield.avgCorr')}</span>
-                    <span className="text-white font-medium">
+                  <div className="flex items-center justify-between p-3 bg-gray-800/50 rounded-xl">
+                    <span className="text-gray-400 flex items-center gap-2">
+                      <div className="w-2 h-2 rounded-full bg-emerald-500" />
+                      {t('fluxfield.avgCorr')}
+                    </span>
+                    <span className="text-white font-bold text-xl">
                       {(correlations.filter(c => c.ticker1 !== c.ticker2).reduce((sum, c) => sum + c.correlation, 0) / 
                         Math.max(1, correlations.filter(c => c.ticker1 !== c.ticker2).length) * 100).toFixed(1)}%
                     </span>
                   </div>
                 </div>
               </div>
-            </div>
 
-            {/* Correlation Matrix - Full width */}
-            <div className="xl:col-span-3 bg-gray-900/50 backdrop-blur-sm rounded-2xl p-6 border border-gray-800">
-              <div className="flex items-center gap-2 mb-6">
-                <Activity className="w-5 h-5 text-blue-400" />
-                <h2 className="text-lg font-semibold text-white">{t('fluxfield.correlationMatrix')}</h2>
+              {/* Hovered Node Info */}
+              <div className="bg-gray-900/30 backdrop-blur-sm rounded-2xl p-6 border border-gray-800/50">
+                <h3 className="text-sm font-medium text-gray-400 mb-4">Selected Node</h3>
+                {hoveredNode ? (
+                  (() => {
+                    const node = holdings.find(h => h.ticker === hoveredNode);
+                    if (!node) return null;
+                    return (
+                      <div className="space-y-3">
+                        <div className="flex items-center gap-3">
+                          <div className="w-12 h-12 rounded-full bg-gradient-to-br from-purple-500 to-blue-500 flex items-center justify-center">
+                            <span className="text-white font-bold">{node.ticker[0]}</span>
+                          </div>
+                          <div>
+                            <h4 className="text-white font-bold">{node.ticker}</h4>
+                            <p className="text-gray-400 text-sm">{node.name}</p>
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-2 gap-3 pt-3 border-t border-gray-800">
+                          <div>
+                            <span className="text-gray-500 text-xs">Value</span>
+                            <p className="text-white font-medium">${node.current_value?.toLocaleString()}</p>
+                          </div>
+                          <div>
+                            <span className="text-gray-500 text-xs">P&L</span>
+                            <p className={node.pnl_percent >= 0 ? 'text-emerald-400 font-medium' : 'text-red-400 font-medium'}>
+                              {node.pnl_percent >= 0 ? '+' : ''}{node.pnl_percent?.toFixed(2)}%
+                            </p>
+                          </div>
+                          <div className="col-span-2">
+                            <span className="text-gray-500 text-xs">Sector</span>
+                            <p className="text-blue-400 font-medium">{node.sector}</p>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()
+                ) : (
+                  <div className="flex flex-col items-center justify-center h-32 text-gray-600">
+                    <Orbit className="w-8 h-8 mb-2" />
+                    <p className="text-sm">Hover over a node to see details</p>
+                  </div>
+                )}
               </div>
-              <EnhancedCorrelationMatrix data={correlations} tickers={tickers} t={t} />
             </div>
           </div>
         )}
@@ -652,7 +1133,10 @@ export default function FluxField() {
   );
 }
 
-// ─── HELPER: Generate demo correlations ─────────────────────────
+// =============================================================================
+// HELPER: Generate demo correlations
+// =============================================================================
+
 function generateDemoCorrelations(holdings) {
   const correlations = [];
   const tickers = holdings.map(h => h.ticker);
