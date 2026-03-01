@@ -27,6 +27,23 @@ def get_current_price_finnhub(ticker: str) -> Optional[float]:
     except Exception:
         return None
 
+
+def get_stock_profile_finnhub(ticker: str) -> dict:
+    """Get stock name and sector from Finnhub"""
+    try:
+        with httpx.Client(timeout=10) as client:
+            res = client.get(
+                f"{FINNHUB_BASE}/stock/profile2",
+                params={"symbol": ticker, "token": FINNHUB_KEY}
+            )
+            data = res.json()
+            return {
+                "name": data.get("name") or ticker,
+                "sector": data.get("finnhubIndustry") or "Unknown"
+            }
+    except Exception:
+        return {"name": ticker, "sector": "Unknown"}
+
 router = APIRouter(prefix="/portfolio", tags=["Portfolio"])
 
 
@@ -259,6 +276,9 @@ def get_holdings(
         except Exception:
             current_price = None
 
+        # Get stock profile (name and sector)
+        profile = get_stock_profile_finnhub(ticker)
+
         shares = data["shares"]
         cost = data["total_cost"]
         avg_buy_price = cost / shares if shares > 0 else 0
@@ -271,6 +291,8 @@ def get_holdings(
 
         result.append({
             "ticker": ticker,
+            "name": profile["name"],
+            "sector": profile["sector"],
             "shares": round(shares, 4),
             "avg_buy_price": round(avg_buy_price, 2),
             "current_price": round(current_price, 2) if current_price else None,

@@ -42,9 +42,11 @@ import * as THREE from 'three';
 // 3D CONSTELLATION - FORCE-DIRECTED GRAPH IN SPACE
 // =============================================================================
 
-function StockNode({ position, ticker, name, value, pnl, sector, color, onHover, onClick, isHovered, correlations, allNodes }) {
+function StockNode({ position, ticker, name, value, pnl, sector, color, onHover, onClick, isHovered }) {
+  const groupRef = useRef();
   const meshRef = useRef();
   const glowRef = useRef();
+  const ringRef = useRef();
   const [hovered, setHovered] = useState(false);
   
   // Pulsing animation based on P&L magnitude
@@ -53,24 +55,39 @@ function StockNode({ position, ticker, name, value, pnl, sector, color, onHover,
     return 0.5 + absPnl * 0.05;
   }, [pnl]);
   
+  // Calculate node size based on value
+  const nodeSize = useMemo(() => {
+    const baseSize = 0.6;
+    const valueFactor = Math.log10(value / 100 + 1) * 0.25;
+    return baseSize + valueFactor;
+  }, [value]);
+  
   useFrame((state) => {
+    if (groupRef.current) {
+      // Gentle floating motion for entire group
+      const floatY = Math.sin(state.clock.elapsedTime * pulseSpeed + position[0]) * 0.2;
+      groupRef.current.position.y = floatY;
+    }
+    
     if (meshRef.current) {
-      // Gentle floating motion
-      meshRef.current.position.y = position[1] + Math.sin(state.clock.elapsedTime * pulseSpeed + position[0]) * 0.3;
-      
-      // Rotation
-      meshRef.current.rotation.y += 0.005;
-      meshRef.current.rotation.x += 0.002;
+      // Rotation of the planet itself
+      meshRef.current.rotation.y += 0.003;
+      meshRef.current.rotation.x += 0.001;
       
       // Scale pulse on hover
-      const targetScale = (isHovered || hovered) ? 1.5 : 1;
+      const targetScale = (isHovered || hovered) ? 1.4 : 1;
       meshRef.current.scale.lerp(new THREE.Vector3(targetScale, targetScale, targetScale), 0.1);
     }
     
     if (glowRef.current) {
       // Glow pulse
       const pulse = 1 + Math.sin(state.clock.elapsedTime * 2) * 0.2;
-      glowRef.current.scale.setScalar(pulse);
+      glowRef.current.scale.setScalar(pulse * ((isHovered || hovered) ? 1.3 : 1));
+    }
+    
+    if (ringRef.current) {
+      // Ring rotation
+      ringRef.current.rotation.z += 0.005;
     }
   });
 
@@ -87,83 +104,100 @@ function StockNode({ position, ticker, name, value, pnl, sector, color, onHover,
     document.body.style.cursor = 'auto';
   };
 
-  // Calculate node size based on value
-  const nodeSize = useMemo(() => {
-    const baseSize = 0.8;
-    const valueFactor = Math.log10(value / 100 + 1) * 0.3;
-    return baseSize + valueFactor;
-  }, [value]);
-
   return (
     <group position={position}>
-      {/* Outer Glow */}
-      <mesh ref={glowRef}>
-        <sphereGeometry args={[nodeSize * 2, 32, 32]} />
-        <meshBasicMaterial 
-          color={color} 
-          transparent 
-          opacity={0.15} 
-          side={THREE.BackSide}
-        />
-      </mesh>
-      
-      {/* Main Planet/Star */}
-      <mesh 
-        ref={meshRef}
-        onPointerOver={handlePointerOver}
-        onPointerOut={handlePointerOut}
-        onClick={() => onClick(ticker)}
-      >
-        <sphereGeometry args={[nodeSize, 64, 64]} />
-        <MeshDistortMaterial
-          color={color}
-          emissive={color}
-          emissiveIntensity={0.5}
-          roughness={0.2}
-          metalness={0.8}
-          distort={0.15}
-          speed={2}
-        />
-      </mesh>
-      
-      {/* Inner Core */}
-      <mesh>
-        <sphereGeometry args={[nodeSize * 0.4, 16, 16]} />
-        <meshBasicMaterial color="#ffffff" />
-      </mesh>
-      
-      {/* Orbital Ring */}
-      <mesh rotation={[Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[nodeSize * 2.5, 0.02, 16, 100]} />
-        <meshBasicMaterial color={color} transparent opacity={0.3} />
-      </mesh>
-      
-      {/* Label - Always facing camera */}
-      <Billboard position={[0, nodeSize * 2.5, 0]}>
-        <Text
-          fontSize={0.5}
-          color="white"
-          anchorX="center"
-          anchorY="middle"
-          outlineWidth={0.02}
-          outlineColor="#000000"
+      {/* Floating group - everything moves together */}
+      <group ref={groupRef}>
+        {/* Outer Glow - scales with hover */}
+        <mesh ref={glowRef}>
+          <sphereGeometry args={[nodeSize * 1.8, 32, 32]} />
+          <meshBasicMaterial 
+            color={color} 
+            transparent 
+            opacity={isHovered || hovered ? 0.25 : 0.12} 
+            side={THREE.BackSide}
+          />
+        </mesh>
+        
+        {/* Main Planet/Star */}
+        <mesh 
+          ref={meshRef}
+          onPointerOver={handlePointerOver}
+          onPointerOut={handlePointerOut}
+          onClick={() => onClick(ticker)}
         >
-          {ticker}
-        </Text>
-        <Text
-          position={[0, -0.4, 0]}
-          fontSize={0.25}
-          color="#94a3b8"
-          anchorX="center"
-          anchorY="middle"
-        >
-          {pnl >= 0 ? '+' : ''}{pnl?.toFixed(1)}%
-        </Text>
-      </Billboard>
+          <sphereGeometry args={[nodeSize, 32, 32]} />
+          <MeshDistortMaterial
+            color={color}
+            emissive={color}
+            emissiveIntensity={isHovered || hovered ? 0.8 : 0.4}
+            roughness={0.3}
+            metalness={0.7}
+            distort={0.12}
+            speed={1.5}
+          />
+        </mesh>
+        
+        {/* Inner Core - brighter center */}
+        <mesh>
+          <sphereGeometry args={[nodeSize * 0.35, 16, 16]} />
+          <meshBasicMaterial 
+            color="#ffffff" 
+            transparent 
+            opacity={0.9}
+          />
+        </mesh>
+        
+        {/* Orbital Ring - tilted */}
+        <mesh ref={ringRef} rotation={[Math.PI / 3, Math.PI / 6, 0]}>
+          <torusGeometry args={[nodeSize * 1.6, 0.015, 8, 64]} />
+          <meshBasicMaterial 
+            color={color} 
+            transparent 
+            opacity={isHovered || hovered ? 0.5 : 0.25} 
+          />
+        </mesh>
+        
+        {/* Secondary ring - different angle */}
+        <mesh rotation={[-Math.PI / 4, 0, Math.PI / 3]}>
+          <torusGeometry args={[nodeSize * 1.4, 0.01, 8, 48]} />
+          <meshBasicMaterial 
+            color={color} 
+            transparent 
+            opacity={0.15} 
+          />
+        </mesh>
+        
+        {/* Label - attached to planet, closer */}
+        <Billboard position={[0, nodeSize * 1.8, 0]}>
+          <Text
+            fontSize={0.4}
+            color="white"
+            anchorX="center"
+            anchorY="middle"
+            outlineWidth={0.03}
+            outlineColor="#000000"
+            letterSpacing={0.05}
+          >
+            {ticker}
+          </Text>
+          <Text
+            position={[0, -0.35, 0]}
+            fontSize={0.22}
+            color={pnl >= 0 ? '#4ade80' : '#f87171'}
+            anchorX="center"
+            anchorY="middle"
+            outlineWidth={0.02}
+            outlineColor="#000000"
+          >
+            {pnl >= 0 ? '+' : ''}{pnl?.toFixed(1)}%
+          </Text>
+        </Billboard>
+      </group>
       
-      {/* Tooltip on hover */}
+      {/* Tooltip on hover - follows camera but fixed position relative to world */}
       {(isHovered || hovered) && (
-        <Html distanceFactor={10}>
+        <Html distanceFactor={8} position={[0, nodeSize * 3, 0]}>
           <div className="bg-gray-900/95 backdrop-blur-xl border border-gray-700 rounded-xl p-4 shadow-2xl pointer-events-none min-w-[220px]">
             <h4 className="text-white font-bold text-lg">{ticker}</h4>
             <p className="text-gray-400 text-sm mb-2">{name}</p>
@@ -321,7 +355,7 @@ function Constellation3D({ holdings, correlations, onNodeHover }) {
     // Force-directed simulation iterations
     const iterations = 100;
     for (let iter = 0; iter < iterations; iter++) {
-      // Repulsion between all nodes
+      // Repulsion between all nodes (prevents overlap)
       holdings.forEach((h1, i) => {
         holdings.forEach((h2, j) => {
           if (i >= j) return;
@@ -334,7 +368,8 @@ function Constellation3D({ holdings, correlations, onNodeHover }) {
           const dz = n2.z - n1.z;
           const dist = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;
           
-          const force = 50 / (dist * dist);
+          // Softer repulsion to allow clustering
+          const force = 30 / (dist * dist);
           const fx = (dx / dist) * force;
           const fy = (dy / dist) * force;
           const fz = (dz / dist) * force;
@@ -344,10 +379,10 @@ function Constellation3D({ holdings, correlations, onNodeHover }) {
         });
       });
       
-      // Attraction based on correlation
+      // Attraction/Repulsion based on correlation
       correlations.forEach(c => {
         if (c.ticker1 === c.ticker2) return;
-        if (c.correlation < 0.3) return;
+        if (Math.abs(c.correlation) < 0.1) return; // Skip very weak correlations
         
         const n1 = positions[c.ticker1];
         const n2 = positions[c.ticker2];
@@ -358,10 +393,24 @@ function Constellation3D({ holdings, correlations, onNodeHover }) {
         const dz = n2.z - n1.z;
         const dist = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;
         
-        // Stronger attraction for higher correlation
-        const attractionStrength = c.correlation * 0.05;
-        const targetDist = 5 - c.correlation * 3; // Higher correlation = closer
-        const force = (dist - targetDist) * attractionStrength;
+        // Use absolute correlation for strength, but sign determines direction
+        const absCorr = Math.abs(c.correlation);
+        const strength = absCorr * 0.08;
+        
+        // Target distance: 
+        // - High positive correlation (0.8) -> close together (dist 2)
+        // - Low correlation (0.1) -> far apart (dist 12)
+        // - Negative correlation -> medium distance but on opposite sides
+        let targetDist;
+        if (c.correlation > 0) {
+          // Positive correlation: close together
+          targetDist = 8 - c.correlation * 6; // 0.8 -> 3.2, 0.1 -> 7.4
+        } else {
+          // Negative correlation: medium distance, will be pushed to opposite sides
+          targetDist = 6 + absCorr * 4; // -0.8 -> 9.2, -0.1 -> 6.4
+        }
+        
+        const force = (dist - targetDist) * strength;
         
         const fx = (dx / dist) * force;
         const fy = (dy / dist) * force;
@@ -620,8 +669,10 @@ function CorrelationMatrix3D({ correlations, tickers, t }) {
   };
   
   const getHeight = (val) => {
-    // Map correlation 0-1 to height 0.5-3
-    return 0.5 + Math.abs(val) * 2.5;
+    // Map absolute correlation 0-1 to height 0.3-2.5
+    // All bars grow upward, height represents strength of relationship
+    const absVal = Math.abs(val);
+    return 0.3 + absVal * 2.2;
   };
   
   const bars = useMemo(() => {
