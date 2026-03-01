@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { useTranslation } from '../context/LanguageContext.jsx';
-import { verifyResetCode, confirmReset, auth } from '../services/firebase.js';
+import { verifyResetCode, confirmReset, signInWithEmail, auth } from '../services/firebase.js';
+import { signOut } from 'firebase/auth';
 import api from '../services/api.js';
 import { Lock, Eye, EyeOff, Loader2, CheckCircle, AlertCircle, Shield } from 'lucide-react';
 
@@ -68,20 +69,25 @@ export default function ResetPassword() {
         return;
       }
 
-      // 2. Get fresh Firebase ID token
-      const user = auth.currentUser;
-      if (!user) {
-        setError('Authentication error. Please try logging in with your new password.');
+      // 2. Sign in with the new password to get ID token
+      const signInResult = await signInWithEmail(email, password);
+      
+      if (!signInResult.success) {
+        setError('Password reset successful, but auto-login failed. Please log in manually.');
         setLoading(false);
+        // Still redirect to login after a delay
+        setTimeout(() => navigate('/login'), 2000);
         return;
       }
-      const idToken = await user.getIdToken(true);
 
       // 3. Sync password with backend
       await api.post('/auth/reset-password', {
-        id_token: idToken,
+        id_token: signInResult.idToken,
         new_password: password,
       });
+      
+      // 4. Sign out from Firebase (user will log in via our normal login)
+      await signOut(auth);
       
       setSuccess(true);
       // Redirect to login after 3 seconds

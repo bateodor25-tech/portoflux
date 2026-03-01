@@ -4,6 +4,7 @@ import {
   sendPasswordResetEmail, 
   confirmPasswordReset, 
   verifyPasswordResetCode,
+  signInWithEmailAndPassword,
   GoogleAuthProvider,
   signInWithPopup,
   signOut
@@ -93,6 +94,26 @@ export const firebaseSignOut = async () => {
   try {
     await signOut(auth);
     return { success: true };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+};
+
+// Sign in with email and password (used after password reset)
+export const signInWithEmail = async (email, password) => {
+  try {
+    const result = await signInWithEmailAndPassword(auth, email, password);
+    const user = result.user;
+    const idToken = await user.getIdToken();
+    
+    return { 
+      success: true, 
+      user: {
+        email: user.email,
+        uid: user.uid,
+      },
+      idToken
+    };
   } catch (error) {
     return { success: false, error: error.message };
   }
