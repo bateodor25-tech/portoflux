@@ -140,6 +140,51 @@ def change_password(
     return {"message": "Parola a fost schimbata cu succes"}
 
 
+# ─── RESET PASSWORD (via Firebase) ─────────────────────────
+
+class ResetPasswordRequest(BaseModel):
+    id_token: str
+    new_password: str
+
+@router.post("/reset-password")
+def reset_password(data: ResetPasswordRequest, db: Session = Depends(get_db)):
+    """Update password after Firebase password reset"""
+    # Verify Firebase token
+    firebase_user = verify_firebase_token(data.id_token)
+    if not firebase_user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid Firebase token",
+        )
+    
+    email = firebase_user.get("email")
+    if not email:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Email not found",
+        )
+    
+    # Find user
+    user = db.query(models.User).filter(models.User.email == email).first()
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User not found",
+        )
+    
+    # Update password
+    if len(data.new_password) < 6:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Password must be at least 6 characters",
+        )
+    
+    user.password_hash = auth.hash_password(data.new_password)
+    db.commit()
+    
+    return {"message": "Password updated successfully"}
+
+
 # ─── GOOGLE AUTH ────────────────────────────────────────────
 
 class GoogleAuthRequest(BaseModel):

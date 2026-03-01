@@ -95,4 +95,5 @@ export const firebaseSignOut = async () => {
   }
 };
 
+export { app };
 export default app;
