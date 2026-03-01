@@ -947,11 +947,9 @@ function calculateReturn(prices) {
   return Math.max(-1, Math.min(1, return_)); // Clamp to -1 to 1
 }
 
-// 3D Density Distribution for each stock - Gaussian blob visualization
-function StockDensity({ x, z, fluxScore, risk, return_, ticker, isHovered, onHover }) {
-  const groupRef = useRef();
-  const particlesRef = useRef();
-  
+// 3D Gaussian Density Peak - wave function visualization
+function GaussianPeak({ x, z, fluxScore, risk, return_, ticker, isHovered, onHover }) {
+  const meshRef = useRef();
   const height = fluxScore * 5;
   
   // Color based on flux score
@@ -965,40 +963,35 @@ function StockDensity({ x, z, fluxScore, risk, return_, ticker, isHovered, onHov
   
   const color = getColor();
   
-  // Generate particle positions for density cloud
-  const particlePositions = useMemo(() => {
-    const positions = [];
-    const particleCount = 150;
+  // Create Gaussian bell curve geometry
+  const geometry = useMemo(() => {
+    const geo = new THREE.PlaneGeometry(4, 4, 64, 64);
+    const positions = geo.attributes.position.array;
     
-    for (let i = 0; i < particleCount; i++) {
-      // Gaussian distribution around center
-      const u = Math.random();
-      const v = Math.random();
-      const theta = 2 * Math.PI * u;
-      const phi = Math.acos(2 * v - 1);
+    // Height of the peak based on fluxScore
+    const peakHeight = 2 + fluxScore * 4;
+    const spread = 1.5; // How wide the bell curve is
+    
+    for (let i = 0; i < positions.length; i += 3) {
+      const px = positions[i];
+      const pz = positions[i + 1];
       
-      // Radius based on Gaussian
-      const r = Math.sqrt(-2 * Math.log(Math.random())) * (0.5 + fluxScore * 0.5);
+      // 2D Gaussian: h = H * exp(-(x² + z²) / (2σ²))
+      const distSq = px * px + pz * pz;
+      const h = peakHeight * Math.exp(-distSq / (2 * spread * spread));
       
-      const px = r * Math.sin(phi) * Math.cos(theta);
-      const py = Math.abs(r * Math.sin(phi) * Math.sin(theta)); // Only positive Y
-      const pz = r * Math.cos(phi);
-      
-      positions.push(px, py, pz);
+      positions[i + 2] = h;
     }
-    return new Float32Array(positions);
+    
+    geo.computeVertexNormals();
+    return geo;
   }, [fluxScore]);
   
   useFrame((state) => {
-    if (!groupRef.current) return;
-    
+    if (!meshRef.current) return;
     const time = state.clock.elapsedTime;
-    
-    // Gentle rotation of the density cloud
-    groupRef.current.rotation.y = time * 0.1;
-    
-    // Bobbing motion
-    groupRef.current.position.y = height + Math.sin(time * 0.5 + x * 0.1) * 0.1;
+    // Subtle breathing animation
+    meshRef.current.position.y = height + Math.sin(time * 0.8) * 0.1;
   });
   
   const handlePointerOver = (e) => {
@@ -1014,66 +1007,57 @@ function StockDensity({ x, z, fluxScore, risk, return_, ticker, isHovered, onHov
   
   return (
     <group position={[x, 0, z]}>
-      {/* Density cloud container */}
-      <group ref={groupRef}>
-        {/* Core sphere - dense center */}
-        <mesh onPointerOver={handlePointerOver} onPointerOut={handlePointerOut}>
-          <sphereGeometry args={[0.2 + fluxScore * 0.15, 24, 24]} />
+      {/* The Gaussian bell curve surface */}
+      <group ref={meshRef}>
+        <mesh 
+          geometry={geometry} 
+          rotation={[-Math.PI / 2, 0, 0]}
+          onPointerOver={handlePointerOver}
+          onPointerOut={handlePointerOut}
+        >
           <meshStandardMaterial
             color={color}
             emissive={color}
-            emissiveIntensity={isHovered ? 2 : 1.5}
-            roughness={0.4}
-            metalness={0.6}
+            emissiveIntensity={isHovered ? 1.5 : 1}
+            roughness={0.3}
+            metalness={0.5}
+            side={THREE.DoubleSide}
+            transparent
+            opacity={0.9}
           />
         </mesh>
         
-        {/* Particle cloud */}
-        <points ref={particlesRef}>
-          <bufferGeometry>
-            <bufferAttribute
-              attach="attributes-position"
-              count={particlePositions.length / 3}
-              array={particlePositions}
-              itemSize={3}
-            />
-          </bufferGeometry>
-          <pointsMaterial
+        {/* Wireframe overlay for wave effect */}
+        <mesh geometry={geometry} rotation={[-Math.PI / 2, 0, 0]}>
+          <meshBasicMaterial
             color={color}
-            size={0.08}
+            wireframe
             transparent
-            opacity={isHovered ? 0.8 : 0.5}
-            sizeAttenuation
+            opacity={isHovered ? 0.4 : 0.25}
           />
-        </points>
+        </mesh>
         
-        {/* Density shells - translucent layers showing probability density */}
-        {[0.6, 1.0, 1.5].map((radius, i) => (
-          <mesh key={i}>
-            <sphereGeometry args={[radius, 32, 32]} />
-            <meshBasicMaterial
-              color={color}
-              transparent
-              opacity={(isHovered ? 0.3 : 0.2) / (i + 1)}
-              side={THREE.BackSide}
-            />
-          </mesh>
-        ))}
-        
-        {/* Connection to ground */}
-        <mesh position={[0, -height / 2, 0]}>
-          <cylinderGeometry args={[0.02, 0.08, height, 8]} />
-          <meshBasicMaterial color={color} transparent opacity={0.15} />
+        {/* Inner glow sphere at peak */}
+        <mesh position={[0, 2 + fluxScore * 4, 0]}>
+          <sphereGeometry args={[0.2 + fluxScore * 0.15, 16, 16]} />
+          <meshBasicMaterial
+            color="#ffffff"
+            transparent
+            opacity={0.8}
+          />
         </mesh>
       </group>
       
+      {/* Connection line to ground */}
+      <mesh position={[0, height / 2, 0]}>
+        <cylinderGeometry args={[0.03, 0.03, height, 8]} />
+        <meshBasicMaterial color={color} transparent opacity={0.3} />
+      </mesh>
+      
       {/* Label */}
-      <Html position={[0, height + 1.2, 0]} center style={{ pointerEvents: 'none' }}>
+      <Html position={[0, height + 3, 0]} center style={{ pointerEvents: 'none' }}>
         <div className="text-center">
-          <div 
-            className="text-white text-sm font-bold whitespace-nowrap"
-            style={{ textShadow: '0 0 8px rgba(0,0,0,0.9)' }}
-          >
+          <div className="text-white text-sm font-bold whitespace-nowrap" style={{ textShadow: '0 0 8px rgba(0,0,0,0.9)' }}>
             {ticker}
           </div>
           <div className="text-gray-400 text-xs">
@@ -1082,15 +1066,15 @@ function StockDensity({ x, z, fluxScore, risk, return_, ticker, isHovered, onHov
         </div>
       </Html>
       
-      {/* Ground marker */}
+      {/* Ground glow */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.01, 0]}>
-        <circleGeometry args={[0.3, 16]} />
-        <meshBasicMaterial color={color} transparent opacity={0.2} />
+        <circleGeometry args={[1.5, 32]} />
+        <meshBasicMaterial color={color} transparent opacity={0.15} />
       </mesh>
       
       {/* Hover tooltip */}
       {isHovered && (
-        <Html position={[0.8, height + 0.5, 0]} style={{ pointerEvents: 'none' }}>
+        <Html position={[1.2, height + 1.5, 0]} style={{ pointerEvents: 'none' }}>
           <div className="bg-gray-900/95 backdrop-blur-xl border border-gray-700 rounded-lg p-3 shadow-2xl min-w-[160px]">
             <div className="text-white font-bold mb-2">{ticker}</div>
             <div className="space-y-1 text-xs">
@@ -1139,8 +1123,8 @@ function SceneAxes() {
       
       {/* Z Axis - Return (Emerald) */}
       <Line points={[new THREE.Vector3(0, 0, -axisLength), new THREE.Vector3(0, 0, axisLength)]} color="#10b981" lineWidth={2} />
-      {/* Z Axis Arrow */}
-      <mesh position={[0, 0, axisLength]} rotation={[0, 0, 0]}>
+      {/* Z Axis Arrow - pointing along Z axis */}
+      <mesh position={[0, 0, axisLength]} rotation={[Math.PI / 2, 0, 0]}>
         <coneGeometry args={[arrowSize, arrowSize * 2, 16]} />
         <meshBasicMaterial color="#10b981" />
       </mesh>
@@ -1402,9 +1386,9 @@ function WaveFunction3D({ holdings }) {
         {/* Wave grid with axis labels */}
         <WaveGrid />
         
-        {/* Stock density distributions */}
+        {/* Gaussian density peaks */}
         {stocks.map((stock) => (
-          <StockDensity
+          <GaussianPeak
             key={stock.ticker}
             x={stock.x}
             z={stock.z}
