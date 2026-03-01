@@ -325,7 +325,35 @@ function Constellation3D({ holdings, correlations, onNodeHover }) {
   const [hoveredTicker, setHoveredTicker] = useState(null);
   const [selectedTicker, setSelectedTicker] = useState(null);
   const [autoRotate, setAutoRotate] = useState(true);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const controlsRef = useRef();
+  const containerRef = useRef(null);
+  
+  // Handle fullscreen toggle
+  const toggleFullscreen = async () => {
+    if (!containerRef.current) return;
+    
+    try {
+      if (!document.fullscreenElement) {
+        await containerRef.current.requestFullscreen();
+        setIsFullscreen(true);
+      } else {
+        await document.exitFullscreen();
+        setIsFullscreen(false);
+      }
+    } catch (err) {
+      console.error('Fullscreen error:', err);
+    }
+  };
+  
+  // Listen for fullscreen changes (user pressing ESC)
+  useEffect(() => {
+    const handleFullscreenChange = () => {
+      setIsFullscreen(!!document.fullscreenElement);
+    };
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+    return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
+  }, []);
   
   // Physics simulation for node positioning
   const nodes = useMemo(() => {
@@ -463,29 +491,51 @@ function Constellation3D({ holdings, correlations, onNodeHover }) {
     onNodeHover?.(ticker);
   };
   
-  const handleResetView = () => {
-    if (controlsRef.current) {
-      controlsRef.current.reset();
-    }
-  };
-  
   return (
-    <div className="relative w-full h-[600px] rounded-2xl overflow-hidden bg-gradient-to-b from-gray-950 via-gray-900 to-black border border-gray-800">
+    <div 
+      ref={containerRef}
+      className={`relative w-full rounded-2xl overflow-hidden bg-gradient-to-b from-gray-950 via-gray-900 to-black border border-gray-800 ${
+        isFullscreen ? 'h-screen fixed inset-0 z-50 rounded-none border-none' : 'h-[600px]'
+      }`}
+    >
       {/* Controls overlay */}
       <div className="absolute top-4 right-4 z-10 flex gap-2">
         <button
           onClick={() => setAutoRotate(!autoRotate)}
-          className="p-2 bg-gray-800/80 backdrop-blur rounded-lg border border-gray-700 hover:border-emerald-500/50 transition-colors"
-          title="Toggle Auto-Rotate"
+          className={`p-2 backdrop-blur rounded-lg border transition-all duration-300 ${
+            autoRotate 
+              ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-400' 
+              : 'bg-gray-800/80 border-gray-700 text-gray-400 hover:border-emerald-500/50'
+          }`}
+          title={autoRotate ? 'Pause Rotation' : 'Start Rotation'}
         >
-          <RotateCw className={`w-5 h-5 text-gray-400 ${autoRotate ? 'animate-spin' : ''}`} />
+          {autoRotate ? (
+            <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
+              <rect x="6" y="4" width="4" height="16" rx="1" />
+              <rect x="14" y="4" width="4" height="16" rx="1" />
+            </svg>
+          ) : (
+            <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
+              <path d="M8 5v14l11-7z" />
+            </svg>
+          )}
         </button>
         <button
-          onClick={handleResetView}
-          className="p-2 bg-gray-800/80 backdrop-blur rounded-lg border border-gray-700 hover:border-emerald-500/50 transition-colors"
-          title="Reset View"
+          onClick={toggleFullscreen}
+          className={`p-2 backdrop-blur rounded-lg border transition-all duration-300 ${
+            isFullscreen 
+              ? 'bg-purple-500/20 border-purple-500/50 text-purple-400' 
+              : 'bg-gray-800/80 border-gray-700 text-gray-400 hover:border-purple-500/50'
+          }`}
+          title={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
         >
-          <Maximize2 className="w-5 h-5 text-gray-400" />
+          {isFullscreen ? (
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 9L4 4m0 0l5 5M4 4h5m11 11l-5 5m5-5v5m0-5h-5" />
+            </svg>
+          ) : (
+            <Maximize2 className="w-5 h-5" />
+          )}
         </button>
       </div>
       
