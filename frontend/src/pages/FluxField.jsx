@@ -694,14 +694,25 @@ function CorrelationBar3D({ x, z, height, color, ticker1, ticker2, correlation, 
   const meshRef = useRef();
   const [hovered, setHovered] = useState(false);
   
+  // Determine if negative correlation
+  const isNegative = correlation < 0;
+  const absHeight = Math.max(height, 0.1);
+  
   useFrame((state) => {
     if (meshRef.current) {
       // Gentle wave animation
-      const wave = Math.sin(state.clock.elapsedTime * 2 + x * 0.5 + z * 0.5) * 0.1;
-      meshRef.current.position.y = height / 2 + wave;
+      const wave = Math.sin(state.clock.elapsedTime * 2 + x * 0.5 + z * 0.5) * 0.05;
+      
+      // For negative: bar extends downward from 0
+      // For positive: bar extends upward from 0
+      if (isNegative) {
+        meshRef.current.position.y = -absHeight / 2 + wave;
+      } else {
+        meshRef.current.position.y = absHeight / 2 + wave;
+      }
       
       // Scale on hover
-      const targetScale = hovered ? 1.2 : 1;
+      const targetScale = hovered ? 1.15 : 1;
       meshRef.current.scale.setScalar(THREE.MathUtils.lerp(meshRef.current.scale.x, targetScale, 0.1));
     }
   });
@@ -718,27 +729,27 @@ function CorrelationBar3D({ x, z, height, color, ticker1, ticker2, correlation, 
   
   return (
     <group position={[x, 0, z]}>
+      {/* The bar - extends from 0 in the appropriate direction */}
       <mesh 
         ref={meshRef}
-        position={[0, height / 2, 0]}
         onPointerOver={handlePointerOver}
         onPointerOut={handlePointerOut}
       >
-        <boxGeometry args={[0.8, Math.max(height, 0.1), 0.8]} />
+        <boxGeometry args={[0.7, absHeight, 0.7]} />
         <meshStandardMaterial 
           color={color} 
           emissive={color}
-          emissiveIntensity={hovered ? 0.5 : 0.2}
+          emissiveIntensity={hovered ? 0.6 : 0.25}
           roughness={0.3}
           metalness={0.7}
         />
       </mesh>
       
-      {/* Value label on top */}
+      {/* Value label - always above the bar */}
       {hovered && (
-        <Billboard position={[0, height + 0.5, 0]}>
+        <Billboard position={[0, isNegative ? -absHeight - 0.6 : absHeight + 0.6, 0]}>
           <Text
-            fontSize={0.3}
+            fontSize={0.28}
             color="white"
             anchorX="center"
             anchorY="middle"
@@ -897,6 +908,389 @@ function CorrelationMatrix3D({ correlations, tickers, t }) {
 }
 
 // =============================================================================
+// 3D WAVE FUNCTION VISUALIZATION - Risk/Return/Flux Score
+// =============================================================================
+
+function WavePoint({ x, y, z, value, metric, ticker, color, onHover, isHovered }) {
+  const meshRef = useRef();
+  const ringRef = useRef();
+  
+  useFrame((state) => {
+    if (meshRef.current) {
+      // Wave oscillation
+      const wave = Math.sin(state.clock.elapsedTime * 2 + x * 0.5 + z * 0.3) * 0.15;
+      meshRef.current.position.y = y + wave;
+      
+      // Scale based on value and hover
+      const baseScale = 0.3 + value * 0.5;
+      const targetScale = isHovered ? baseScale * 1.5 : baseScale;
+      meshRef.current.scale.lerp(new THREE.Vector3(targetScale, targetScale, targetScale), 0.1);
+    }
+    
+    if (ringRef.current) {
+      // Expanding ring effect
+      ringRef.current.rotation.x += 0.01;
+      ringRef.current.rotation.y += 0.005;
+      const scale = 1 + Math.sin(state.clock.elapsedTime * 3) * 0.1;
+      ringRef.current.scale.setScalar(scale);
+    }
+  });
+  
+  const handlePointerOver = (e) => {
+    e.stopPropagation();
+    onHover({ ticker, metric, value, x, y, z });
+    document.body.style.cursor = 'pointer';
+  };
+  
+  const handlePointerOut = () => {
+    onHover(null);
+    document.body.style.cursor = 'auto';
+  };
+  
+  return (
+    <group position={[x, y, z]}>
+      {/* Main glowing sphere */}
+      <mesh 
+        ref={meshRef}
+        onPointerOver={handlePointerOver}
+        onPointerOut={handlePointerOut}
+      >
+        <sphereGeometry args={[0.25, 32, 32]} />
+        <meshStandardMaterial
+          color={color}
+          emissive={color}
+          emissiveIntensity={isHovered ? 1.2 : 0.6}
+          roughness={0.2}
+          metalness={0.8}
+        />
+      </mesh>
+      
+      {/* Expanding ring */}
+      <mesh ref={ringRef} rotation={[Math.PI / 4, 0, Math.PI / 4]}>
+        <torusGeometry args={[0.5, 0.02, 8, 32]} />
+        <meshBasicMaterial color={color} transparent opacity={0.4} />
+      </mesh>
+      
+      {/* Secondary glow */}
+      <mesh>
+        <sphereGeometry args={[0.4, 16, 16]} />
+        <meshBasicMaterial 
+          color={color} 
+          transparent 
+          opacity={0.15} 
+          side={THREE.BackSide}
+        />
+      </mesh>
+      
+      {/* Label */}
+      {isHovered && (
+        <Billboard position={[0, 0.8, 0]}>
+          <Text
+            fontSize={0.3}
+            color="white"
+            anchorX="center"
+            anchorY="middle"
+            outlineWidth={0.02}
+            outlineColor="#000000"
+          >
+            {ticker}
+          </Text>
+          <Text
+            position={[0, -0.35, 0]}
+            fontSize={0.22}
+            color={color}
+            anchorX="center"
+            anchorY="middle"
+            outlineWidth={0.02}
+            outlineColor="#000000"
+          >
+            {metric}: {(value * 100).toFixed(0)}
+          </Text>
+        </Billboard>
+      )}
+    </group>
+  );
+}
+
+function WaveSurface({ holdings }) {
+  const meshRef = useRef();
+  const count = 50;
+  
+  const positions = useMemo(() => {
+    const pos = [];
+    for (let i = 0; i < count; i++) {
+      for (let j = 0; j < count; j++) {
+        const x = (i / count - 0.5) * 20;
+        const z = (j / count - 0.5) * 20;
+        pos.push(x, 0, z);
+      }
+    }
+    return new Float32Array(pos.flat());
+  }, []);
+  
+  useFrame((state) => {
+    if (!meshRef.current) return;
+    const positions = meshRef.current.geometry.attributes.position.array;
+    
+    for (let i = 0; i < count; i++) {
+      for (let j = 0; j < count; j++) {
+        const idx = (i * count + j) * 3;
+        const x = positions[idx];
+        const z = positions[idx + 2];
+        
+        // Wave function with multiple frequencies
+        const y = 
+          Math.sin(x * 0.5 + state.clock.elapsedTime) * 0.3 +
+          Math.cos(z * 0.3 + state.clock.elapsedTime * 0.7) * 0.2 +
+          Math.sin((x + z) * 0.2 + state.clock.elapsedTime * 0.5) * 0.15;
+        
+        positions[idx + 1] = y;
+      }
+    }
+    
+    meshRef.current.geometry.attributes.position.needsUpdate = true;
+  });
+  
+  return (
+    <points ref={meshRef}>
+      <bufferGeometry>
+        <bufferAttribute
+          attach="attributes-position"
+          count={count * count}
+          array={positions}
+          itemSize={3}
+        />
+      </bufferGeometry>
+      <pointsMaterial
+        size={0.08}
+        color="#6366f1"
+        transparent
+        opacity={0.3}
+        sizeAttenuation
+      />
+    </points>
+  );
+}
+
+function WaveFunction3D({ holdings }) {
+  const [hoveredPoint, setHoveredPoint] = useState(null);
+  const [autoRotate, setAutoRotate] = useState(true);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const containerRef = useRef();
+  
+  // Toggle fullscreen
+  const toggleFullscreen = async () => {
+    if (!containerRef.current) return;
+    try {
+      if (!document.fullscreenElement) {
+        await containerRef.current.requestFullscreen();
+        setIsFullscreen(true);
+      } else {
+        await document.exitFullscreen();
+        setIsFullscreen(false);
+      }
+    } catch (err) {
+      console.error('Fullscreen error:', err);
+    }
+  };
+  
+  useEffect(() => {
+    const handleFullscreenChange = () => {
+      setIsFullscreen(!!document.fullscreenElement);
+    };
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+    return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
+  }, []);
+  
+  // Generate wave points for each stock based on simulated risk/return/flux
+  const wavePoints = useMemo(() => {
+    if (!holdings?.length) return [];
+    
+    return holdings.map((h, i) => {
+      // Position stocks in a wave pattern
+      const angle = (i / holdings.length) * Math.PI * 2;
+      const radius = 5 + Math.abs(h.pnl_percent) * 0.1;
+      
+      const x = Math.cos(angle) * radius;
+      const z = Math.sin(angle) * radius;
+      
+      // Y position based on P&L (return proxy)
+      const returnY = h.pnl_percent * 0.05;
+      
+      // Simulated flux score (would come from API in real implementation)
+      const fluxScore = 0.3 + Math.random() * 0.5;
+      
+      // Risk based on volatility proxy (abs P&L as simple proxy)
+      const risk = Math.min(Math.abs(h.pnl_percent) / 20, 1);
+      
+      return {
+        ticker: h.ticker,
+        x, z,
+        metrics: [
+          { name: 'Return', value: Math.max(0, Math.min(1, (h.pnl_percent + 20) / 40)), y: returnY, color: '#10b981' },
+          { name: 'Risk', value: risk, y: risk * 2 - 1, color: '#f97316' },
+          { name: 'Flux', value: fluxScore, y: fluxScore * 2 - 1, color: '#8b5cf6' }
+        ]
+      };
+    });
+  }, [holdings]);
+  
+  return (
+    <div 
+      ref={containerRef}
+      className={`relative w-full rounded-2xl overflow-hidden bg-gradient-to-b from-gray-950 via-gray-900 to-black border border-gray-800 ${
+        isFullscreen ? 'h-screen fixed inset-0 z-50 rounded-none border-none' : 'h-[600px]'
+      }`}
+    >
+      {/* Fixed corner info panel */}
+      <div className="absolute top-4 left-4 z-10 bg-gray-900/90 backdrop-blur-xl rounded-xl p-4 border border-gray-800 min-w-[220px]">
+        {hoveredPoint ? (
+          <div>
+            <div className="flex items-center gap-2 mb-2">
+              <div 
+                className="w-3 h-3 rounded-full"
+                style={{ backgroundColor: hoveredPoint.color }}
+              />
+              <span className="text-white font-bold text-lg">{hoveredPoint.ticker}</span>
+            </div>
+            <div className="text-gray-400 text-sm mb-2">{hoveredPoint.metric}</div>
+            <div 
+              className="text-3xl font-bold"
+              style={{ color: hoveredPoint.color }}
+            >
+              {(hoveredPoint.value * 100).toFixed(1)}
+            </div>
+          </div>
+        ) : (
+          <div>
+            <div className="text-gray-400 text-sm mb-2">Wave Function Metrics</div>
+            <div className="space-y-1 text-xs">
+              <div className="flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                <span className="text-gray-500">Return</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full bg-orange-500" />
+                <span className="text-gray-500">Risk</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full bg-purple-500" />
+                <span className="text-gray-500">Flux Score</span>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+      
+      {/* Controls */}
+      <div className="absolute top-4 right-4 z-10 flex gap-2">
+        <button
+          onClick={() => setAutoRotate(!autoRotate)}
+          className={`p-2 backdrop-blur rounded-lg border transition-all duration-300 ${
+            autoRotate 
+              ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-400' 
+              : 'bg-gray-800/80 border-gray-700 text-gray-400 hover:border-emerald-500/50'
+          }`}
+          title={autoRotate ? 'Pause Rotation' : 'Start Rotation'}
+        >
+          {autoRotate ? (
+            <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
+              <rect x="6" y="4" width="4" height="16" rx="1" />
+              <rect x="14" y="4" width="4" height="16" rx="1" />
+            </svg>
+          ) : (
+            <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
+              <path d="M8 5v14l11-7z" />
+            </svg>
+          )}
+        </button>
+        <button
+          onClick={toggleFullscreen}
+          className={`p-2 backdrop-blur rounded-lg border transition-all duration-300 ${
+            isFullscreen 
+              ? 'bg-purple-500/20 border-purple-500/50 text-purple-400' 
+              : 'bg-gray-800/80 border-gray-700 text-gray-400 hover:border-purple-500/50'
+          }`}
+          title={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+        >
+          {isFullscreen ? (
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 9L4 4m0 0l5 5M4 4h5m11 11l-5 5m5-5v5m0-5h-5" />
+            </svg>
+          ) : (
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" />
+            </svg>
+          )}
+        </button>
+      </div>
+      
+      <Canvas camera={{ position: [0, 8, 15], fov: 60 }}>
+        <color attach="background" args={['#020617']} />
+        
+        <ambientLight intensity={0.3} />
+        <pointLight position={[10, 10, 10]} intensity={0.8} color="#6366f1" />
+        <pointLight position={[-10, -10, -10]} intensity={0.4} color="#ec4899" />
+        
+        {/* Wave surface background */}
+        <WaveSurface holdings={holdings} />
+        
+        {/* Animated wave points for each stock */}
+        {wavePoints.map((point) => (
+          <group key={point.ticker}>
+            {point.metrics.map((metric, idx) => (
+              <WavePoint
+                key={`${point.ticker}-${metric.name}`}
+                x={point.x + (idx - 1) * 0.8}
+                y={metric.y}
+                z={point.z}
+                value={metric.value}
+                metric={metric.name}
+                ticker={point.ticker}
+                color={metric.color}
+                onHover={setHoveredPoint}
+                isHovered={hoveredPoint?.ticker === point.ticker && hoveredPoint?.metric === metric.name}
+              />
+            ))}
+            
+            {/* Connecting line between metrics */}
+            <Line
+              points={[
+                new THREE.Vector3(point.x - 0.8, point.metrics[0].y, point.z),
+                new THREE.Vector3(point.x, point.metrics[1].y, point.z),
+                new THREE.Vector3(point.x + 0.8, point.metrics[2].y, point.z)
+              ]}
+              color="#4b5563"
+              lineWidth={1}
+              transparent
+              opacity={0.3}
+            />
+          </group>
+        ))}
+        
+        {/* Grid */}
+        <gridHelper args={[20, 20, '#1e293b', '#0f172a']} position={[0, -2, 0]} />
+        
+        <OrbitControls 
+          enablePan={true}
+          enableZoom={true}
+          enableRotate={true}
+          autoRotate={autoRotate}
+          autoRotateSpeed={0.3}
+          minDistance={8}
+          maxDistance={30}
+        />
+        
+        <EffectComposer>
+          <Bloom intensity={1.2} luminanceThreshold={0.2} luminanceSmoothing={0.9} />
+          <ChromaticAberration offset={[0.0005, 0.0005]} />
+        </EffectComposer>
+      </Canvas>
+    </div>
+  );
+}
+
+// =============================================================================
 // INSIGHTS COMPONENT
 // =============================================================================
 
@@ -1009,7 +1403,7 @@ export default function FluxField() {
   const [correlations, setCorrelations] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [activeView, setActiveView] = useState('constellation'); // 'constellation' | 'matrix'
+  const [activeView, setActiveView] = useState('constellation'); // 'constellation' | 'matrix' | 'wave'
   const [hoveredNode, setHoveredNode] = useState(null);
   const isDemoMode = !user;
 
@@ -1116,25 +1510,36 @@ export default function FluxField() {
             <div className="flex bg-gray-800/50 rounded-xl p-1 border border-gray-700">
               <button
                 onClick={() => setActiveView('constellation')}
-                className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all duration-300 ${
+                className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-all duration-300 ${
                   activeView === 'constellation' 
                     ? 'bg-gradient-to-r from-purple-500 to-blue-500 text-white shadow-lg' 
                     : 'text-gray-400 hover:text-white'
                 }`}
               >
                 <Network className="w-4 h-4" />
-                3D Space
+                Space
               </button>
               <button
                 onClick={() => setActiveView('matrix')}
-                className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all duration-300 ${
+                className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-all duration-300 ${
                   activeView === 'matrix' 
                     ? 'bg-gradient-to-r from-purple-500 to-blue-500 text-white shadow-lg' 
                     : 'text-gray-400 hover:text-white'
                 }`}
               >
                 <Move3d className="w-4 h-4" />
-                3D Matrix
+                Matrix
+              </button>
+              <button
+                onClick={() => setActiveView('wave')}
+                className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-all duration-300 ${
+                  activeView === 'wave' 
+                    ? 'bg-gradient-to-r from-purple-500 to-blue-500 text-white shadow-lg' 
+                    : 'text-gray-400 hover:text-white'
+                }`}
+              >
+                <Activity className="w-4 h-4" />
+                Wave
               </button>
             </div>
             
@@ -1176,15 +1581,22 @@ export default function FluxField() {
                         <Zap className="w-5 h-5 text-purple-400" />
                         <h2 className="text-lg font-semibold text-white">{t('fluxfield.constellation')}</h2>
                       </>
-                    ) : (
+                    ) : activeView === 'matrix' ? (
                       <>
                         <Activity className="w-5 h-5 text-blue-400" />
                         <h2 className="text-lg font-semibold text-white">{t('fluxfield.correlationMatrix')}</h2>
                       </>
+                    ) : (
+                      <>
+                        <Activity className="w-5 h-5 text-emerald-400" />
+                        <h2 className="text-lg font-semibold text-white">Wave Function</h2>
+                      </>
                     )}
                   </div>
                   <div className="text-xs text-gray-500">
-                    {activeView === 'constellation' ? 'Drag to rotate • Scroll to zoom • Hover nodes' : 'Drag to rotate • Hover bars for values'}
+                    {activeView === 'constellation' ? 'Drag to rotate • Scroll to zoom • Hover nodes' : 
+                     activeView === 'matrix' ? 'Drag to rotate • Hover bars for values' : 
+                     'Drag to rotate • Hover wave points for metrics'}
                   </div>
                 </div>
                 
@@ -1194,12 +1606,14 @@ export default function FluxField() {
                     correlations={correlations}
                     onNodeHover={setHoveredNode}
                   />
-                ) : (
+                ) : activeView === 'matrix' ? (
                   <CorrelationMatrix3D 
                     correlations={correlations}
                     tickers={tickers}
                     t={t}
                   />
+                ) : (
+                  <WaveFunction3D holdings={holdings} />
                 )}
               </div>
             </div>
