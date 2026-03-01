@@ -27,6 +27,7 @@ export default function Navbar() {
     { path: '/transactions', label: t('nav.transactions') },
     { path: '/watchlist',    label: t('nav.watchlist') },
     { path: '/analysis',     label: t('nav.analysis') },
+    { path: '/fluxfield',    label: t('nav.fluxfield') },
     { path: '/screener',     label: 'Screener demo' },
   ];
 

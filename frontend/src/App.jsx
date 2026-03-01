@@ -13,6 +13,7 @@ import Dashboard from './pages/Dashboard.jsx';
 import Watchlist from './pages/Watchlist.jsx';
 import Stock from './pages/Stock.jsx';
 import Analysis from './pages/Analysis.jsx';
+import FluxField from './pages/FluxField.jsx';
 import Transactions from './pages/Transactions.jsx';
 import Screener from './pages/Screener.jsx';
 import Profile from './pages/Profile.jsx';
@@ -68,6 +69,7 @@ function AppRoutes() {
       <Route path="/dashboard" element={<Dashboard />} />
       <Route path="/watchlist" element={<Watchlist />} />
       <Route path="/analysis" element={<Analysis />} />
+      <Route path="/fluxfield" element={<FluxField />} />
       <Route path="/transactions" element={<Transactions />} />
       <Route path="/profile" element={<Profile />} />
     </Routes>
