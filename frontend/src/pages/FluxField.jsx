@@ -42,7 +42,7 @@ import * as THREE from 'three';
 // 3D CONSTELLATION - FORCE-DIRECTED GRAPH IN SPACE
 // =============================================================================
 
-function StockNode({ position, ticker, name, value, pnl, sector, color, onHover, onClick, isHovered }) {
+function StockNode({ position, ticker, pnl, color, onHover, onClick, isHovered }) {
   const groupRef = useRef();
   const meshRef = useRef();
   const glowRef = useRef();
@@ -55,12 +55,8 @@ function StockNode({ position, ticker, name, value, pnl, sector, color, onHover,
     return 0.5 + absPnl * 0.05;
   }, [pnl]);
   
-  // Calculate node size based on value
-  const nodeSize = useMemo(() => {
-    const baseSize = 0.6;
-    const valueFactor = Math.log10(value / 100 + 1) * 0.25;
-    return baseSize + valueFactor;
-  }, [value]);
+  // Fixed node size - not based on value anymore for cleaner look
+  const nodeSize = 0.7;
   
   useFrame((state) => {
     if (groupRef.current) {
@@ -194,32 +190,6 @@ function StockNode({ position, ticker, name, value, pnl, sector, color, onHover,
           </Text>
         </Billboard>
       </group>
-      
-      {/* Tooltip on hover - follows camera but fixed position relative to world */}
-      {(isHovered || hovered) && (
-        <Html distanceFactor={8} position={[0, nodeSize * 3, 0]}>
-          <div className="bg-gray-900/95 backdrop-blur-xl border border-gray-700 rounded-xl p-4 shadow-2xl pointer-events-none min-w-[220px]">
-            <h4 className="text-white font-bold text-lg">{ticker}</h4>
-            <p className="text-gray-400 text-sm mb-2">{name}</p>
-            <div className="space-y-1 text-sm">
-              <div className="flex justify-between">
-                <span className="text-gray-500">Value:</span>
-                <span className="text-white">${value?.toLocaleString()}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-gray-500">P&L:</span>
-                <span className={pnl >= 0 ? 'text-emerald-400' : 'text-red-400'}>
-                  {pnl >= 0 ? '+' : ''}{pnl?.toFixed(2)}%
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-gray-500">Sector:</span>
-                <span className="text-blue-400">{sector}</span>
-              </div>
-            </div>
-          </div>
-        </Html>
-      )}
     </group>
   );
 }
@@ -475,21 +445,32 @@ function Constellation3D({ holdings, correlations, onNodeHover }) {
     return '#ef4444';
   }, []);
   
-  // Filter connections for significant correlations
+  // Filter connections for ALL correlations (including negative)
   const connections = useMemo(() => {
     if (!correlations?.length || !nodes.length) return [];
     
     return correlations.filter(c => {
       if (c.ticker1 === c.ticker2) return false;
-      if (Math.abs(c.correlation) < 0.3) return false;
+      // Show all correlations, even weak ones
       return nodes.find(n => n.ticker === c.ticker1) && nodes.find(n => n.ticker === c.ticker2);
     });
   }, [correlations, nodes]);
+  
+  // Get correlations for a specific ticker
+  const getTickerCorrelations = (ticker) => {
+    if (!ticker || !correlations?.length) return [];
+    return correlations
+      .filter(c => (c.ticker1 === ticker || c.ticker2 === ticker) && c.ticker1 !== c.ticker2)
+      .sort((a, b) => Math.abs(b.correlation) - Math.abs(a.correlation));
+  };
   
   const handleNodeHover = (ticker) => {
     setHoveredTicker(ticker);
     onNodeHover?.(ticker);
   };
+  
+  const hoveredNodeData = hoveredTicker ? nodes.find(n => n.ticker === hoveredTicker) : null;
+  const hoveredCorrelations = getTickerCorrelations(hoveredTicker);
   
   return (
     <div 
@@ -498,6 +479,67 @@ function Constellation3D({ holdings, correlations, onNodeHover }) {
         isFullscreen ? 'h-screen fixed inset-0 z-50 rounded-none border-none' : 'h-[600px]'
       }`}
     >
+      {/* Fixed corner info panel */}
+      <div className="absolute top-4 left-4 z-10 bg-gray-900/90 backdrop-blur-xl rounded-xl p-4 border border-gray-800 min-w-[220px] max-w-[280px]">
+        {hoveredNodeData ? (
+          <div>
+            <div className="flex items-center gap-2 mb-3">
+              <div 
+                className="w-3 h-3 rounded-full"
+                style={{ backgroundColor: getNodeColor(hoveredNodeData.pnl) }}
+              />
+              <span className="text-white font-bold text-lg">{hoveredNodeData.ticker}</span>
+            </div>
+            <p className="text-gray-400 text-sm mb-3">{hoveredNodeData.name}</p>
+            
+            <div className="space-y-2 text-sm border-t border-gray-800 pt-3">
+              <div className="flex justify-between">
+                <span className="text-gray-500">Value:</span>
+                <span className="text-white">${hoveredNodeData.value?.toLocaleString()}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-gray-500">P&L:</span>
+                <span className={hoveredNodeData.pnl >= 0 ? 'text-emerald-400' : 'text-red-400'}>
+                  {hoveredNodeData.pnl >= 0 ? '+' : ''}{hoveredNodeData.pnl?.toFixed(2)}%
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-gray-500">Sector:</span>
+                <span className="text-blue-400">{hoveredNodeData.sector}</span>
+              </div>
+            </div>
+            
+            {hoveredCorrelations.length > 0 && (
+              <div className="mt-4 border-t border-gray-800 pt-3">
+                <p className="text-gray-500 text-xs mb-2">Correlations:</p>
+                <div className="space-y-1 max-h-[120px] overflow-y-auto">
+                  {hoveredCorrelations.slice(0, 5).map((corr, i) => {
+                    const otherTicker = corr.ticker1 === hoveredTicker ? corr.ticker2 : corr.ticker1;
+                    const absCorr = Math.abs(corr.correlation);
+                    return (
+                      <div key={i} className="flex justify-between items-center text-xs">
+                        <span className="text-gray-400">{otherTicker}</span>
+                        <span 
+                          className="font-mono"
+                          style={{ 
+                            color: corr.correlation > 0 ? '#ef4444' : '#10b981',
+                            opacity: absCorr < 0.3 ? 0.5 : 1
+                          }}
+                        >
+                          {(corr.correlation * 100).toFixed(0)}%
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="text-gray-500 text-sm">Hover over a planet to see details</div>
+        )}
+      </div>
+      
       {/* Controls overlay */}
       <div className="absolute top-4 right-4 z-10 flex gap-2">
         <button
@@ -577,18 +619,24 @@ function Constellation3D({ holdings, correlations, onNodeHover }) {
         {/* Animated particles */}
         <ParticleField />
         
-        {/* Connection lines */}
+        {/* Connection lines - show all including negative */}
         {connections.map((conn, idx) => {
           const n1 = nodes.find(n => n.ticker === conn.ticker1);
           const n2 = nodes.find(n => n.ticker === conn.ticker2);
           if (!n1 || !n2) return null;
           
-          // Hide lines not connected to hovered node
+          // Show all correlations, highlight connected to hovered node
           const isConnectedToHover = hoveredTicker && 
             (conn.ticker1 === hoveredTicker || conn.ticker2 === hoveredTicker);
-          const opacity = hoveredTicker 
-            ? (isConnectedToHover ? 0.9 : 0.1)
-            : 0.6;
+          
+          // Opacity based on correlation strength and hover state
+          let opacity;
+          if (hoveredTicker) {
+            opacity = isConnectedToHover ? 0.9 : 0.05;
+          } else {
+            // Show all correlations, stronger ones more visible
+            opacity = 0.3 + Math.abs(conn.correlation) * 0.5;
+          }
           
           return (
             <ConnectionLine
@@ -607,10 +655,7 @@ function Constellation3D({ holdings, correlations, onNodeHover }) {
             key={node.ticker}
             position={[node.x, node.y, node.z]}
             ticker={node.ticker}
-            name={node.name}
-            value={node.value}
             pnl={node.pnl}
-            sector={node.sector}
             color={getNodeColor(node.pnl)}
             onHover={handleNodeHover}
             onClick={setSelectedTicker}
@@ -719,10 +764,12 @@ function CorrelationMatrix3D({ correlations, tickers, t }) {
   };
   
   const getHeight = (val) => {
-    // Map absolute correlation 0-1 to height 0.3-2.5
-    // All bars grow upward, height represents strength of relationship
+    // Map correlation -1 to 1, with 0 at minimum height
+    // Negative correlations: bar goes downward from 0
+    // Positive correlations: bar goes upward from 0
     const absVal = Math.abs(val);
-    return 0.3 + absVal * 2.2;
+    // Scale: minimum height 0.2, max height 2.0
+    return 0.2 + absVal * 1.8;
   };
   
   const bars = useMemo(() => {
@@ -754,9 +801,32 @@ function CorrelationMatrix3D({ correlations, tickers, t }) {
   
   return (
     <div className="relative w-full h-[500px] rounded-2xl overflow-hidden bg-gradient-to-b from-gray-900 to-gray-950 border border-gray-800">
-      {/* Axis labels */}
-      <div className="absolute top-2 left-1/2 -translate-x-1/2 text-gray-500 text-xs font-mono">
-        {hoveredCell ? `${hoveredCell.ticker1} ↔ ${hoveredCell.ticker2}: ${(hoveredCell.correlation * 100).toFixed(0)}%` : 'Hover bars for details'}
+      {/* Fixed corner info panel */}
+      <div className="absolute top-4 left-4 z-10 bg-gray-900/90 backdrop-blur-xl rounded-xl p-4 border border-gray-800 min-w-[200px]">
+        {hoveredCell ? (
+          <div>
+            <div className="flex items-center gap-2 mb-2">
+              <span className="text-white font-bold">{hoveredCell.ticker1}</span>
+              <span className="text-gray-500">↔</span>
+              <span className="text-white font-bold">{hoveredCell.ticker2}</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span 
+                className="text-2xl font-bold"
+                style={{ color: hoveredCell.correlation >= 0 ? '#3b82f6' : '#10b981' }}
+              >
+                {(hoveredCell.correlation * 100).toFixed(0)}%
+              </span>
+              <span className="text-gray-500 text-sm">
+                {hoveredCell.correlation >= 0.7 ? 'High' : 
+                 hoveredCell.correlation >= 0.4 ? 'Medium' : 
+                 hoveredCell.correlation >= 0 ? 'Low' : 'Negative'}
+              </span>
+            </div>
+          </div>
+        ) : (
+          <div className="text-gray-500 text-sm">Hover over bars for details</div>
+        )}
       </div>
       
       <Canvas camera={{ position: [12, 10, 12], fov: 50 }}>
@@ -811,8 +881,8 @@ function CorrelationMatrix3D({ correlations, tickers, t }) {
         <OrbitControls 
           enablePan={true}
           enableZoom={true}
-          autoRotate={true}
-          autoRotateSpeed={0.3}
+          enableRotate={true}
+          autoRotate={false}
           minDistance={8}
           maxDistance={25}
           maxPolarAngle={Math.PI / 2.2}
