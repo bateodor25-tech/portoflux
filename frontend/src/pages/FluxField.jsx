@@ -921,7 +921,10 @@ function CorrelationMatrix3D({ correlations, tickers, t }) {
 }
 
 // =============================================================================
-// 3D WAVE FUNCTION VISUALIZATION - Bose-Einstein Condensate Style
+// =============================================================================
+// 3D PULSE VISUALIZATION - Energy Pillars representing stock vitality
+// Each pillar pulses with intensity based on Flux Score
+// =============================================================================
 // X = Risk (Volatility), Z = Return (1Y), Y = Flux Score
 // =============================================================================
 
@@ -1122,7 +1125,7 @@ function SceneAxes() {
   );
 }
 
-function WaveGrid() {
+function PulseGrid() {
   return (
     <group position={[0, 0, 0]}>
       {/* Main grid on XZ plane (Risk-Return) */}
@@ -1134,7 +1137,7 @@ function WaveGrid() {
   );
 }
 
-function WaveFunction3D({ holdings }) {
+function PulseView({ holdings }) {
   const [hoveredStock, setHoveredStock] = useState(null);
   const [autoRotate, setAutoRotate] = useState(true);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -1281,7 +1284,7 @@ function WaveFunction3D({ holdings }) {
           </div>
         ) : (
           <div>
-            <div className="text-gray-400 text-sm mb-3">BEC Wave Function</div>
+            <div className="text-gray-400 text-sm mb-3">BEC Pulse Function</div>
             <div className="space-y-2 text-xs">
               <div className="flex items-center gap-2">
                 <span className="w-8 h-0.5 bg-orange-500 rounded" />
@@ -1353,8 +1356,8 @@ function WaveFunction3D({ holdings }) {
         <pointLight position={[10, 15, 10]} intensity={1} color="#6366f1" />
         <pointLight position={[-10, 5, -10]} intensity={0.5} color="#ec4899" />
         
-        {/* Wave grid with axis labels */}
-        <WaveGrid />
+        {/* Pulse grid with axis labels */}
+        <PulseGrid />
         
         {/* Elegant glowing pillars */}
         {stocks.map((stock) => (
@@ -1503,7 +1506,7 @@ export default function FluxField() {
   const [correlations, setCorrelations] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [activeView, setActiveView] = useState('constellation'); // 'constellation' | 'matrix' | 'wave'
+  const [activeView, setActiveView] = useState('constellation'); // 'constellation' | 'matrix' | 'pulse'
   const [hoveredNode, setHoveredNode] = useState(null);
   const isDemoMode = !user;
 
@@ -1631,15 +1634,15 @@ export default function FluxField() {
                 Matrix
               </button>
               <button
-                onClick={() => setActiveView('wave')}
+                onClick={() => setActiveView('pulse')}
                 className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-all duration-300 ${
-                  activeView === 'wave' 
+                  activeView === 'pulse' 
                     ? 'bg-gradient-to-r from-purple-500 to-blue-500 text-white shadow-lg' 
                     : 'text-gray-400 hover:text-white'
                 }`}
               >
                 <Activity className="w-4 h-4" />
-                Wave
+                Pulse
               </button>
             </div>
             
@@ -1689,14 +1692,14 @@ export default function FluxField() {
                     ) : (
                       <>
                         <Activity className="w-5 h-5 text-emerald-400" />
-                        <h2 className="text-lg font-semibold text-white">Wave Function</h2>
+                        <h2 className="text-lg font-semibold text-white">Pulse Energy</h2>
                       </>
                     )}
                   </div>
                   <div className="text-xs text-gray-500">
                     {activeView === 'constellation' ? 'Drag to rotate • Scroll to zoom • Hover nodes' : 
                      activeView === 'matrix' ? 'Drag to rotate • Hover bars for values' : 
-                     'Drag to rotate • Hover wave points for metrics'}
+                     'Drag to rotate • Hover pillars for metrics'}
                   </div>
                 </div>
                 
@@ -1713,7 +1716,7 @@ export default function FluxField() {
                     t={t}
                   />
                 ) : (
-                  <WaveFunction3D holdings={holdings} />
+                  <PulseView holdings={holdings} />
                 )}
               </div>
             </div>
