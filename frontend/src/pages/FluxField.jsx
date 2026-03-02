@@ -1119,7 +1119,7 @@ function PulseGrid() {
   return (
     <group position={[0, 0, 0]}>
       {/* Main grid on XZ plane (Beta-1YReturn) */}
-      <gridHelper args={[20, 20, '#374151', '#1f2937']} />
+      <gridHelper args={[32, 32, '#374151', '#1f2937']} />
       
       {/* 3D Axes with arrows */}
       <SceneAxes />
