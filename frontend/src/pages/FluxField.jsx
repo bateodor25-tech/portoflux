@@ -925,7 +925,7 @@ function CorrelationMatrix3D({ correlations, tickers, t }) {
 // 3D PULSE VISUALIZATION - Energy Pillars representing stock vitality
 // Each pillar pulses with intensity based on Flux Score
 // =============================================================================
-// X = Beta (systematic risk), Z = Return (1Y), Y = Flux Score
+// X = Beta (systematic risk), Z = 1Y Return, Y = Flux Score
 // =============================================================================
 
 // Calculate 1-year return from price history
@@ -934,7 +934,8 @@ function calculateReturn(prices) {
   const startPrice = prices[0];
   const endPrice = prices[prices.length - 1];
   const return_ = (endPrice - startPrice) / startPrice;
-  return Math.max(-1, Math.min(1, return_)); // Clamp to -1 to 1
+  // Allow returns from -100% to +500% (no hard clamp)
+  return Math.max(-1, Math.min(5, return_));
 }
 
 // Elegant glowing pillar/crystal design
@@ -1057,7 +1058,7 @@ function StockPillar({ x, z, fluxScore, beta, return_, ticker, isHovered, onHove
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-gray-500">Return (Z):</span>
+                <span className="text-gray-500">1Y Return (Z):</span>
                 <span className={return_ >= 0 ? 'text-emerald-400' : 'text-red-400'}>
                   {(return_ * 100).toFixed(1)}%
                 </span>
@@ -1077,7 +1078,7 @@ function StockPillar({ x, z, fluxScore, beta, return_, ticker, isHovered, onHove
 // 3D Axes with arrows - positioned in scene
 function SceneAxes() {
   const arrowSize = 0.4;
-  const axisLength = 11;
+  const axisLength = 16; // Extended to fit larger values
   
   return (
     <group>
@@ -1091,14 +1092,14 @@ function SceneAxes() {
         <Text fontSize={0.5} color="#f97316" anchorX="center">Beta</Text>
       </Billboard>
       
-      {/* Z Axis - Return (Emerald) */}
+      {/* Z Axis - 1Y Return (Emerald) */}
       <Line points={[new THREE.Vector3(0, 0, -axisLength), new THREE.Vector3(0, 0, axisLength)]} color="#10b981" lineWidth={2} />
       <mesh position={[0, 0, axisLength]} rotation={[Math.PI / 2, 0, 0]}>
         <coneGeometry args={[arrowSize, arrowSize * 2, 16]} />
         <meshBasicMaterial color="#10b981" />
       </mesh>
       <Billboard position={[0, 0.3, axisLength + 1]}>
-        <Text fontSize={0.5} color="#10b981" anchorX="center">Return</Text>
+        <Text fontSize={0.5} color="#10b981" anchorX="center">1Y Return</Text>
       </Billboard>
       
       {/* Y Axis - Flux Score (Purple) */}
@@ -1117,7 +1118,7 @@ function SceneAxes() {
 function PulseGrid() {
   return (
     <group position={[0, 0, 0]}>
-      {/* Main grid on XZ plane (Risk-Return) */}
+      {/* Main grid on XZ plane (Beta-1YReturn) */}
       <gridHelper args={[20, 20, '#374151', '#1f2937']} />
       
       {/* 3D Axes with arrows */}
@@ -1252,7 +1253,7 @@ function PulseView({ holdings, isDemoMode }) {
     return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
   }, []);
   
-  // Position stocks: X=Beta, Z=Return, Y=Flux
+  // Position stocks: X=Beta, Z=1Y Return, Y=Flux
   const stocks = useMemo(() => {
     if (!holdings?.length) return [];
     
@@ -1272,8 +1273,9 @@ function PulseView({ holdings, isDemoMode }) {
         x = (normalizedBeta - 1.0) * 8;
       }
       
-      // Z axis = Return, centered around 0
-      const z = data.return_ * 8; // Range -8 to 8
+      // Z axis = 1Y Return, scaled to fit extended axis
+      // Return can be -100% to +500%, map to range -12 to +12
+      const z = data.return_ * 3;
       
       return {
         ticker: h.ticker,
@@ -1322,7 +1324,7 @@ function PulseView({ holdings, isDemoMode }) {
                 </span>
               </div>
               <div className="flex justify-between items-center">
-                <span className="text-gray-500">Return (Z):</span>
+                <span className="text-gray-500">1Y Return (Z):</span>
                 <span className={hoveredStock.return_ >= 0 ? 'text-emerald-400 font-mono' : 'text-red-400 font-mono'}>
                   {(hoveredStock.return_ * 100).toFixed(1)}%
                 </span>
@@ -1343,7 +1345,7 @@ function PulseView({ holdings, isDemoMode }) {
               </div>
               <div className="flex items-center gap-2">
                 <span className="w-8 h-0.5 bg-emerald-500 rounded" />
-                <span className="text-gray-500">Z = Return (1Y)</span>
+                <span className="text-gray-500">Z = 1Y Return</span>
               </div>
               <div className="flex items-center gap-2">
                 <span className="w-8 h-0.5 bg-purple-500 rounded" />
