@@ -40,7 +40,7 @@ export default function Navbar() {
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
-  // Close menus when clicking outside
+  // Close menus when clicking outside (use click instead of mousedown to avoid race conditions)
   useEffect(() => {
     const handleClick = (e) => {
       // Mobile menu - check if click is outside and not on the menu button
@@ -50,13 +50,18 @@ export default function Navbar() {
           setMobileMenuOpen(false);
         }
       }
-      if (searchRef.current && !searchRef.current.contains(e.target))
-        setShowDropdown(false);
+      // Search dropdown - check both desktop and mobile search containers
+      if (searchRef.current && !searchRef.current.contains(e.target)) {
+        const searchButton = document.querySelector('[data-search-button]');
+        if (!searchButton || !searchButton.contains(e.target)) {
+          setShowDropdown(false);
+        }
+      }
       if (userMenuRef.current && !userMenuRef.current.contains(e.target))
         setShowUserMenu(false);
     };
-    document.addEventListener('mousedown', handleClick);
-    return () => document.removeEventListener('mousedown', handleClick);
+    document.addEventListener('click', handleClick);
+    return () => document.removeEventListener('click', handleClick);
   }, []);
 
   // Close mobile menu on route change
@@ -177,7 +182,9 @@ export default function Navbar() {
 
             {/* Search Dropdown */}
             {showDropdown && (
-              <div className="absolute top-full mt-2 w-full bg-gray-900/95 backdrop-blur-xl border border-gray-700 rounded-xl shadow-2xl z-50 p-3 
+              <div 
+                onClick={(e) => e.stopPropagation()}
+                className="absolute top-full mt-2 w-full bg-gray-900/95 backdrop-blur-xl border border-gray-700 rounded-xl shadow-2xl z-50 p-3 
                 animate-in fade-in slide-in-from-top-2 duration-200">
                 {searching && (
                   <div className="flex items-center gap-2 py-4 text-gray-400">
@@ -219,7 +226,11 @@ export default function Navbar() {
           <div className="flex items-center gap-2">
             {/* Mobile Search Button */}
             <button
-              onClick={() => setShowDropdown(!showDropdown)}
+              data-search-button
+              onClick={(e) => {
+                e.stopPropagation();
+                setShowDropdown(p => !p);
+              }}
               className="md:hidden p-2 text-gray-400 hover:text-white hover:bg-white/5 rounded-lg transition-colors"
             >
               <Search className="w-5 h-5" />
@@ -305,7 +316,10 @@ export default function Navbar() {
 
         {/* Mobile Search Bar */}
         {showDropdown && (
-          <div className="md:hidden mt-3 pb-2" ref={searchRef}>
+          <div 
+            onClick={(e) => e.stopPropagation()}
+            className="md:hidden mt-3 pb-2" 
+            ref={searchRef}>
             <form onSubmit={handleSearch} className="relative">
               <input
                 type="text"
