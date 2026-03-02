@@ -938,6 +938,17 @@ function calculateReturn(prices) {
   return Math.max(-1, Math.min(5, return_));
 }
 
+// Non-linear scaling for Return axis
+// Compresses large values (300%, 400%) while keeping small ones visible
+// Examples: 50% → 7, 100% → 10, 300% → 17, 500% → 22
+function scaleReturnForAxis(returnDecimal) {
+  // Convert to percentage points (0.5 → 50)
+  const percent = returnDecimal * 100;
+  // Square root scaling - compresses large values
+  const scaled = Math.sign(percent) * Math.sqrt(Math.abs(percent));
+  return scaled;
+}
+
 // Elegant glowing pillar/crystal design
 function StockPillar({ x, z, fluxScore, beta, return_, ticker, isHovered, onHover }) {
   const groupRef = useRef();
@@ -1273,9 +1284,10 @@ function PulseView({ holdings, isDemoMode }) {
         x = (normalizedBeta - 1.0) * 8;
       }
       
-      // Z axis = 1Y Return, scaled to fit extended axis
-      // Return can be -100% to +500%, map to range -12 to +12
-      const z = data.return_ * 3;
+      // Z axis = 1Y Return, non-linear scaling for better visualization
+      // Compresses large values (300%, 400%) while keeping small ones visible
+      // Examples: -50% → -7, 0% → 0, 50% → 7, 100% → 10, 300% → 17
+      const z = scaleReturnForAxis(data.return_);
       
       return {
         ticker: h.ticker,
