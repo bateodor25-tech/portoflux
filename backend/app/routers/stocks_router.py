@@ -15,6 +15,20 @@ FINNHUB_KEY = os.getenv("FINNHUB_API_KEY", "")
 FINNHUB_BASE = "https://finnhub.io/api/v1"
 SIMFIN_BASE = "https://backend.simfin.com/api/v3"
 
+# Simple cache for Flux Score to ensure consistency between pages
+_flux_score_cache = {}
+CACHE_TTL_SECONDS = 300  # 5 minutes
+
+def _get_cached_flux_score(ticker: str):
+    if ticker in _flux_score_cache:
+        result, timestamp = _flux_score_cache[ticker]
+        if time.time() - timestamp < CACHE_TTL_SECONDS:
+            return result
+    return None
+
+def _set_cached_flux_score(ticker: str, result):
+    _flux_score_cache[ticker] = (result, time.time())
+
 
 def clean_value(val):
     if val is None:
@@ -446,6 +460,11 @@ def get_flux_score(
 ):
     try:
         t = ticker.upper()
+        
+        # Check cache for consistency
+        cached = _get_cached_flux_score(t)
+        if cached is not None:
+            return cached
 
         try:
             peers_raw = finnhub_get("/stock/peers", {"symbol": t})
@@ -551,6 +570,36 @@ def get_flux_score(
                     pass
 
                 # ─── SimFin: FCF CAGR din Cash Flow statements ────────────
+                def get_fcf_from_cf_data(cf_data):
+                    """Extract FCF or Operating Cash Flow from SimFin CF statement"""
+                    if not cf_data:
+                        return None
+                    
+                    # Try FCF first, then Operating Cash Flow as fallback
+                    fcf_keys = [
+                        "Free Cash Flow", "Free Cash Flow (FCF)", "FCF",
+                        "Operating Cash Flow", "Cash from Operations", 
+                        "Net Cash from Operating Activities",
+                        "Net Cash provided by Operating Activities",
+                        "Cash generated from Operations",
+                        "Operating Activities Cash Flow",
+                        "Net Cash from Operating Activity"
+                    ]
+                    
+                    for key in fcf_keys:
+                        v = cf_data.get(key)
+                        if v is not None:
+                            try:
+                                fv = float(v)
+                                if not (np.isnan(fv) or np.isinf(fv)):
+                                    return fv
+                            except (TypeError, ValueError):
+                                continue
+                    return None
+                
+                fcf_cagr_calculated = None
+                
+                # Try TTM first
                 try:
                     sf_cf = simfin_get("/companies/statements/compact", {
                         "ticker": tick, "statements": "cf", "period": "ttm"
@@ -562,31 +611,38 @@ def get_flux_score(
                         if cols and rows and len(rows) >= 2:
                             cf_curr = dict(zip(cols, rows[-1]))
                             cf_prev = dict(zip(cols, rows[-2]))
-
-                            fcf_keys = ["Free Cash Flow", "Net Cash from Operating Activities", "Cash from Operations"]
-                            fcf_c, fcf_p = None, None
-                            for key in fcf_keys:
-                                if fcf_c is None and key in cf_curr and cf_curr[key] is not None:
-                                    try:
-                                        fv = float(cf_curr[key])
-                                        if not (np.isnan(fv) or np.isinf(fv)):
-                                            fcf_c = fv
-                                    except (TypeError, ValueError):
-                                        pass
-                                if fcf_p is None and key in cf_prev and cf_prev[key] is not None:
-                                    try:
-                                        fv = float(cf_prev[key])
-                                        if not (np.isnan(fv) or np.isinf(fv)):
-                                            fcf_p = fv
-                                    except (TypeError, ValueError):
-                                        pass
-
-                            if fcf_c and fcf_p and fcf_p != 0 and fcf_c > 0 and fcf_p > 0:
-                                result["fcf_cagr"] = (fcf_c / fcf_p - 1) * 100
-                            else:
-                                result["fcf_cagr"] = None
+                            
+                            fcf_c = get_fcf_from_cf_data(cf_curr)
+                            fcf_p = get_fcf_from_cf_data(cf_prev)
+                            
+                            if fcf_c is not None and fcf_p is not None and fcf_p != 0:
+                                fcf_cagr_calculated = (fcf_c / fcf_p - 1) * 100
                 except Exception:
-                    result["fcf_cagr"] = None
+                    pass
+                
+                # If TTM failed, try annual statements
+                if fcf_cagr_calculated is None:
+                    try:
+                        sf_cf_ann = simfin_get("/companies/statements/compact", {
+                            "ticker": tick, "statements": "cf", "period": "annual"
+                        })
+                        if sf_cf_ann and len(sf_cf_ann) > 0:
+                            stmt = sf_cf_ann[0]
+                            cols = stmt.get("columns", [])
+                            rows = stmt.get("data", [])
+                            if cols and rows and len(rows) >= 2:
+                                cf_curr = dict(zip(cols, rows[-1]))
+                                cf_prev = dict(zip(cols, rows[-2]))
+                                
+                                fcf_c = get_fcf_from_cf_data(cf_curr)
+                                fcf_p = get_fcf_from_cf_data(cf_prev)
+                                
+                                if fcf_c is not None and fcf_p is not None and fcf_p != 0:
+                                    fcf_cagr_calculated = (fcf_c / fcf_p - 1) * 100
+                    except Exception:
+                        pass
+                
+                result["fcf_cagr"] = fcf_cagr_calculated
 
                 # ─── Graham Upside ───────────────────────────────────────
                 eps   = result.get("eps")
@@ -748,7 +804,7 @@ def get_flux_score(
             "momentum":      rank_momentum,
         }
 
-        return {
+        result = {
             "ticker":       t,
             "flux_score":   round(final_score,  1),
             "value_score":  round(value_score,  1),
@@ -769,6 +825,10 @@ def get_flux_score(
             },
             "ranks": ranks_out,
         }
+        
+        # Cache the result for consistency across pages
+        _set_cached_flux_score(t, result)
+        return result
 
     except HTTPException:
         raise
