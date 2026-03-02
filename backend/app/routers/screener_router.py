@@ -481,17 +481,24 @@ def get_optional_user(token: Optional[str] = Depends(oauth2_scheme_optional), db
 
 @router.get("/stocks")
 def get_stocks(db: Session = Depends(get_db), bg: BackgroundTasks = None, user: Optional[models.User] = Depends(get_optional_user)):
+    # Try DB first (has calculated Beta and other metrics)
+    rows = db.query(models.ScreenerData).order_by(models.ScreenerData.market_cap.desc().nullslast()).all()
+    if rows:
+        data = [{k: getattr(r, k, None) for k in ['ticker','name','sector','price','market_cap','pe','pb','ps','peg','eps','eps_growth1','rev_growth','roe','gross_margin','net_margin','debt_equity','current_ratio','beta','graham_iv','graham_upside']} for r in rows]
+        return {"stocks": data, "count": len(data), "cached": True, "refreshing": _refresh_running, "source": "db"}
+    
+    # Fallback to CSV if DB is empty
     data = load_csv()
-    src  = "csv"
-    if not data:
-        rows = db.query(models.ScreenerData).order_by(models.ScreenerData.market_cap.desc().nullslast()).all()
-        data = [{k: getattr(r, k, None) for k in ['ticker','name','sector','price','market_cap','pe','pb','ps','peg','eps','eps_growth1','rev_growth','roe','gross_margin','net_margin','debt_equity','current_ratio','graham_iv','graham_upside']} for r in rows]
-        src  = "db"
-    if not data and not _refresh_running:
+    if data:
+        return {"stocks": data, "count": len(data), "cached": True, "refreshing": _refresh_running, "source": "csv"}
+    
+    # No data available - trigger refresh
+    if not _refresh_running:
         if bg:
             bg.add_task(do_refresh)
         return {"stocks": [], "count": 0, "cached": False, "refreshing": True, "message": "Loading S&P 500..."}
-    return {"stocks": data, "count": len(data), "cached": True, "refreshing": _refresh_running, "source": src}
+    
+    return {"stocks": [], "count": 0, "cached": False, "refreshing": True, "message": "Screener refresh in progress..."}
 
 
 @router.post("/refresh")
@@ -524,14 +531,21 @@ def status(user: Optional[models.User] = Depends(get_optional_user)):
 
 @router.get("/sectors")
 def sectors(db: Session = Depends(get_db), user: Optional[models.User] = Depends(get_optional_user)):
+    # Try DB first
+    rows = db.query(models.ScreenerData.sector).distinct().all()
+    sectors_list = sorted([r[0] for r in rows if r[0] and r[0] != "Unknown"])
+    if sectors_list:
+        return {"sectors": sectors_list}
+    
+    # Fallback to CSV
     if CSV_PATH.exists():
         try:
             df = pd.read_csv(CSV_PATH)
             return {"sectors": sorted([s for s in df['sector'].dropna().unique() if s and s != "Unknown"])}
         except:
             pass
-    rows = db.query(models.ScreenerData.sector).distinct().all()
-    return {"sectors": sorted([r[0] for r in rows if r[0] and r[0] != "Unknown"])}
+    
+    return {"sectors": []}
 
 
 class SaveReq(BaseModel):
