@@ -294,8 +294,8 @@ export default function Navbar() {
                     text-white text-sm font-medium px-4 py-2 rounded-xl transition-all duration-200 
                     shadow-lg shadow-emerald-500/20 hover:shadow-emerald-500/40 hover:scale-105"
                 >
-                  <span className="hidden sm:inline">{t('nav.register') || 'Register'}</span>
-                  <span className="sm:inline">{t('nav.register')}</span>
+                  <span className="hidden sm:inline">{t('nav.register')}</span>
+                  <span className="sm:hidden">{t('nav.register')}</span>
                 </Link>
               </div>
             )}
