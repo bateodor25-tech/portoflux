@@ -771,7 +771,7 @@ def get_flux_score(
         rank_pb_inv   = percentile_rank(all_vals("pb"),            target.get("pb"),            inverted=True)
         rank_ps_inv   = percentile_rank(all_vals("ps"),            target.get("ps"),            inverted=True)
         rank_rev_cagr = percentile_rank(all_vals("revenue_cagr"),  target.get("revenue_cagr"),  inverted=False)
-        rank_fcf_cagr = percentile_rank(all_vals("fcf_cagr"),      target.get("fcf_cagr"),      inverted=False)
+        # FCF CAGR removed - data not reliable
         rank_roic     = percentile_rank(all_vals("roic"),          target.get("roic"),          inverted=False)
         rank_momentum = percentile_rank(all_vals("momentum"),      target.get("momentum"),      inverted=False)
 
@@ -780,7 +780,7 @@ def get_flux_score(
             return sum(valid) / len(valid) if valid else 50.0
 
         value_score  = avg_ranks(rank_graham, rank_pb_inv, rank_ps_inv)
-        growth_score = avg_ranks(rank_rev_cagr, rank_fcf_cagr, rank_roic, rank_momentum)
+        growth_score = avg_ranks(rank_rev_cagr, rank_roic, rank_momentum)
         final_score  = (value_score + growth_score) / 2
 
         if final_score >= 80:
@@ -799,7 +799,6 @@ def get_flux_score(
             "pb_inv":        rank_pb_inv,
             "ps_inv":        rank_ps_inv,
             "revenue_cagr":  rank_rev_cagr,
-            "fcf_cagr":      rank_fcf_cagr,
             "roic":          rank_roic,
             "momentum":      rank_momentum,
         }
@@ -816,7 +815,6 @@ def get_flux_score(
                 "pb":            clean_value(target.get("pb")),
                 "ps":            clean_value(target.get("ps")),
                 "revenue_cagr":  clean_value(target.get("revenue_cagr")),
-                "fcf_cagr":      clean_value(target.get("fcf_cagr")),
                 "roic":          clean_value(target.get("roic")),
                 "momentum_6m":   clean_value(target.get("momentum_6m")),
                 "momentum_12m":  clean_value(target.get("momentum_12m")),

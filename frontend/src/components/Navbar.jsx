@@ -40,19 +40,23 @@ export default function Navbar() {
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
-  // Close mobile menu when clicking outside (use click instead of mousedown)
+  // Close menus when clicking outside
   useEffect(() => {
     const handleClick = (e) => {
+      // Mobile menu - check if click is outside and not on the menu button
       if (mobileMenuRef.current && !mobileMenuRef.current.contains(e.target)) {
-        setMobileMenuOpen(false);
+        const menuButton = document.querySelector('[data-mobile-menu-button]');
+        if (!menuButton || !menuButton.contains(e.target)) {
+          setMobileMenuOpen(false);
+        }
       }
       if (searchRef.current && !searchRef.current.contains(e.target))
         setShowDropdown(false);
       if (userMenuRef.current && !userMenuRef.current.contains(e.target))
         setShowUserMenu(false);
     };
-    document.addEventListener('click', handleClick);
-    return () => document.removeEventListener('click', handleClick);
+    document.addEventListener('mousedown', handleClick);
+    return () => document.removeEventListener('mousedown', handleClick);
   }, []);
 
   // Close mobile menu on route change
@@ -287,7 +291,11 @@ export default function Navbar() {
 
             {/* Mobile Menu Button */}
             <button
-              onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+              data-mobile-menu-button
+              onClick={(e) => {
+                e.stopPropagation();
+                setMobileMenuOpen(!mobileMenuOpen);
+              }}
               className="lg:hidden p-2 text-gray-400 hover:text-white hover:bg-white/5 rounded-lg transition-colors"
             >
               {mobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}

@@ -376,7 +376,7 @@
     "momentum12m": "Momentum 12M",
     "eps": "EPS",
     "methodology": "Methodology",
-    "methodologyText": "Each metric is converted to a percentile (0-100) vs companies in the same sector. Score 100 = best company in sector. P/B and P/S are inverted (lower values = better). Metrics marked with — have no available data and are excluded from the calculation.",
+    "methodologyText": "VALUE = avg(Graham Upside, P/B inverse, P/S inverse) | GROWTH = avg(Revenue Growth, ROIC, Momentum). Each metric is converted to a percentile (0-100) vs sector peers. Score 100 = best in sector. P/B and P/S are inverted (lower = better). Metrics marked with — are excluded from calculation.",
     "loading": "Analyzing {{ticker}} vs sector peers... (15-30s)",
     "error": "Error calculating Flux Score"
   },

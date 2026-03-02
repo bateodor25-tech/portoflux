@@ -376,7 +376,7 @@
     "momentum12m": "Momentum 12L",
     "eps": "EPS",
     "methodology": "Metodologie",
-    "methodologyText": "Fiecare metrica e transformata in percentila (0-100) fata de companiile din acelasi sector. Score 100 = cea mai buna companie din sector. P/B si P/S sunt inversate (valori mai mici = mai bun). Metricele marcate cu — nu au date disponibile si sunt excluse din calcul.",
+    "methodologyText": "VALUE = avg(Graham Upside, P/B invers, P/S invers) | GROWTH = avg(Revenue Growth, ROIC, Momentum). Fiecare metrica e convertita in percentila (0-100) vs peers din sector. Score 100 = cel mai bun din sector. P/B si P/S sunt inversate (mai mic = mai bun). Metricele marcate cu — sunt excluse din calcul.",
     "loading": "Se analizeaza {{ticker}} fata de peers din sector... (15-30s)",
     "error": "Eroare la calcul Flux Score"
   },
