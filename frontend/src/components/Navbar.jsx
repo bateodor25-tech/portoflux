@@ -40,7 +40,7 @@ export default function Navbar() {
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
-  // Close mobile menu when clicking outside
+  // Close mobile menu when clicking outside (use click instead of mousedown)
   useEffect(() => {
     const handleClick = (e) => {
       if (mobileMenuRef.current && !mobileMenuRef.current.contains(e.target)) {
@@ -51,8 +51,8 @@ export default function Navbar() {
       if (userMenuRef.current && !userMenuRef.current.contains(e.target))
         setShowUserMenu(false);
     };
-    document.addEventListener('mousedown', handleClick);
-    return () => document.removeEventListener('mousedown', handleClick);
+    document.addEventListener('click', handleClick);
+    return () => document.removeEventListener('click', handleClick);
   }, []);
 
   // Close mobile menu on route change
@@ -185,9 +185,12 @@ export default function Navbar() {
                   <p className="text-red-400 text-sm py-2">{result.error}</p>
                 )}
                 {result && !result.error && result.ticker && (
-                  <button
-                    onClick={() => handleGoToStock(result.ticker)}
-                    className="w-full text-left hover:bg-white/5 rounded-xl p-3 transition-all duration-200 group cursor-pointer bg-transparent border-0"
+                  <div
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleGoToStock(result.ticker);
+                    }}
+                    className="w-full text-left hover:bg-white/5 rounded-xl p-3 transition-all duration-200 group cursor-pointer"
                   >
                     <div className="flex items-center justify-between">
                       <div>
@@ -202,7 +205,7 @@ export default function Navbar() {
                         <span className="text-xs text-emerald-400">Click to view →</span>
                       </div>
                     </div>
-                  </button>
+                  </div>
                 )}
               </div>
             )}
@@ -316,9 +319,12 @@ export default function Navbar() {
               </button>
             </form>
             {result && !result.error && result.ticker && (
-              <button
-                onClick={() => handleGoToStock(result.ticker)}
-                className="w-full mt-2 text-left bg-gray-800/80 rounded-xl p-3 hover:bg-white/5 transition-colors border-0"
+              <div
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleGoToStock(result.ticker);
+                }}
+                className="w-full mt-2 text-left bg-gray-800/80 rounded-xl p-3 hover:bg-white/5 transition-colors cursor-pointer"
               >
                 <div className="flex items-center justify-between">
                   <div>
@@ -327,7 +333,7 @@ export default function Navbar() {
                   </div>
                   <p className="text-white font-medium">${result.current_price?.toFixed(2)}</p>
                 </div>
-              </button>
+              </div>
             )}
           </div>
         )}
