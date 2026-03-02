@@ -1386,9 +1386,6 @@ function WaveFunction3D({ holdings }) {
           <ChromaticAberration offset={[0.001, 0.001]} />
         </EffectComposer>
       </Canvas>
-      
-      {/* Fixed axis labels - DOM overlays that never rotate with camera */}
-      <AxisLabelsOverlay />
     </div>
   );
 }
