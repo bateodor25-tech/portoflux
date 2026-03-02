@@ -38,6 +38,41 @@ def clean_value(val):
     return val
 
 
+# Screener CSV path - for reading correct fundamentals
+def get_screener_data(ticker: str) -> dict:
+    """Get fundamentals from Screener CSV (most reliable data source)."""
+    from pathlib import Path
+    CSV_PATH = Path("/tmp/screener_data.csv")
+    
+    try:
+        if not CSV_PATH.exists():
+            return None
+        
+        df = pd.read_csv(CSV_PATH)
+        df['ticker'] = df['ticker'].str.upper()
+        
+        row = df[df['ticker'] == ticker.upper()]
+        if row.empty:
+            return None
+        
+        row = row.iloc[0]
+        
+        return {
+            'ticker': ticker.upper(),
+            'price': clean_value(row.get('price')),
+            'pb': clean_value(row.get('pb')),
+            'ps': clean_value(row.get('ps')),
+            'eps': clean_value(row.get('eps')),
+            'rev_growth': clean_value(row.get('rev_growth')),
+            'roe': clean_value(row.get('roe')),
+            'graham_upside': clean_value(row.get('graham_upside')),
+            'sector': row.get('sector'),
+        }
+    except Exception as e:
+        print(f"[STOCKS] Error reading screener data for {ticker}: {e}")
+        return None
+
+
 # Ticker variants for US stocks that might have different formats
 # Only US stocks are supported - international exchanges not needed
 TICKER_VARIANTS = {
@@ -747,15 +782,23 @@ def get_flux_score(
                 result["fcf_cagr"] = fcf_cagr_calculated
 
                 # ─── Graham Upside ───────────────────────────────────────
-                eps   = result.get("eps")
-                price = result.get("price")
-                g     = result.get("revenue_cagr")
-                if eps and price and price > 0 and g is not None:
-                    g_pct = g if abs(g) <= 100 else g / 100
-                    graham_val = eps * (8.5 + 2 * g_pct)
-                    result["graham_upside"] = (graham_val - price) / price * 100
+                # First try to get from Screener (most accurate)
+                screener_data = get_screener_data(tick)
+                if screener_data and screener_data.get("graham_upside") is not None:
+                    result["graham_upside"] = screener_data["graham_upside"]
                 else:
-                    result["graham_upside"] = None
+                    # Calculate from API data
+                    eps   = result.get("eps")
+                    price = result.get("price")
+                    g     = result.get("revenue_cagr")
+                    if eps and price and price > 0 and g is not None:
+                        g_pct = g if abs(g) <= 100 else g / 100
+                        # Cap growth at ±25% like Graham intended
+                        g_capped = max(-25.0, min(25.0, g_pct))
+                        graham_val = eps * (8.5 + 2 * g_capped)
+                        result["graham_upside"] = (graham_val - price) / price * 100
+                    else:
+                        result["graham_upside"] = None
 
             except Exception:
                 pass
@@ -1256,3 +1299,136 @@ def get_candles(
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Candle error: {str(e)}")
+
+# ─── BETA ENDPOINT ───────────────────────────────────────────
+
+@router.get("/{ticker}/beta")
+def get_beta(
+    ticker: str,
+    current_user: models.User = Depends(auth.get_current_user)
+):
+    """Calculate Beta from price history vs SPY (S&P 500 ETF)."""
+    try:
+        t = ticker.upper()
+        
+        # Try to get from Finnhub first
+        try:
+            metrics = finnhub_get("/stock/metric", {"symbol": t, "metric": "all"})
+            beta = metrics.get("metric", {}).get("beta")
+            if beta is not None and not np.isnan(beta):
+                return {"ticker": t, "beta": round(float(beta), 2), "source": "finnhub"}
+        except Exception:
+            pass
+        
+        # Calculate from price history
+        def get_prices_for_beta(symbol: str, days: int = 365) -> pd.Series:
+            try:
+                cutoff = datetime.now() - timedelta(days=days)
+                start_date = cutoff.strftime("%Y-%m-%d")
+                end_date = datetime.now().strftime("%Y-%m-%d")
+                headers = {"Authorization": f"api-key {SIMFIN_KEY}"}
+                
+                with httpx.Client(timeout=30) as client:
+                    res = client.get(
+                        f"{SIMFIN_BASE}/companies/prices/compact",
+                        params={"ticker": symbol, "start": start_date, "end": end_date},
+                        headers=headers,
+                    )
+                    data = res.json()
+                
+                if data and len(data) > 0:
+                    company_data = data[0]
+                    cols = company_data.get("columns", [])
+                    rows = company_data.get("data", [])
+                    
+                    if cols and rows:
+                        col_map = {c.lower(): i for i, c in enumerate(cols)}
+                        date_idx = col_map.get("date", 0)
+                        close_idx = None
+                        
+                        for name in ["adj. close", "close", "last closing price"]:
+                            if name in col_map:
+                                close_idx = col_map[name]
+                                break
+                        
+                        if close_idx is not None:
+                            series = {}
+                            for row in rows:
+                                try:
+                                    date_str = str(row[date_idx])
+                                    close_val = row[close_idx]
+                                    if close_val is not None:
+                                        date = datetime.strptime(date_str, "%Y-%m-%d")
+                                        series[date] = float(close_val)
+                                except (ValueError, IndexError, TypeError):
+                                    continue
+                            
+                            if len(series) >= 30:
+                                return pd.Series(series).sort_index()
+            except Exception:
+                pass
+            
+            # Fallback to Finnhub
+            try:
+                end_ts = int(datetime.now().timestamp())
+                start_ts = int((datetime.now() - timedelta(days=days + 30)).timestamp())
+                
+                with httpx.Client(timeout=15) as client:
+                    res = client.get(
+                        f"{FINNHUB_BASE}/stock/candle",
+                        params={
+                            "symbol": symbol,
+                            "resolution": "D",
+                            "from": start_ts,
+                            "to": end_ts,
+                            "token": FINNHUB_KEY
+                        }
+                    )
+                    data = res.json()
+                
+                if data.get("s") == "ok":
+                    timestamps = data.get("t", [])
+                    closes = data.get("c", [])
+                    
+                    series = {}
+                    for ts, close in zip(timestamps, closes):
+                        if close is not None:
+                            date = datetime.fromtimestamp(ts)
+                            series[date] = float(close)
+                    
+                    if len(series) >= 30:
+                        return pd.Series(series).sort_index()
+            except Exception:
+                pass
+            
+            return pd.Series(dtype=float)
+        
+        # Get prices for stock and SPY
+        stock_prices = get_prices_for_beta(t, 365)
+        spy_prices = get_prices_for_beta("SPY", 365)
+        
+        if stock_prices.empty or spy_prices.empty:
+            return {"ticker": t, "beta": None, "source": "none", "error": "Insufficient price data"}
+        
+        # Align dates
+        combined = pd.DataFrame({'stock': stock_prices, 'spy': spy_prices}).dropna()
+        if len(combined) < 30:
+            return {"ticker": t, "beta": None, "source": "none", "error": "Insufficient overlapping data"}
+        
+        # Calculate daily returns
+        stock_returns = combined['stock'].pct_change().dropna()
+        spy_returns = combined['spy'].pct_change().dropna()
+        
+        # Calculate beta
+        covariance = stock_returns.cov(spy_returns)
+        spy_variance = spy_returns.var()
+        
+        if spy_variance == 0:
+            return {"ticker": t, "beta": None, "source": "none", "error": "Cannot calculate beta"}
+        
+        beta = covariance / spy_variance
+        
+        return {"ticker": t, "beta": round(beta, 2), "source": "calculated"}
+    
+    except Exception as e:
+        return {"ticker": ticker.upper(), "beta": None, "source": "error", "error": str(e)}
