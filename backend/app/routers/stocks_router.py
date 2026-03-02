@@ -734,7 +734,16 @@ def get_flux_score(
             except Exception:
                 peers_data.append({"ticker": tick})
 
-        def percentile_rank(all_vals: list, target_val, inverted=False) -> float:
+        def percentile_rank(all_vals: list, target_val, inverted=False, allow_negative=False) -> float:
+            """
+            Calculate percentile rank (0-100) for target_val among all_vals.
+            
+            Args:
+                all_vals: List of values from all peers
+                target_val: The value to rank
+                inverted: If True, lower values get higher ranks (for P/B, P/S)
+                allow_negative: If False, negative target values get rank 0 (for Graham, ROIC)
+            """
             valid = []
             for v in all_vals:
                 if v is None:
@@ -753,11 +762,43 @@ def get_flux_score(
                 tv = float(target_val)
             except (TypeError, ValueError):
                 return None
-
+            
+            # For metrics where negative values are "bad", give 0 rank to negatives
+            # But still allow them in the valid pool for percentile calculation
+            if not allow_negative and tv < 0:
+                # Negative values get rank based on how negative they are
+                # Most negative gets 0, values near 0 get proportional rank
+                min_val = min(valid)
+                if min_val < 0:
+                    # Normalize negative range: most negative = 0, 0 = 50 (if no positive)
+                    max_neg = 0
+                    if tv <= min_val:
+                        return 0.0
+                    rank = (tv - min_val) / (max_neg - min_val) * 50
+                    return round(rank, 2)
+                else:
+                    # All peers are positive, this negative value gets 0
+                    return 0.0
+            
+            # Calculate percentile using min-max normalization
+            min_val = min(valid)
+            max_val = max(valid)
+            
+            if max_val == min_val:
+                # All values are the same
+                return 50.0
+            
             if inverted:
-                rank = sum(1 for v in valid if v >= tv) / len(valid) * 100
+                # For P/B, P/S: lower is better
+                # min_val should get rank 100, max_val should get rank 0
+                rank = (max_val - tv) / (max_val - min_val) * 100
             else:
-                rank = sum(1 for v in valid if v <= tv) / len(valid) * 100
+                # For Graham, Revenue, ROIC, Momentum: higher is better
+                # max_val should get rank 100, min_val should get rank 0
+                rank = (tv - min_val) / (max_val - min_val) * 100
+            
+            # Clamp between 0 and 100
+            rank = max(0, min(100, rank))
             return round(rank, 2)
 
         target = next((d for d in peers_data if d["ticker"] == t), None)

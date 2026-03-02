@@ -925,12 +925,12 @@ function CorrelationMatrix3D({ correlations, tickers, t }) {
 // 3D PULSE VISUALIZATION - Energy Pillars representing stock vitality
 // Each pillar pulses with intensity based on Flux Score
 // =============================================================================
-// X = Risk (Volatility), Z = Return (1Y), Y = Flux Score
+// X = Volatility (Std Dev), Z = Return (1Y), Y = Flux Score
 // =============================================================================
 
-// Calculate volatility from price history
+// Calculate volatility (annualized standard deviation) from price history
 function calculateVolatility(prices) {
-  if (!prices || prices.length < 2) return 0.5;
+  if (!prices || prices.length < 2) return null; // Return null if no data
   const returns = [];
   for (let i = 1; i < prices.length; i++) {
     returns.push((prices[i] - prices[i-1]) / prices[i-1]);
@@ -938,7 +938,8 @@ function calculateVolatility(prices) {
   const mean = returns.reduce((a, b) => a + b, 0) / returns.length;
   const variance = returns.reduce((a, b) => a + Math.pow(b - mean, 2), 0) / returns.length;
   const volatility = Math.sqrt(variance) * Math.sqrt(252); // Annualized
-  return Math.min(Math.max(volatility, 0), 1); // Normalize to 0-1
+  // Return actual volatility (e.g., 0.25 for 25%), not normalized
+  return Math.max(0, volatility);
 }
 
 // Calculate 1-year return from price history
@@ -1064,8 +1065,10 @@ function StockPillar({ x, z, fluxScore, risk, return_, ticker, isHovered, onHove
             <div className="text-white font-bold mb-2">{ticker}</div>
             <div className="space-y-1 text-xs">
               <div className="flex justify-between">
-                <span className="text-gray-500">Risk (X):</span>
-                <span className="text-orange-400">{(risk * 100).toFixed(1)}%</span>
+                <span className="text-gray-500">Volatility (X):</span>
+                <span className={risk != null ? 'text-orange-400' : 'text-gray-500'}>
+                  {risk != null ? `${(risk * 100).toFixed(1)}%` : 'No data'}
+                </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-gray-500">Return (Z):</span>
@@ -1194,12 +1197,12 @@ function PulseView({ holdings, isDemoMode }) {
           };
         } catch (err) {
           console.error(`Error fetching data for ${h.ticker}:`, err);
-          // Fallback values
+          // Fallback values - use null for missing volatility data
           const fallbackFlux = h.pnl_percent != null ? Math.max(0, Math.min(100, 50 + h.pnl_percent)) : 50;
           data[h.ticker] = {
             fluxScore: fallbackFlux / 100,
-            risk: 0.3,
-            return_: h.pnl_percent / 100
+            risk: null,  // No volatility data available
+            return_: h.pnl_percent != null ? h.pnl_percent / 100 : 0
           };
         }
       }));
@@ -1235,15 +1238,24 @@ function PulseView({ holdings, isDemoMode }) {
     return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
   }, []);
   
-  // Position stocks: X=Risk, Z=Return, Y=Flux
+  // Position stocks: X=Volatility, Z=Return, Y=Flux
   const stocks = useMemo(() => {
     if (!holdings?.length) return [];
     
     return holdings.map((h) => {
-      const data = stockData[h.ticker] || { risk: 0.3, return_: 0, fluxScore: 0.5 };
+      const data = stockData[h.ticker] || { risk: null, return_: 0, fluxScore: 0.5 };
       
-      // X axis = Risk (volatility), centered around 0
-      const x = (data.risk - 0.5) * 16; // Range -8 to 8
+      // X axis = Volatility (annualized std dev), typically 0.10 to 1.0 (10% to 100%)
+      // Normalize for visualization: typical range 0.15-0.80 mapped to -8 to 8
+      let x;
+      if (data.risk === null || data.risk === undefined) {
+        // No data - place in center with slight random offset
+        x = (Math.random() - 0.5) * 2;
+      } else {
+        // Map volatility 0.15-0.80 to range -6 to 6
+        const normalizedVol = Math.min(Math.max(data.risk, 0.10), 1.0);
+        x = (normalizedVol - 0.45) * 16; // 0.45 is center, range approx -5.6 to 8.8
+      }
       
       // Z axis = Return, centered around 0
       const z = data.return_ * 8; // Range -8 to 8
@@ -1289,8 +1301,10 @@ function PulseView({ holdings, isDemoMode }) {
             </div>
             <div className="space-y-2 text-sm">
               <div className="flex justify-between items-center">
-                <span className="text-gray-500">Risk (X):</span>
-                <span className="text-orange-400 font-mono">{(hoveredStock.risk * 100).toFixed(1)}%</span>
+                <span className="text-gray-500">Volatility (X):</span>
+                <span className={hoveredStock.risk != null ? 'text-orange-400 font-mono' : 'text-gray-500 font-mono'}>
+                  {hoveredStock.risk != null ? `${(hoveredStock.risk * 100).toFixed(1)}%` : 'No data'}
+                </span>
               </div>
               <div className="flex justify-between items-center">
                 <span className="text-gray-500">Return (Z):</span>
@@ -1310,7 +1324,7 @@ function PulseView({ holdings, isDemoMode }) {
             <div className="space-y-2 text-xs">
               <div className="flex items-center gap-2">
                 <span className="w-8 h-0.5 bg-orange-500 rounded" />
-                <span className="text-gray-500">X = Risk (Vol)</span>
+                <span className="text-gray-500">X = Volatility</span>
               </div>
               <div className="flex items-center gap-2">
                 <span className="w-8 h-0.5 bg-emerald-500 rounded" />

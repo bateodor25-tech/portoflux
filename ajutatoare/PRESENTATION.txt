@@ -1,0 +1,332 @@
+================================================================================
+                            PORTOFLUX
+                    Financial Portfolio Intelligence Platform
+================================================================================
+
+OVERVIEW
+--------
+PortoFlux is a comprehensive financial portfolio management and analysis platform 
+designed for investors who want data-driven insights into their investments. 
+The platform combines traditional portfolio tracking with advanced analytics, 
+3D visualizations, and an innovative "Flux Score" valuation system.
+
+TECHNOLOGY STACK
+----------------
+Frontend:
+  - React + Vite (modern, fast build tool)
+  - Tailwind CSS (utility-first styling)
+  - Three.js + @react-three/fiber + @react-three/drei (3D visualizations)
+  - Recharts (charts and graphs)
+  - Lucide React (icons)
+  
+Backend:
+  - FastAPI (Python high-performance framework)
+  - PostgreSQL (database)
+  - Finnhub API (market data)
+  - SimFin API (fundamental data)
+  
+Authentication:
+  - Firebase Authentication
+  
+Deployment:
+  - Frontend: Vercel
+  - Backend: Render/Railway
+
+================================================================================
+                           CORE FEATURES
+================================================================================
+
+1. PORTFOLIO MANAGEMENT (Dashboard)
+-----------------------------------
+- Create and manage multiple portfolios
+- Track holdings with real-time price updates
+- View total value, cost basis, and P&L
+- Transaction history with buy/sell tracking
+- Sector allocation visualization
+- Portfolio weight analysis
+
+2. ADVANCED ANALYTICS (Analysis Page)
+-------------------------------------
+Performance Metrics:
+  - Annual Return
+  - Volatility
+  - Sharpe Ratio
+  - Beta (market correlation)
+  - Alpha (excess return)
+  - Sortino Ratio
+  - Max Drawdown
+  - VaR 95% (Value at Risk)
+  - Calmar Ratio
+
+Monte Carlo Simulation:
+  - Bootstrap resampling from historical returns
+  - Portfolio value distribution projections
+  - Profit probability calculations
+  - P5/P50/P95 scenario analysis
+  - Configurable simulation horizon (6M/1Y/2Y)
+
+Markowitz Efficient Frontier:
+  - Modern Portfolio Theory optimization
+  - Current vs Optimal portfolio comparison
+  - Max Sharpe Ratio portfolio
+  - Min Volatility portfolio
+  - Interactive efficient frontier visualization
+  - Recommended weights comparison
+
+3. FLUX FIELD (3D Visualization)
+--------------------------------
+Three Interactive Views:
+
+A. Constellation Map (Space View)
+   - 3D force-directed graph of portfolio stocks
+   - Stocks positioned by correlation strength
+   - Color-coded by P&L (green/red/neutral)
+   - Animated connections showing correlations
+   - Interactive node hovering and selection
+
+B. Correlation Matrix (3D)
+   - Visual correlation heatmap in 3D space
+   - Strength indicators (Very High/High/Low)
+   - Helps identify diversification opportunities
+
+C. Pulse View (Flux Score 3D)
+   - 3D pillar visualization with BEC aesthetics
+   - X-axis: Risk (Volatility)
+   - Z-axis: Return (1-Year)
+   - Y-axis: Flux Score
+   - Glowing pillars with energy field effects
+   - Auto-rotation and fullscreen support
+
+4. FLUX SCORE SYSTEM
+--------------------
+An innovative stock valuation metric combining:
+
+VALUE Component (50% weight):
+  - Graham Upside (Benjamin Graham formula)
+  - P/B Ratio (inverted - lower is better)
+  - P/S Ratio (inverted - lower is better)
+
+GROWTH Component (50% weight):
+  - Revenue Growth (YoY)
+  - ROIC (Return on Invested Capital)
+  - Momentum (6M + 12M price performance)
+
+Calculation:
+  - Each metric converted to percentile (0-100) vs sector peers
+  - P/B and P/S inverted (lower values = higher rank)
+  - Missing metrics excluded from calculation
+  - Final score: 0-100 (higher = better)
+
+Badges:
+  - Strong Buy (80-100)
+  - Bullish (60-79)
+  - Neutral (40-59)
+  - Bearish (20-39)
+  - Avoid (0-19)
+
+5. STOCK SCREENER
+-----------------
+- S&P 500 companies database
+- Real-time filtering by:
+  * Market Cap
+  * P/E, P/B, P/S ratios
+  * Revenue Growth
+  * ROE
+  * Graham Upside
+  * Gross Margin
+- Sortable columns
+- Flux Score calculation on-demand
+- Save custom screeners
+- Live price updates
+
+6. STOCK DETAIL PAGE
+--------------------
+- Real-time price and key statistics
+- Historical price charts (1W to 5Y)
+- Technical signals
+- Fundamental data:
+  * Market Cap, P/E, Forward P/E
+  * P/B, EPS, Revenue
+  * Profit Margin, ROE, Beta
+  * Dividend Yield
+  * 52W High/Low
+- Flux Score with detailed breakdown
+- Company news (last 30 days)
+- Add to watchlist functionality
+
+7. WATCHLIST
+------------
+- Track favorite stocks without owning them
+- Price alerts (above/below target)
+- Visual status indicators (hit/waiting)
+- Day change tracking
+- Target price monitoring
+
+8. MULTI-LANGUAGE SUPPORT
+--------------------------
+- English (EN)
+- Romanian (RO)
+- Full translation coverage
+- Easy to add new languages
+
+================================================================================
+                           USER EXPERIENCE
+================================================================================
+
+AUTHENTICATION
+--------------
+- Email/password registration and login
+- Google OAuth integration
+- Password reset via email
+- Secure Firebase authentication
+
+DEMO MODE
+---------
+- Full access without registration
+- Demo portfolio pre-loaded (AAPL, MSFT, GOOGL, NVDA, META, TSLA)
+- Random data in Pulse view for visualization
+- Clear demo mode indicators
+- Prompts to register/login for real data
+
+RESPONSIVE DESIGN
+-----------------
+- Mobile-first approach
+- Responsive navigation with mobile menu
+- Adaptive charts and tables
+- Touch-friendly 3D interactions
+- Optimized for all screen sizes
+
+PERFORMANCE
+-----------
+- Cached Flux Score results (5-minute TTL)
+- Optimized 3D rendering with React Three Fiber
+- Lazy loading for heavy components
+- Efficient API calls with error handling
+
+================================================================================
+                           DATA SOURCES
+================================================================================
+
+Finnhub API:
+  - Real-time stock prices
+  - Company profiles and fundamentals
+  - News feeds
+  - Technical indicators
+  - Peer comparison data
+
+SimFin API:
+  - Financial statements (Income, Balance Sheet, Cash Flow)
+  - Ratios and metrics
+  - Historical prices
+  - Bulk data for screener
+
+================================================================================
+                           UNIQUE SELLING POINTS
+================================================================================
+
+1. FLUX SCORE
+   - Proprietary valuation algorithm
+   - Sector-relative comparison (fair comparison)
+   - Combines value and growth factors
+   - Based on Benjamin Graham principles
+
+2. 3D VISUALIZATIONS
+   - Industry-leading Three.js implementation
+   - Three distinct visual perspectives
+   - Interactive and immersive experience
+   - BEC (Bose-Einstein Condensate) aesthetic
+
+3. ADVANCED ANALYTICS
+   - Monte Carlo simulation for risk assessment
+   - Markowitz optimization for portfolio efficiency
+   - Comprehensive risk metrics
+   - Professional-grade analysis tools
+
+4. USER-FRIENDLY
+   - No financial expertise required
+   - Visual explanations for all metrics
+   - Demo mode for exploration
+   - Bilingual support
+
+================================================================================
+                           USE CASES
+================================================================================
+
+FOR BEGINNER INVESTORS:
+  - Track first portfolio
+  - Learn about diversification via Correlation Matrix
+  - Understand stock valuation via Flux Score
+  - Demo mode to explore without risk
+
+FOR EXPERIENCED INVESTORS:
+  - Advanced portfolio optimization
+  - Risk assessment via Monte Carlo
+  - Efficient Frontier analysis
+  - Sector-based stock screening
+
+FOR TRADERS:
+  - Real-time price tracking
+  - Watchlist with price alerts
+  - Momentum analysis
+  - Technical signal monitoring
+
+================================================================================
+                           FUTURE ROADMAP
+================================================================================
+
+Potential Enhancements:
+  - AI-powered investment recommendations
+  - Crypto portfolio tracking
+  - Dividend tracking and calendar
+  - Tax reporting features
+  - Social features (share portfolios)
+  - Mobile app (React Native)
+  - More language support
+  - Options trading support
+
+================================================================================
+                           TECHNICAL HIGHLIGHTS
+================================================================================
+
+ARCHITECTURE:
+  - Clean separation of concerns
+  - RESTful API design
+  - Component-based React architecture
+  - Custom hooks for reusability
+
+3D GRAPHICS:
+  - Custom shader effects
+  - Post-processing (Bloom, Chromatic Aberration)
+  - Optimized rendering with instancing
+  - Smooth animations at 60fps
+
+DATA HANDLING:
+  - Graceful error handling
+  - Fallback values for missing data
+  - Caching for performance
+  - Rate limiting compliance
+
+SECURITY:
+  - Firebase Authentication
+  - JWT token-based API security
+  - No sensitive data in frontend
+  - HTTPS-only communication
+
+================================================================================
+                              CONCLUSION
+================================================================================
+
+PortoFlux represents a new generation of investment platforms that combines:
+- Professional-grade analytics
+- Stunning 3D visualizations
+- User-friendly interface
+- Innovative proprietary metrics (Flux Score)
+- Accessibility for all investor levels
+
+The platform successfully bridges the gap between complex financial analysis 
+tools and everyday investors, making sophisticated portfolio management 
+accessible to everyone.
+
+================================================================================
+                          END OF PRESENTATION
+================================================================================
