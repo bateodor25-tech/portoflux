@@ -1157,7 +1157,7 @@ function PulseView({ holdings }) {
         try {
           // Fetch flux score
           const fluxRes = await stockService.getFluxScore(h.ticker);
-          const fluxScore = fluxRes.data?.flux_score || 50;
+          const fluxScore = fluxRes.data?.flux_score ?? 50; // Use ?? not || to allow 0 values
           
           // Fetch 1-year history for volatility and return
           const historyRes = await stockService.getHistory(h.ticker, '1y');
@@ -1173,9 +1173,10 @@ function PulseView({ holdings }) {
           };
         } catch (err) {
           console.error(`Error fetching data for ${h.ticker}:`, err);
-          // Fallback values
+          // Fallback values - use holding's P&L as proxy for flux score
+          const fallbackFlux = h.pnl_percent != null ? Math.max(0, Math.min(100, 50 + h.pnl_percent)) : 50;
           data[h.ticker] = {
-            fluxScore: 0.5,
+            fluxScore: fallbackFlux / 100,
             risk: 0.3,
             return_: h.pnl_percent / 100
           };

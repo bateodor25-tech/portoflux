@@ -77,10 +77,19 @@ export default function Navbar() {
   };
 
   const handleGoToStock = (ticker) => {
+    if (!ticker) return;
     setQuery('');
     setShowDropdown(false);
     setResult(null);
     navigate(`/stock/${ticker}`);
+  };
+  
+  // Handle Enter key in search input
+  const handleKeyDown = (e) => {
+    if (e.key === 'Enter' && result?.ticker && !searching) {
+      e.preventDefault();
+      handleGoToStock(result.ticker);
+    }
   };
 
   const handleLogout = () => {
@@ -143,6 +152,7 @@ export default function Navbar() {
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value.toUpperCase())}
+                onKeyDown={handleKeyDown}
                 placeholder={t('nav.search')}
                 className="w-full bg-gray-800/80 border border-gray-700 rounded-xl pl-10 pr-12 py-2 text-white text-sm placeholder-gray-500 
                   focus:outline-none focus:border-emerald-500/50 focus:bg-gray-800 focus:ring-2 focus:ring-emerald-500/20 
@@ -175,12 +185,9 @@ export default function Navbar() {
                   <p className="text-red-400 text-sm py-2">{result.error}</p>
                 )}
                 {result && !result.error && result.ticker && (
-                  <div
+                  <button
                     onClick={() => handleGoToStock(result.ticker)}
-                    className="w-full text-left hover:bg-white/5 rounded-xl p-3 transition-all duration-200 group cursor-pointer"
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(e) => e.key === 'Enter' && handleGoToStock(result.ticker)}
+                    className="w-full text-left hover:bg-white/5 rounded-xl p-3 transition-all duration-200 group cursor-pointer bg-transparent border-0"
                   >
                     <div className="flex items-center justify-between">
                       <div>
@@ -195,7 +202,7 @@ export default function Navbar() {
                         <span className="text-xs text-emerald-400">Click to view →</span>
                       </div>
                     </div>
-                  </div>
+                  </button>
                 )}
               </div>
             )}
@@ -293,6 +300,7 @@ export default function Navbar() {
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value.toUpperCase())}
+                onKeyDown={handleKeyDown}
                 placeholder={t('nav.search')}
                 className="w-full bg-gray-800/80 border border-gray-700 rounded-xl pl-10 pr-12 py-2.5 text-white text-sm placeholder-gray-500 
                   focus:outline-none focus:border-emerald-500/50 focus:ring-2 focus:ring-emerald-500/20"
@@ -307,10 +315,10 @@ export default function Navbar() {
                 {searching ? <div className="w-3 h-3 border border-white/30 border-t-white rounded-full animate-spin" /> : 'GO'}
               </button>
             </form>
-            {result && !result.error && (
+            {result && !result.error && result.ticker && (
               <button
                 onClick={() => handleGoToStock(result.ticker)}
-                className="w-full mt-2 text-left bg-gray-800/80 rounded-xl p-3 hover:bg-white/5 transition-colors"
+                className="w-full mt-2 text-left bg-gray-800/80 rounded-xl p-3 hover:bg-white/5 transition-colors border-0"
               >
                 <div className="flex items-center justify-between">
                   <div>
