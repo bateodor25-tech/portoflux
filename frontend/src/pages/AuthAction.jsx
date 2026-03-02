@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
+import { useTranslation } from '../context/LanguageContext.jsx';
 
 // This page handles Firebase auth redirects (password reset, email verification, etc.)
 // and redirects to our custom pages
 export default function AuthAction() {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [error, setError] = useState('');
@@ -46,7 +48,7 @@ export default function AuthAction() {
             onClick={() => navigate('/login')}
             className="text-emerald-400 hover:text-emerald-300"
           >
-            Go to Login
+            {t('auth.goToLogin')}
           </button>
         </div>
       </div>

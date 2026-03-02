@@ -28,7 +28,7 @@ export default function Navbar() {
     { path: '/watchlist',    label: t('nav.watchlist') },
     { path: '/analysis',     label: t('nav.analysis') },
     { path: '/fluxfield',    label: t('nav.fluxfield') },
-    { path: '/screener',     label: 'Screener demo' },
+    { path: '/screener',     label: t('nav.screenerDemo') },
   ];
 
   // Scroll listener for sticky effect
@@ -295,7 +295,7 @@ export default function Navbar() {
                     shadow-lg shadow-emerald-500/20 hover:shadow-emerald-500/40 hover:scale-105"
                 >
                   <span className="hidden sm:inline">{t('nav.register') || 'Register'}</span>
-                  <span className="sm:hidden">Sign Up</span>
+                  <span className="sm:inline">{t('nav.register')}</span>
                 </Link>
               </div>
             )}

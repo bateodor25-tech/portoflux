@@ -272,13 +272,13 @@ export default function Stock() {
                     {showLoginPrompt && (
                       <div className="absolute right-0 top-full mt-2 w-64 bg-gray-900/95 backdrop-blur-xl border border-gray-700 rounded-xl shadow-2xl z-50 p-4 animate-in fade-in slide-in-from-top-2 duration-200">
                         <p className="text-white text-sm font-medium mb-2">Sign in to use watchlist</p>
-                        <p className="text-gray-500 text-xs mb-3">Create an account to track your favorite stocks</p>
+                        <p className="text-gray-500 text-xs mb-3">{t('auth.createAccountPrompt')}</p>
                         <div className="flex gap-2">
                           <Link to="/login" className="flex-1 bg-gray-800 hover:bg-gray-700 text-white text-xs px-3 py-2 rounded-lg transition text-center">
-                            Sign In
+                            {t('auth.signIn')}
                           </Link>
                           <Link to="/register" className="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white text-xs px-3 py-2 rounded-lg transition text-center">
-                            Sign Up
+                            {t('auth.signUp')}
                           </Link>
                         </div>
                       </div>

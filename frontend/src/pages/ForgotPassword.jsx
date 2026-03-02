@@ -53,7 +53,7 @@ export default function ForgotPassword() {
               className="inline-flex items-center gap-2 text-emerald-400 hover:text-emerald-300 transition-colors"
             >
               <ArrowLeft className="w-4 h-4" />
-              Back to Login
+              {t('auth.backToLogin')}
             </Link>
           </div>
         </div>
@@ -129,7 +129,7 @@ export default function ForgotPassword() {
               className="inline-flex items-center gap-2 text-gray-400 hover:text-white transition-colors text-sm"
             >
               <ArrowLeft className="w-4 h-4" />
-              Back to Login
+              {t('auth.backToLogin')}
             </Link>
           </div>
         </div>

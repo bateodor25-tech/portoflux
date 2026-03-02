@@ -126,7 +126,7 @@ export default function Watchlist() {
               className="bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 hover:to-emerald-400 
                 text-white px-8 py-4 rounded-xl transition-all duration-200 font-medium
                 shadow-lg shadow-emerald-500/20 hover:shadow-emerald-500/40 hover:scale-105 inline-block">
-              Sign Up Free
+              {t('auth.signUpFree')}
             </Link>
           </div>
         </div>

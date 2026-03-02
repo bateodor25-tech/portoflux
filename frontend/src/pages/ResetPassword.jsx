@@ -142,7 +142,7 @@ export default function ResetPassword() {
               to="/login" 
               className="inline-block bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 hover:to-emerald-400 text-white px-8 py-3 rounded-xl font-medium transition-all shadow-lg shadow-emerald-500/20 hover:shadow-emerald-500/40"
             >
-              Go to Login
+              {t('auth.goToLogin')}
             </Link>
           </div>
         </div>
