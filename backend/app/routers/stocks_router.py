@@ -456,47 +456,8 @@ def get_flux_score(
         def fetch_fundamentals(tick: str) -> dict:
             result = {"ticker": tick}
             try:
-                try:
-                    q = finnhub_get("/quote", {"symbol": tick})
-                    result["price"] = clean_value(q.get("c"))
-                except Exception:
-                    result["price"] = None
-
-                fh_metrics = {}
-                try:
-                    m = finnhub_get("/stock/metric", {"symbol": tick, "metric": "all"})
-                    fh_metrics = m.get("metric", {})
-                except Exception:
-                    pass
-
-                def fh(key, *keys):
-                    for k in [key] + list(keys):
-                        v = fh_metrics.get(k)
-                        if v is not None:
-                            try:
-                                f = float(v)
-                                if not (np.isnan(f) or np.isinf(f)):
-                                    return f
-                            except (TypeError, ValueError):
-                                continue
-                    return None
-
-                result["pb"] = fh("pbQuarterly", "pb")
-                result["ps"] = fh("psTTM", "ps")
-                result["eps"] = fh("epsBasicExclExtraItemsTTM", "epsTTM", "epsInclExtraItemsTTM")
-
-                rev_growth_raw = fh("revenueGrowthTTMYoy", "revenueGrowth5Y")
-                if rev_growth_raw is not None:
-                    result["revenue_cagr"] = rev_growth_raw if abs(rev_growth_raw) > 1 else rev_growth_raw * 100
-                else:
-                    result["revenue_cagr"] = None
-
-                roe_raw = fh("roeTTM", "roe5Y")
-                if roe_raw is not None:
-                    result["roic"] = roe_raw if abs(roe_raw) > 1 else roe_raw * 100
-                else:
-                    result["roic"] = None
-
+                # ─── SimFin: sursa primara pentru metrici ─────────────────
+                ratio_data = {}
                 try:
                     sf_ratios = simfin_get("/companies/ratios/compact", {"ticker": tick})
                     if sf_ratios and len(sf_ratios) > 0:
@@ -504,50 +465,78 @@ def get_flux_score(
                         cols = r.get("columns", [])
                         rows = r.get("data", [])
                         if cols and rows:
-                            rd = dict(zip(cols, rows[-1]))
-
-                            for key in ["Return on Invested Capital", "ROIC", "Return on Equity"]:
-                                v = rd.get(key)
-                                if v is not None:
-                                    try:
-                                        fv = float(v)
-                                        if not (np.isnan(fv) or np.isinf(fv)):
-                                            result["roic"] = fv if abs(fv) > 1 else fv * 100
-                                            break
-                                    except (TypeError, ValueError):
-                                        continue
-
-                            for key in ["Revenue Growth (YoY)", "Revenue Growth"]:
-                                v = rd.get(key)
-                                if v is not None:
-                                    try:
-                                        fv = float(v)
-                                        if not (np.isnan(fv) or np.isinf(fv)):
-                                            result["revenue_cagr"] = fv if abs(fv) > 1 else fv * 100
-                                            break
-                                    except (TypeError, ValueError):
-                                        continue
-
-                            for sf_key, res_key in [("P/B", "pb"), ("Price to Book Value", "pb"),
-                                                     ("P/S", "ps"), ("Price to Sales", "ps")]:
-                                if result.get(res_key) is None:
-                                    v = rd.get(sf_key)
-                                    if v is not None:
-                                        try:
-                                            fv = float(v)
-                                            if not (np.isnan(fv) or np.isinf(fv)):
-                                                result[res_key] = fv
-                                        except (TypeError, ValueError):
-                                            pass
+                            ratio_data = dict(zip(cols, rows[-1]))
                 except Exception:
                     pass
 
-                eps_growth_raw = fh("epsGrowthTTMYoy", "epsGrowth3Y", "epsGrowth5Y")
-                if eps_growth_raw is not None:
-                    result["eps_growth"] = eps_growth_raw if abs(eps_growth_raw) > 1 else eps_growth_raw * 100
-                else:
-                    result["eps_growth"] = None
+                # ─── SimFin: Income Statement TTM pentru EPS ──────────────
+                pl_data, pl_prev = {}, {}
+                try:
+                    sf_pl = simfin_get("/companies/statements/compact", {
+                        "ticker": tick, "statements": "pl", "period": "ttm"
+                    })
+                    if sf_pl and len(sf_pl) > 0:
+                        stmt = sf_pl[0]
+                        cols = stmt.get("columns", [])
+                        rows = stmt.get("data", [])
+                        if cols and rows:
+                            pl_data = dict(zip(cols, rows[-1]))
+                            if len(rows) >= 2:
+                                pl_prev = dict(zip(cols, rows[-2]))
+                except Exception:
+                    pass
 
+                def safe_float(src, *keys):
+                    for key in keys:
+                        val = src.get(key)
+                        if val is not None:
+                            try:
+                                v = float(val)
+                                if not (np.isnan(v) or np.isinf(v)):
+                                    return v
+                            except (TypeError, ValueError):
+                                continue
+                    return None
+
+                def get_num(*keys):
+                    for src in [ratio_data, pl_data]:
+                        v = safe_float(src, *keys)
+                        if v is not None:
+                            return v
+                    return None
+
+                # ─── Finnhub: doar pentru pret (cel mai fiabil) ───────────
+                try:
+                    q = finnhub_get("/quote", {"symbol": tick})
+                    result["price"] = clean_value(q.get("c"))
+                except Exception:
+                    result["price"] = None
+
+                # ─── Extrage metrici din SimFin ──────────────────────────
+                result["pb"] = get_num("P/B", "Price to Book Value")
+                result["ps"] = get_num("P/S", "Price to Sales")
+                result["roic"] = get_num("Return on Invested Capital", "ROIC", "Return on Equity", "ROE")
+                result["revenue_cagr"] = get_num("Revenue Growth (YoY)", "Revenue Growth")
+                result["eps"] = get_num("EPS Diluted", "EPS", "epsDiluted")
+
+                # ─── EPS Growth YoY din SimFin statements ─────────────────
+                eps_curr = safe_float(pl_data, "EPS Diluted", "EPS")
+                eps_prev = safe_float(pl_prev, "EPS Diluted", "EPS")
+                if eps_curr and eps_prev and eps_prev != 0:
+                    result["eps_growth"] = (eps_curr / eps_prev - 1) * 100
+                else:
+                    # Fallback: Finnhub eps growth
+                    try:
+                        m = finnhub_get("/stock/metric", {"symbol": tick, "metric": "all"})
+                        fh_metrics = m.get("metric", {})
+                        eps_growth_raw = fh_metrics.get("epsGrowthTTMYoy") or fh_metrics.get("epsGrowth5Y")
+                        if eps_growth_raw is not None:
+                            fg = float(eps_growth_raw)
+                            result["eps_growth"] = fg if abs(fg) > 1 else fg * 100
+                    except Exception:
+                        result["eps_growth"] = None
+
+                # ─── Graham Upside ───────────────────────────────────────
                 eps   = result.get("eps")
                 price = result.get("price")
                 g     = result.get("revenue_cagr")

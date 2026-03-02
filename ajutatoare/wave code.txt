@@ -1,0 +1,335 @@
+import { useRef, useState, useMemo } from 'react';
+import { Canvas, useFrame } from '@react-three/fiber';
+import { OrbitControls, Html, Stars, Text } from '@react-three/drei';
+import * as THREE from 'three';
+import type { Stock } from '@/data/portfolio';
+import { sectorColors, getRiskCategory } from '@/data/portfolio';
+
+interface RiskPeakProps {
+  stock: Stock;
+  x: number;
+  z: number;
+  isSelected: boolean;
+  onClick: () => void;
+  hovered: boolean;
+  onHover: (hovered: boolean) => void;
+}
+
+function RiskPeak({ stock, x, z, isSelected, onClick, hovered, onHover }: RiskPeakProps) {
+  const meshRef = useRef<THREE.Mesh>(null);
+  const color = sectorColors[stock.sector] || '#ffffff';
+  
+  // Height represents risk level
+  const height = (stock.volatility / 100) * 4;
+  const baseSize = Math.max(0.3, Math.min(0.8, stock.position / 250));
+  
+  useFrame((state) => {
+    if (meshRef.current) {
+      // Pulsing effect based on volatility
+      const pulse = 1 + Math.sin(state.clock.elapsedTime * 3 + stock.volatility * 0.1) * 0.1;
+      meshRef.current.scale.set(1, pulse, 1);
+    }
+  });
+
+  return (
+    <group position={[x, height / 2, z]}>
+      {/* Risk peak */}
+      <mesh 
+        ref={meshRef}
+        onClick={onClick}
+        onPointerOver={() => onHover(true)}
+        onPointerOut={() => onHover(false)}
+      >
+        <coneGeometry args={[baseSize, height, 8]} />
+        <meshStandardMaterial 
+          color={color}
+          emissive={color}
+          emissiveIntensity={0.3}
+          roughness={0.4}
+          metalness={0.6}
+          transparent
+          opacity={0.9}
+        />
+      </mesh>
+      
+      {/* Base glow */}
+      <mesh position={[0, -height / 2 + 0.05, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <circleGeometry args={[baseSize * 1.5, 32]} />
+        <meshBasicMaterial 
+          color={color} 
+          transparent 
+          opacity={0.2}
+        />
+      </mesh>
+      
+      {/* Selection indicator */}
+      {(isSelected || hovered) && (
+        <mesh position={[0, height / 2 + 0.2, 0]}>
+          <sphereGeometry args={[0.1, 8, 8]} />
+          <meshBasicMaterial color="#ffffff" />
+        </mesh>
+      )}
+      
+      {/* Label */}
+      {(isSelected || hovered) && (
+        <Html distanceFactor={8} position={[0, height / 2 + 0.5, 0]}>
+          <div className="bg-slate-900/95 border border-slate-700 rounded-lg px-3 py-2 whitespace-nowrap pointer-events-none">
+            <div className="text-emerald-400 font-bold">{stock.symbol}</div>
+            <div className="text-slate-400 text-xs">{getRiskCategory(stock.volatility)}</div>
+            <div className="text-amber-400 text-xs">Volatility: {stock.volatility.toFixed(1)}%</div>
+          </div>
+        </Html>
+      )}
+    </group>
+  );
+}
+
+interface RiskSurfaceProps {
+  stocks: Stock[];
+}
+
+function RiskSurface({ stocks }: RiskSurfaceProps) {
+  const meshRef = useRef<THREE.Mesh>(null);
+  
+  // Create a risk surface based on stock positions
+  const geometry = useMemo(() => {
+    const geo = new THREE.PlaneGeometry(10, 10, 32, 32);
+    const positions = geo.attributes.position.array as Float32Array;
+    
+    for (let i = 0; i < positions.length; i += 3) {
+      const x = positions[i];
+      const z = positions[i + 1];
+      let y = 0;
+      
+      // Influence from each stock
+      stocks.forEach(stock => {
+        const stockX = (stock.fluxScore - 50) / 10;
+        const stockZ = (stock.annualReturn) / 25;
+        const dist = Math.sqrt((x - stockX) ** 2 + (z - stockZ) ** 2);
+        const influence = Math.exp(-dist * 0.8) * (stock.volatility / 100);
+        y += influence * 0.5;
+      });
+      
+      positions[i + 2] = y;
+    }
+    
+    geo.computeVertexNormals();
+    return geo;
+  }, [stocks]);
+
+  return (
+    <mesh ref={meshRef} geometry={geometry} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]}>
+      <meshStandardMaterial 
+        color="#1e293b"
+        wireframe
+        transparent
+        opacity={0.3}
+      />
+    </mesh>
+  );
+}
+
+interface RiskTopologySceneProps {
+  stocks: Stock[];
+  selectedStock: Stock | null;
+  onSelectStock: (stock: Stock | null) => void;
+  showSurface: boolean;
+}
+
+function RiskTopologyScene({ 
+  stocks, 
+  selectedStock, 
+  onSelectStock,
+  showSurface
+}: RiskTopologySceneProps) {
+  const [hoveredSymbol, setHoveredSymbol] = useState<string | null>(null);
+  
+  // Position stocks on a grid
+  const positions = useMemo(() => {
+    return stocks.map(stock => ({
+      stock,
+      x: (stock.fluxScore - 50) / 10,
+      z: stock.annualReturn / 25
+    }));
+  }, [stocks]);
+
+  return (
+    <>
+      <ambientLight intensity={0.5} />
+      <pointLight position={[10, 10, 10]} intensity={1} />
+      <pointLight position={[-10, 5, -10]} intensity={0.5} color="#f59e0b" />
+      
+      <Stars radius={100} depth={50} count={300} factor={4} saturation={0} fade speed={1} />
+      
+      {/* Grid floor */}
+      <gridHelper args={[12, 24, '#334155', '#1e293b']} position={[0, 0, 0]} />
+      
+      {/* Risk surface */}
+      {showSurface && <RiskSurface stocks={stocks} />}
+      
+      {/* Axis labels */}
+      <Text position={[5.5, 0.5, 0]} fontSize={0.3} color="#64748b" anchorX="left">
+        FluxScore →
+      </Text>
+      <Text position={[0, 0.5, 4]} fontSize={0.3} color="#64748b" anchorX="center">
+        Return →
+      </Text>
+      <Text position={[-5.5, 2, 0]} fontSize={0.3} color="#f59e0b" anchorX="left" rotation={[0, 0, Math.PI / 2]}>
+        Risk ↑
+      </Text>
+      
+      {/* Risk peaks */}
+      {positions.map(({ stock, x, z }) => (
+        <RiskPeak
+          key={stock.symbol}
+          stock={stock}
+          x={x}
+          z={z}
+          isSelected={selectedStock?.symbol === stock.symbol}
+          onClick={() => onSelectStock(selectedStock?.symbol === stock.symbol ? null : stock)}
+          hovered={hoveredSymbol === stock.symbol}
+          onHover={(hovered) => setHoveredSymbol(hovered ? stock.symbol : null)}
+        />
+      ))}
+      
+      <OrbitControls 
+        enablePan={true}
+        enableZoom={true}
+        enableRotate={true}
+        minDistance={5}
+        maxDistance={20}
+      />
+    </>
+  );
+}
+
+interface RiskTopologyProps {
+  stocks?: Stock[];
+  height?: string;
+}
+
+export function RiskTopology({ 
+  stocks = [], 
+  height = "500px" 
+}: RiskTopologyProps) {
+  const [selectedStock, setSelectedStock] = useState<Stock | null>(null);
+  const [showSurface, setShowSurface] = useState(true);
+  const [filterRisk, setFilterRisk] = useState<string>('all');
+
+  const filteredStocks = useMemo(() => {
+    if (filterRisk === 'all') return stocks;
+    if (filterRisk === 'low') return stocks.filter(s => s.volatility < 20);
+    if (filterRisk === 'moderate') return stocks.filter(s => s.volatility >= 20 && s.volatility < 35);
+    if (filterRisk === 'high') return stocks.filter(s => s.volatility >= 35 && s.volatility < 50);
+    if (filterRisk === 'extreme') return stocks.filter(s => s.volatility >= 50);
+    return stocks;
+  }, [stocks, filterRisk]);
+
+  // Calculate portfolio risk metrics
+  const riskMetrics = useMemo(() => {
+    const avgVolatility = stocks.reduce((sum, s) => sum + s.volatility, 0) / stocks.length;
+    const maxVolatility = Math.max(...stocks.map(s => s.volatility));
+    const minVolatility = Math.min(...stocks.map(s => s.volatility));
+    const highRiskCount = stocks.filter(s => s.volatility >= 50).length;
+    
+    return { avgVolatility, maxVolatility, minVolatility, highRiskCount };
+  }, [stocks]);
+
+  return (
+    <div className="w-full">
+      {/* Controls */}
+      <div className="flex flex-wrap gap-3 mb-4 p-4 bg-slate-900/50 rounded-xl border border-slate-800">
+        <div className="flex items-center gap-2">
+          <span className="text-slate-400 text-sm">Risk Filter:</span>
+          <select 
+            value={filterRisk}
+            onChange={(e) => setFilterRisk(e.target.value)}
+            className="bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-sm text-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+          >
+            <option value="all">All Risk Levels</option>
+            <option value="low">Low Risk (&lt;20%)</option>
+            <option value="moderate">Moderate (20-35%)</option>
+            <option value="high">High (35-50%)</option>
+            <option value="extreme">Extreme (50%+)</option>
+          </select>
+        </div>
+        
+        <label className="flex items-center gap-2 cursor-pointer">
+          <input 
+            type="checkbox" 
+            checked={showSurface}
+            onChange={(e) => setShowSurface(e.target.checked)}
+            className="w-4 h-4 rounded border-slate-600 text-emerald-500 focus:ring-emerald-500"
+          />
+          <span className="text-slate-300 text-sm">Show Risk Surface</span>
+        </label>
+        
+        {selectedStock && (
+          <button
+            onClick={() => setSelectedStock(null)}
+            className="ml-auto px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm rounded-lg transition-colors"
+          >
+            Clear Selection
+          </button>
+        )}
+      </div>
+
+      {/* 3D Canvas */}
+      <div 
+        className="rounded-xl overflow-hidden border border-slate-800"
+        style={{ height }}
+      >
+        <Canvas camera={{ position: [8, 6, 8], fov: 50 }}>
+          <RiskTopologyScene 
+            stocks={filteredStocks}
+            selectedStock={selectedStock}
+            onSelectStock={setSelectedStock}
+            showSurface={showSurface}
+          />
+        </Canvas>
+      </div>
+
+      {/* Portfolio Risk Summary */}
+      <div className="mt-4 grid grid-cols-2 md:grid-cols-4 gap-3">
+        <div className="bg-slate-900/50 rounded-lg p-3 border border-slate-800">
+          <p className="text-xs text-slate-500">Avg Volatility</p>
+          <p className="text-xl font-bold text-amber-400">{riskMetrics.avgVolatility.toFixed(1)}%</p>
+        </div>
+        <div className="bg-slate-900/50 rounded-lg p-3 border border-slate-800">
+          <p className="text-xs text-slate-500">Highest Risk</p>
+          <p className="text-xl font-bold text-red-400">{riskMetrics.maxVolatility.toFixed(1)}%</p>
+        </div>
+        <div className="bg-slate-900/50 rounded-lg p-3 border border-slate-800">
+          <p className="text-xs text-slate-500">Lowest Risk</p>
+          <p className="text-xl font-bold text-emerald-400">{riskMetrics.minVolatility.toFixed(1)}%</p>
+        </div>
+        <div className="bg-slate-900/50 rounded-lg p-3 border border-slate-800">
+          <p className="text-xs text-slate-500">High Risk Assets</p>
+          <p className="text-xl font-bold text-orange-400">{riskMetrics.highRiskCount}</p>
+        </div>
+      </div>
+
+      {/* Legend */}
+      <div className="mt-4 bg-slate-900/50 rounded-lg p-4 border border-slate-800">
+        <div className="text-sm text-slate-400 mb-3">Risk Visualization Guide</div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
+          <div className="text-slate-300">
+            <span className="text-amber-400 font-semibold">Peak Height</span> = Volatility/Risk level
+          </div>
+          <div className="text-slate-300">
+            <span className="text-cyan-400 font-semibold">X Position</span> = FluxScore (quality)
+          </div>
+          <div className="text-slate-300">
+            <span className="text-emerald-400 font-semibold">Z Position</span> = Annual Return
+          </div>
+        </div>
+        <p className="text-xs text-slate-500 mt-3">
+          The risk surface shows portfolio-wide risk distribution. Taller peaks indicate higher individual stock risk. 
+          The wireframe surface represents cumulative risk exposure across the portfolio landscape.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+export default RiskTopology;
