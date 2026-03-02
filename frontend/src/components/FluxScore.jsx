@@ -129,7 +129,7 @@ export default function FluxScore({ ticker }) {
     { key: 'psInv',        val: data.breakdown.ps },
     { key: 'eps',          val: data.breakdown.eps, prefix: '$' },
     { key: 'revenueCagr',  val: data.breakdown.revenue_cagr, suffix: '%' },
-    { key: 'epsGrowth',    val: data.breakdown.eps_growth,   suffix: '%' },
+    { key: 'fcfCagr',      val: data.breakdown.fcf_cagr,     suffix: '%' },
     { key: 'roic',         val: data.breakdown.roic,         suffix: '%' },
     { key: 'momentum6m',   val: data.breakdown.momentum_6m,  suffix: '%' },
     { key: 'momentum12m',  val: data.breakdown.momentum_12m, suffix: '%' },
@@ -210,7 +210,7 @@ export default function FluxScore({ ticker }) {
             </p>
             <div className="space-y-2">
               <RankBar label={t('fluxScore.revenueCagr')} value={data.ranks.revenue_cagr} />
-              <RankBar label={t('fluxScore.epsGrowth')}   value={data.ranks.eps_growth} />
+              <RankBar label={t('fluxScore.fcfCagr')}     value={data.ranks.fcf_cagr} />
               <RankBar label={t('fluxScore.roic')}        value={data.ranks.roic} />
               <RankBar label={t('fluxScore.momentum')}    value={data.ranks.momentum} />
             </div>
