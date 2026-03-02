@@ -46,7 +46,10 @@ def get_screener_data(ticker: str) -> dict:
     
     try:
         if not CSV_PATH.exists():
+            print(f"[DEBUG] Screener CSV not found at {CSV_PATH}")
             return None
+        
+        print(f"[DEBUG] Reading screener CSV for {ticker}")
         
         df = pd.read_csv(CSV_PATH)
         df['ticker'] = df['ticker'].str.upper()
@@ -289,7 +292,9 @@ def get_stock_info(
 
         # Graham Upside - get from Screener (most accurate)
         screener_data = get_screener_data(t)
+        print(f"[DEBUG] Screener data for {t}: {screener_data}")
         graham_upside = screener_data.get("graham_upside") if screener_data else None
+        print(f"[DEBUG] Graham from screener: {graham_upside}")
         
         # Fallback: calculate from API data (same formula as Screener)
         if graham_upside is None:
