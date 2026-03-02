@@ -38,45 +38,28 @@ def clean_value(val):
     return val
 
 
-# Ticker variants for problematic stocks
-# Some stocks trade on multiple exchanges with different tickers
+# Ticker variants for US stocks that might have different formats
+# Only US stocks are supported - international exchanges not needed
 TICKER_VARIANTS = {
-    # UK stocks (London Stock Exchange)
-    "RR": ["RR.L", "RYCEY", "RR"],  # Rolls Royce
-    "SHEL": ["SHEL.L", "SHEL", "RDSB"],  # Shell
-    "BP": ["BP.L", "BP"],  # BP
-    "ULVR": ["ULVR.L", "UL", "UN"],  # Unilever
-    "AZN": ["AZN.L", "AZN"],  # AstraZeneca
-    "GSK": ["GSK.L", "GSK"],  # GSK
-    # Canadian stocks
-    "CNQ": ["CNQ.TO", "CNQ"],  # Canadian Natural Resources
-    "ENB": ["ENB.TO", "ENB"],  # Enbridge
-    # Australian stocks
-    "BHP": ["BHP.AX", "BHP"],  # BHP
-    "RIO": ["RIO.AX", "RIO"],  # Rio Tinto
+    # Add specific US stock mappings if needed
+    # For example, stocks that changed ticker, Class A/B shares, etc.
 }
 
 
 def get_ticker_variants(ticker: str) -> list:
-    """Get list of ticker variants to try for fetching data."""
+    """Get list of ticker variants to try for fetching data.
+    
+    Only US stocks are supported. Returns just the ticker 
+    or specific mappings if defined in TICKER_VARIANTS.
+    """
     ticker = ticker.upper()
     
     # Check if we have predefined variants
     if ticker in TICKER_VARIANTS:
         return TICKER_VARIANTS[ticker]
     
-    # Generate common variants
-    variants = [ticker]
-    
-    # For 3-4 letter tickers, might be UK stock without .L
-    if len(ticker) <= 4 and '.' not in ticker:
-        variants.append(f"{ticker}.L")
-    
-    # For tickers with .L, try without
-    if ticker.endswith('.L'):
-        variants.append(ticker[:-2])
-    
-    return variants
+    # For US stocks, just return the ticker as-is
+    return [ticker]
 
 
 def finnhub_get_with_fallback(path: str, params: dict, ticker_key: str = "symbol") -> tuple:
