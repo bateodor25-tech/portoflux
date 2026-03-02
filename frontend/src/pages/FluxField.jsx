@@ -929,24 +929,26 @@ function CorrelationMatrix3D({ correlations, tickers, t }) {
 // =============================================================================
 
 // Calculate 1-year return from price history
+// Returns actual value, but capped at 100% for positioning
 function calculateReturn(prices) {
   if (!prices || prices.length < 2) return 0;
   const startPrice = prices[0];
   const endPrice = prices[prices.length - 1];
   const return_ = (endPrice - startPrice) / startPrice;
-  // Allow returns from -100% to +500% (no hard clamp)
-  return Math.max(-1, Math.min(5, return_));
+  // Return actual value (can be > 100%), cap only for positioning
+  return return_;
 }
 
-// Non-linear scaling for Return axis
-// Compresses large values (300%, 400%) while keeping small ones visible
-// Examples: 50% → 7, 100% → 10, 300% → 17, 500% → 22
-function scaleReturnForAxis(returnDecimal) {
-  // Convert to percentage points (0.5 → 50)
+// Cap return for axis positioning at 100%
+function capReturnForAxis(returnDecimal) {
+  return Math.max(-1, Math.min(1, returnDecimal));
+}
+
+// Format return for display - shows "100%+" for values above 100%
+function formatReturn(returnDecimal) {
   const percent = returnDecimal * 100;
-  // Square root scaling - compresses large values
-  const scaled = Math.sign(percent) * Math.sqrt(Math.abs(percent));
-  return scaled;
+  if (percent > 100) return '100%+';
+  return `${percent.toFixed(1)}%`;
 }
 
 // Elegant glowing pillar/crystal design
@@ -1071,7 +1073,7 @@ function StockPillar({ x, z, fluxScore, beta, return_, ticker, isHovered, onHove
               <div className="flex justify-between">
                 <span className="text-gray-500">1Y Return (Z):</span>
                 <span className={return_ >= 0 ? 'text-emerald-400' : 'text-red-400'}>
-                  {(return_ * 100).toFixed(1)}%
+                  {formatReturn(return_)}
                 </span>
               </div>
               <div className="flex justify-between">
@@ -1284,10 +1286,9 @@ function PulseView({ holdings, isDemoMode }) {
         x = (normalizedBeta - 1.0) * 8;
       }
       
-      // Z axis = 1Y Return, non-linear scaling for better visualization
-      // Compresses large values (300%, 400%) while keeping small ones visible
-      // Examples: -50% → -7, 0% → 0, 50% → 7, 100% → 10, 300% → 17
-      const z = scaleReturnForAxis(data.return_);
+      // Z axis = 1Y Return, capped at 100% for positioning
+      // Values >100% shown as "100%+" in display
+      const z = capReturnForAxis(data.return_) * 10;
       
       return {
         ticker: h.ticker,
@@ -1338,7 +1339,7 @@ function PulseView({ holdings, isDemoMode }) {
               <div className="flex justify-between items-center">
                 <span className="text-gray-500">1Y Return (Z):</span>
                 <span className={hoveredStock.return_ >= 0 ? 'text-emerald-400 font-mono' : 'text-red-400 font-mono'}>
-                  {(hoveredStock.return_ * 100).toFixed(1)}%
+                  {formatReturn(hoveredStock.return_)}
                 </span>
               </div>
               <div className="flex justify-between items-center">
