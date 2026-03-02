@@ -281,7 +281,10 @@
     "diversifiedTitle": "Good Diversification",
     "diversifiedDetail": "These pairs provide good portfolio diversification.",
     "concentrationTitle": "Concentration Warning",
-    "concentrationDetail": "Consider spreading investments across more assets."
+    "concentrationDetail": "Consider spreading investments across more assets.",
+    "demoMode": "Demo mode — Random data shown",
+    "login": "Login",
+    "register": "Register"
   },
   "stock": {
     "back": "← Back",

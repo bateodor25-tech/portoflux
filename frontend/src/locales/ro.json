@@ -281,7 +281,10 @@
     "diversifiedTitle": "Diversificare Buna",
     "diversifiedDetail": "Aceste perechi ofera o buna diversificare a portofoliului.",
     "concentrationTitle": "Avertizare Concentrare",
-    "concentrationDetail": "Considera distribuirea investitiilor pe mai multe active."
+    "concentrationDetail": "Considera distribuirea investitiilor pe mai multe active.",
+    "demoMode": "Mod demo — Date aleatorii afisate",
+    "login": "Login",
+    "register": "Inregistrare"
   },
   "stock": {
     "back": "← Inapoi",

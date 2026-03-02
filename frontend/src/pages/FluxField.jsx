@@ -1137,7 +1137,8 @@ function PulseGrid() {
   );
 }
 
-function PulseView({ holdings }) {
+function PulseView({ holdings, isDemoMode }) {
+  const { t } = useTranslation();
   const [hoveredStock, setHoveredStock] = useState(null);
   const [autoRotate, setAutoRotate] = useState(true);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -1145,7 +1146,7 @@ function PulseView({ holdings }) {
   const [loading, setLoading] = useState(true);
   const containerRef = useRef();
   
-  // Fetch real data for all holdings
+  // Generate random data for demo mode, fetch real data for authenticated users
   useEffect(() => {
     if (!holdings?.length) return;
     
@@ -1153,11 +1154,31 @@ function PulseView({ holdings }) {
       setLoading(true);
       const data = {};
       
+      // Demo mode: generate random data
+      if (isDemoMode) {
+        holdings.forEach((h) => {
+          // Generate random values that look realistic
+          const randomFlux = 30 + Math.random() * 50; // 30-80 range
+          const randomRisk = 0.15 + Math.random() * 0.25; // 15-40% range
+          const randomReturn = -0.15 + Math.random() * 0.45; // -15% to +30% range
+          
+          data[h.ticker] = {
+            fluxScore: randomFlux / 100,
+            risk: randomRisk,
+            return_: randomReturn
+          };
+        });
+        setStockData(data);
+        setLoading(false);
+        return;
+      }
+      
+      // Real mode: fetch from API
       await Promise.all(holdings.map(async (h) => {
         try {
           // Fetch flux score
           const fluxRes = await stockService.getFluxScore(h.ticker);
-          const fluxScore = fluxRes.data?.flux_score ?? 50; // Use ?? not || to allow 0 values
+          const fluxScore = fluxRes.data?.flux_score ?? 50;
           
           // Fetch 1-year history for volatility and return
           const historyRes = await stockService.getHistory(h.ticker, '1y');
@@ -1173,7 +1194,7 @@ function PulseView({ holdings }) {
           };
         } catch (err) {
           console.error(`Error fetching data for ${h.ticker}:`, err);
-          // Fallback values - use holding's P&L as proxy for flux score
+          // Fallback values
           const fallbackFlux = h.pnl_percent != null ? Math.max(0, Math.min(100, 50 + h.pnl_percent)) : 50;
           data[h.ticker] = {
             fluxScore: fallbackFlux / 100,
@@ -1188,7 +1209,7 @@ function PulseView({ holdings }) {
     };
     
     fetchData();
-  }, [holdings]);
+  }, [holdings, isDemoMode]);
   
   // Toggle fullscreen
   const toggleFullscreen = async () => {
@@ -1306,6 +1327,19 @@ function PulseView({ holdings }) {
           </div>
         )}
       </div>
+      
+      {/* Demo Mode Banner */}
+      {isDemoMode && (
+        <div className="absolute top-4 left-1/2 -translate-x-1/2 z-20 bg-amber-500/20 border border-amber-500/50 rounded-xl px-4 py-2 backdrop-blur-sm">
+          <div className="flex items-center gap-2 text-amber-400 text-sm">
+            <AlertCircle className="w-4 h-4" />
+            <span>{t('fluxfield.demoMode')}</span>
+            <a href="/login" className="underline hover:text-amber-300 ml-1">{t('fluxfield.login')}</a>
+            <span className="text-amber-500/60">/</span>
+            <a href="/register" className="underline hover:text-amber-300">{t('fluxfield.register')}</a>
+          </div>
+        </div>
+      )}
       
       {/* Controls */}
       <div className="absolute top-4 right-4 z-10 flex gap-2">
@@ -1717,7 +1751,7 @@ export default function FluxField() {
                     t={t}
                   />
                 ) : (
-                  <PulseView holdings={holdings} />
+                  <PulseView holdings={holdings} isDemoMode={isDemoMode} />
                 )}
               </div>
             </div>
