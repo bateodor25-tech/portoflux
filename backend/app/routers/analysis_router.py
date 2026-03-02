@@ -49,45 +49,96 @@ def finnhub_sector(ticker: str) -> str:
         return "Unknown"
 
 
+def finnhub_candles(ticker: str, days: int = 365) -> pd.Series:
+    """Fetch price history from Finnhub as fallback."""
+    try:
+        end_date = datetime.now()
+        start_date = end_date - timedelta(days=days)
+        
+        with httpx.Client(timeout=15) as client:
+            res = client.get(
+                f"{FINNHUB_BASE}/stock/candle",
+                params={
+                    "symbol": ticker,
+                    "resolution": "D",
+                    "from": int(start_date.timestamp()),
+                    "to": int(end_date.timestamp()),
+                    "token": FINNHUB_KEY
+                }
+            )
+            data = res.json()
+        
+        if data.get("s") != "ok":
+            return pd.Series(dtype=float)
+        
+        timestamps = data.get("t", [])
+        closes = data.get("c", [])
+        
+        if not timestamps or not closes:
+            return pd.Series(dtype=float)
+        
+        series = {}
+        for ts, close in zip(timestamps, closes):
+            if close is not None:
+                date = datetime.fromtimestamp(ts)
+                series[date] = float(close)
+        
+        return pd.Series(series).sort_index()
+    except Exception:
+        return pd.Series(dtype=float)
+
+
 def simfin_prices(ticker: str, days: int = 365) -> pd.Series:
-    cutoff = datetime.now() - timedelta(days=days)
-    start_date = cutoff.strftime("%Y-%m-%d")
-    end_date = datetime.now().strftime("%Y-%m-%d")
-    headers = {"Authorization": f"api-key {SIMFIN_KEY}"}
-    with httpx.Client(timeout=30) as client:
-        res = client.get(
-            f"{SIMFIN_BASE}/companies/prices/compact",
-            params={"ticker": ticker, "start": start_date, "end": end_date},
-            headers=headers,
-        )
-        data = res.json()
-    if not data or len(data) == 0:
-        return pd.Series(dtype=float)
-    company_data = data[0]
-    cols = company_data.get("columns", [])
-    rows = company_data.get("data", [])
-    if not cols or not rows:
-        return pd.Series(dtype=float)
-    col_map = {c.lower(): i for i, c in enumerate(cols)}
-    date_idx = col_map.get("date", 0)
-    close_idx = None
-    for name in ["adj. close", "close", "last closing price"]:
-        if name in col_map:
-            close_idx = col_map[name]
-            break
-    if close_idx is None:
-        return pd.Series(dtype=float)
-    series = {}
-    for row in rows:
-        try:
-            date_str = str(row[date_idx])
-            close_val = row[close_idx]
-            if close_val is not None:
-                date = datetime.strptime(date_str, "%Y-%m-%d")
-                series[date] = float(close_val)
-        except (ValueError, IndexError, TypeError):
-            continue
-    return pd.Series(series).sort_index()
+    """Fetch price history from SimFin with Finnhub fallback."""
+    # Try SimFin first
+    try:
+        cutoff = datetime.now() - timedelta(days=days)
+        start_date = cutoff.strftime("%Y-%m-%d")
+        end_date = datetime.now().strftime("%Y-%m-%d")
+        headers = {"Authorization": f"api-key {SIMFIN_KEY}"}
+        
+        with httpx.Client(timeout=30) as client:
+            res = client.get(
+                f"{SIMFIN_BASE}/companies/prices/compact",
+                params={"ticker": ticker, "start": start_date, "end": end_date},
+                headers=headers,
+            )
+            data = res.json()
+        
+        if data and len(data) > 0:
+            company_data = data[0]
+            cols = company_data.get("columns", [])
+            rows = company_data.get("data", [])
+            
+            if cols and rows:
+                col_map = {c.lower(): i for i, c in enumerate(cols)}
+                date_idx = col_map.get("date", 0)
+                close_idx = None
+                
+                for name in ["adj. close", "close", "last closing price"]:
+                    if name in col_map:
+                        close_idx = col_map[name]
+                        break
+                
+                if close_idx is not None:
+                    series = {}
+                    for row in rows:
+                        try:
+                            date_str = str(row[date_idx])
+                            close_val = row[close_idx]
+                            if close_val is not None:
+                                date = datetime.strptime(date_str, "%Y-%m-%d")
+                                series[date] = float(close_val)
+                        except (ValueError, IndexError, TypeError):
+                            continue
+                    
+                    if len(series) >= 10:  # Need minimum data points
+                        return pd.Series(series).sort_index()
+    except Exception:
+        pass
+    
+    # Fallback to Finnhub if SimFin fails or has insufficient data
+    return finnhub_candles(ticker, days)
 
 
 def get_portfolio_holdings(portfolio_id: int, db: Session):

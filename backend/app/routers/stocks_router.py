@@ -1021,6 +1021,61 @@ def get_flux_score(
 
 # ─── CANDLE DATA (SimFin) ──────────────────────────────────
 
+def fetch_finnhub_candles(ticker: str, days: int) -> list:
+    """Fetch candles from Finnhub as fallback."""
+    try:
+        end_ts = int(datetime.now().timestamp())
+        start_ts = int((datetime.now() - timedelta(days=days + 30)).timestamp())
+        
+        with httpx.Client(timeout=15) as client:
+            res = client.get(
+                f"{FINNHUB_BASE}/stock/candle",
+                params={
+                    "symbol": ticker,
+                    "resolution": "D",
+                    "from": start_ts,
+                    "to": end_ts,
+                    "token": FINNHUB_KEY
+                }
+            )
+            data = res.json()
+        
+        if data.get("s") != "ok":
+            return []
+        
+        timestamps = data.get("t", [])
+        opens = data.get("o", [])
+        highs = data.get("h", [])
+        lows = data.get("l", [])
+        closes = data.get("c", [])
+        volumes = data.get("v", [])
+        
+        daily = []
+        cutoff_date = (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d")
+        
+        for i, ts in enumerate(timestamps):
+            if i >= len(closes) or closes[i] is None:
+                continue
+            
+            dt = datetime.fromtimestamp(ts)
+            date_str = dt.strftime("%Y-%m-%d")
+            
+            daily.append({
+                "time": ts,
+                "date": date_str,
+                "open": round(opens[i], 4) if i < len(opens) and opens[i] is not None else round(closes[i], 4),
+                "high": round(highs[i], 4) if i < len(highs) and highs[i] is not None else round(closes[i], 4),
+                "low": round(lows[i], 4) if i < len(lows) and lows[i] is not None else round(closes[i], 4),
+                "close": round(closes[i], 4),
+                "volume": int(volumes[i]) if i < len(volumes) and volumes[i] is not None else 0,
+                "in_window": date_str >= cutoff_date,
+            })
+        
+        return daily
+    except Exception:
+        return []
+
+
 @router.get("/{ticker}/candles")
 def get_candles(
     ticker: str,
@@ -1035,81 +1090,79 @@ def get_candles(
         end_date   = datetime.now().strftime("%Y-%m-%d")
         start_date = (datetime.now() - timedelta(days=fetch_days)).strftime("%Y-%m-%d")
 
-        data = simfin_get("/companies/prices/compact", {
-            "ticker": t,
-            "start":  start_date,
-            "end":    end_date,
-        })
-
-        if not data or len(data) == 0:
-            raise HTTPException(status_code=404, detail=f"No price data for {t}")
-
-        company_data = data[0]
-        cols = company_data.get("columns", [])
-        rows = company_data.get("data", [])
-
-        if not cols or not rows:
-            raise HTTPException(status_code=404, detail=f"Empty data for {t}")
-
-        col_map = {c.lower().strip(): i for i, c in enumerate(cols)}
-
-        def get_col(row, *names):
-            for name in names:
-                idx = col_map.get(name.lower())
-                if idx is not None and idx < len(row) and row[idx] is not None:
-                    try:
-                        return float(row[idx])
-                    except (TypeError, ValueError):
-                        continue
-            return None
-
-        import logging
-        logging.info(f"SimFin columns for {t}: {cols}")
-
         daily = []
-        cutoff_date = (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d")
-
-        for row in rows:
-            date_idx = col_map.get("date", 0)
-            date_str = str(row[date_idx]).strip() if date_idx < len(row) else None
-            if not date_str or len(date_str) < 8:
-                continue
-
-            close_val = get_col(row,
-                "adj. close", "adjclose", "adjusted close",
-                "close", "last closing price", "price"
-            )
-            if close_val is None:
-                continue
-
-            open_val  = get_col(row, "open")  or close_val
-            high_val  = get_col(row, "high")  or close_val
-            low_val   = get_col(row, "low")   or close_val
-
-            vol_val = get_col(row,
-                "volume", "adj. volume", "shares traded",
-                "shares outstanding", "vol"
-            ) or 0
-
-            try:
-                dt = datetime.strptime(date_str[:10], "%Y-%m-%d")
-                ts = int((dt - datetime(1970, 1, 1)).total_seconds())
-            except ValueError:
-                continue
-
-            daily.append({
-                "time":    ts,
-                "date":    date_str[:10],
-                "open":    round(open_val,  4),
-                "high":    round(high_val,  4),
-                "low":     round(low_val,   4),
-                "close":   round(close_val, 4),
-                "volume":  int(vol_val),
-                "in_window": date_str[:10] >= cutoff_date,
+        
+        # Try SimFin first
+        try:
+            data = simfin_get("/companies/prices/compact", {
+                "ticker": t,
+                "start":  start_date,
+                "end":    end_date,
             })
 
+            if data and len(data) > 0:
+                company_data = data[0]
+                cols = company_data.get("columns", [])
+                rows = company_data.get("data", [])
+
+                if cols and rows:
+                    col_map = {c.lower().strip(): i for i, c in enumerate(cols)}
+
+                    def get_col(row, *names):
+                        for name in names:
+                            idx = col_map.get(name.lower())
+                            if idx is not None and idx < len(row) and row[idx] is not None:
+                                try:
+                                    return float(row[idx])
+                                except (TypeError, ValueError):
+                                    continue
+                        return None
+
+                    cutoff_date = (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d")
+
+                    for row in rows:
+                        date_idx = col_map.get("date", 0)
+                        date_str = str(row[date_idx]).strip() if date_idx < len(row) else None
+                        if not date_str or len(date_str) < 8:
+                            continue
+
+                        close_val = get_col(row,
+                            "adj. close", "adjclose", "adjusted close",
+                            "close", "last closing price", "price"
+                        )
+                        if close_val is None:
+                            continue
+
+                        open_val  = get_col(row, "open")  or close_val
+                        high_val  = get_col(row, "high")  or close_val
+                        low_val   = get_col(row, "low")   or close_val
+                        vol_val = get_col(row, "volume", "adj. volume") or 0
+
+                        try:
+                            dt = datetime.strptime(date_str[:10], "%Y-%m-%d")
+                            ts = int((dt - datetime(1970, 1, 1)).total_seconds())
+                        except ValueError:
+                            continue
+
+                        daily.append({
+                            "time":    ts,
+                            "date":    date_str[:10],
+                            "open":    round(open_val,  4),
+                            "high":    round(high_val,  4),
+                            "low":     round(low_val,   4),
+                            "close":   round(close_val, 4),
+                            "volume":  int(vol_val),
+                            "in_window": date_str[:10] >= cutoff_date,
+                        })
+        except Exception:
+            pass
+        
+        # If SimFin has insufficient data, try Finnhub fallback
+        if len(daily) < 10:
+            daily = fetch_finnhub_candles(t, days)
+        
         if not daily:
-            raise HTTPException(status_code=404, detail=f"No OHLCV data for {t}")
+            raise HTTPException(status_code=404, detail=f"No price data for {t}")
 
         daily.sort(key=lambda x: x["time"])
 
