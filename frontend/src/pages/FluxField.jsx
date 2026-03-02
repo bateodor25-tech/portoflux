@@ -1162,44 +1162,41 @@ function PulseView({ holdings, isDemoMode }) {
         return;
       }
       
-      // Real mode: fetch from API
+      // Real mode: fetch from API - parallel requests for speed
       await Promise.all(holdings.map(async (h) => {
         try {
-          // Fetch stock info (includes beta from screener DB - fast!)
-          const infoRes = await stockService.getInfo(h.ticker);
+          // Fetch all data in parallel
+          const [infoRes, betaRes, historyRes] = await Promise.all([
+            stockService.getInfo(h.ticker),
+            stockService.getBeta(h.ticker).catch(() => ({ data: { beta: null } })),
+            stockService.getHistory(h.ticker, '1y')
+          ]);
+          
           const info = infoRes.data || {};
+          const beta = betaRes.data?.beta ?? info.beta ?? null;
           
-          // Get beta from stock info (already calculated in screener)
-          const beta = info.beta ?? null;
-          
-          // Calculate Flux Score locally from info
+          // Calculate Flux Score from info
           const graham = info.graham_upside;
           const pb = info.pb_ratio;
           const ps = info.ps_ratio;
           const revGrowth = info.revenue_growth;
           const roe = info.roe;
           
-          // Simple flux score calculation from available data
-          let fluxScore = 50; // Default
+          let fluxScore = 50;
           if (graham !== null && pb !== null && ps !== null) {
-            // Value component (lower P/B, P/S and higher Graham = better)
             const valueScore = Math.min(100, Math.max(0, 
               (graham > 0 ? 50 + graham / 4 : 50) * 0.4 + 
               (pb > 0 ? Math.max(0, 100 - pb * 20) : 50) * 0.3 +
               (ps > 0 ? Math.max(0, 100 - ps * 20) : 50) * 0.3
             ));
-            
-            // Growth component
             const growthScore = Math.min(100, Math.max(0,
               (revGrowth !== null ? 50 + revGrowth : 50) * 0.5 +
               (roe !== null ? roe : 50) * 0.5
             ));
-            
             fluxScore = (valueScore + growthScore) / 2;
           }
           
-          // Calculate return from price history
-          const historyRes = await stockService.getHistory(h.ticker, '1y');
+          // Calculate return
           const prices = historyRes.data?.data?.map(d => d.close) || [];
           const return_ = calculateReturn(prices);
           
@@ -1210,11 +1207,10 @@ function PulseView({ holdings, isDemoMode }) {
           };
         } catch (err) {
           console.error(`Error fetching data for ${h.ticker}:`, err);
-          // Fallback values - use null for missing beta data
           const fallbackFlux = h.pnl_percent != null ? Math.max(0, Math.min(100, 50 + h.pnl_percent)) : 50;
           data[h.ticker] = {
             fluxScore: fallbackFlux / 100,
-            beta: null,  // No beta data available
+            beta: null,
             return_: h.pnl_percent != null ? h.pnl_percent / 100 : 0
           };
         }
