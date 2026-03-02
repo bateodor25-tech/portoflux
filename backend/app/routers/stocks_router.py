@@ -38,6 +38,122 @@ def clean_value(val):
     return val
 
 
+# Ticker variants for problematic stocks
+# Some stocks trade on multiple exchanges with different tickers
+TICKER_VARIANTS = {
+    # UK stocks (London Stock Exchange)
+    "RR": ["RR.L", "RYCEY", "RR"],  # Rolls Royce
+    "SHEL": ["SHEL.L", "SHEL", "RDSB"],  # Shell
+    "BP": ["BP.L", "BP"],  # BP
+    "ULVR": ["ULVR.L", "UL", "UN"],  # Unilever
+    "AZN": ["AZN.L", "AZN"],  # AstraZeneca
+    "GSK": ["GSK.L", "GSK"],  # GSK
+    # Canadian stocks
+    "CNQ": ["CNQ.TO", "CNQ"],  # Canadian Natural Resources
+    "ENB": ["ENB.TO", "ENB"],  # Enbridge
+    # Australian stocks
+    "BHP": ["BHP.AX", "BHP"],  # BHP
+    "RIO": ["RIO.AX", "RIO"],  # Rio Tinto
+}
+
+
+def get_ticker_variants(ticker: str) -> list:
+    """Get list of ticker variants to try for fetching data."""
+    ticker = ticker.upper()
+    
+    # Check if we have predefined variants
+    if ticker in TICKER_VARIANTS:
+        return TICKER_VARIANTS[ticker]
+    
+    # Generate common variants
+    variants = [ticker]
+    
+    # For 3-4 letter tickers, might be UK stock without .L
+    if len(ticker) <= 4 and '.' not in ticker:
+        variants.append(f"{ticker}.L")
+    
+    # For tickers with .L, try without
+    if ticker.endswith('.L'):
+        variants.append(ticker[:-2])
+    
+    return variants
+
+
+def finnhub_get_with_fallback(path: str, params: dict, ticker_key: str = "symbol") -> tuple:
+    """
+    Call Finnhub API with ticker fallback variants.
+    Returns (data, used_ticker) tuple.
+    """
+    original_ticker = params.get(ticker_key, "")
+    variants = get_ticker_variants(original_ticker)
+    
+    last_error = None
+    for variant in variants:
+        try:
+            params_copy = {**params, ticker_key: variant}
+            params_copy["token"] = FINNHUB_KEY
+            
+            with httpx.Client(timeout=15) as client:
+                res = client.get(f"{FINNHUB_BASE}{path}", params=params_copy)
+                
+            if res.status_code == 200:
+                data = res.json()
+                # Validate response has meaningful data
+                if path == "/stock/metric":
+                    metrics = data.get("metric", {})
+                    if metrics.get("pbQuarterly") or metrics.get("psTTM"):
+                        return data, variant
+                elif path == "/quote":
+                    if data.get("c") is not None:  # Has price
+                        return data, variant
+                elif path == "/stock/profile2":
+                    if data.get("name"):
+                        return data, variant
+                else:
+                    return data, variant
+        except Exception as e:
+            last_error = e
+            continue
+    
+    # All variants failed
+    if last_error:
+        raise last_error
+    return {}, original_ticker
+
+
+def simfin_get_with_fallback(path: str, params: dict, ticker_key: str = "ticker") -> tuple:
+    """
+    Call SimFin API with ticker fallback variants.
+    Returns (data, used_ticker) tuple.
+    """
+    original_ticker = params.get(ticker_key, "")
+    variants = get_ticker_variants(original_ticker)
+    
+    headers = {"Authorization": f"api-key {SIMFIN_KEY}"}
+    last_error = None
+    
+    for variant in variants:
+        try:
+            params_copy = {**params, ticker_key: variant}
+            
+            with httpx.Client(timeout=20) as client:
+                res = client.get(f"{SIMFIN_BASE}{path}", params=params_copy, headers=headers)
+                
+            if res.status_code == 200:
+                data = res.json()
+                # Validate response has data
+                if data and len(data) > 0:
+                    return data, variant
+        except Exception as e:
+            last_error = e
+            continue
+    
+    # All variants failed
+    if last_error:
+        raise last_error
+    return [], original_ticker
+
+
 def finnhub_get(path: str, params: dict = {}):
     params["token"] = FINNHUB_KEY
     with httpx.Client(timeout=15) as client:
@@ -473,18 +589,20 @@ def get_flux_score(
             all_tickers = [t]
 
         def fetch_fundamentals(tick: str) -> dict:
-            result = {"ticker": tick}
+            result = {"ticker": tick, "_source_ticker": tick}  # Track which ticker variant worked
             try:
                 # ─── Finnhub: sursa primara pentru metrici ────────────────
+                # Use fallback for tickers that might be on different exchanges
                 try:
-                    q = finnhub_get("/quote", {"symbol": tick})
+                    q, used_ticker = finnhub_get_with_fallback("/quote", {"symbol": tick})
                     result["price"] = clean_value(q.get("c"))
+                    result["_source_ticker"] = used_ticker
                 except Exception:
                     result["price"] = None
 
                 fh_metrics = {}
                 try:
-                    m = finnhub_get("/stock/metric", {"symbol": tick, "metric": "all"})
+                    m, _ = finnhub_get_with_fallback("/stock/metric", {"symbol": tick, "metric": "all"})
                     fh_metrics = m.get("metric", {})
                 except Exception:
                     pass
@@ -522,13 +640,14 @@ def get_flux_score(
 
                 # ─── SimFin: override pentru ROIC, Revenue, P/B, P/S si FCF CAGR ───
                 try:
-                    sf_ratios = simfin_get("/companies/ratios/compact", {"ticker": tick})
+                    sf_ratios, used_ticker = simfin_get_with_fallback("/companies/ratios/compact", {"ticker": tick})
                     if sf_ratios and len(sf_ratios) > 0:
                         r = sf_ratios[0]
                         cols = r.get("columns", [])
                         rows = r.get("data", [])
                         if cols and rows:
                             rd = dict(zip(cols, rows[-1]))
+                            result["_source_ticker"] = used_ticker
 
                             # Override ROIC
                             for key in ["Return on Invested Capital", "ROIC", "Return on Equity"]:
@@ -661,18 +780,32 @@ def get_flux_score(
             return result
 
         def fetch_momentum(tick: str) -> dict:
+            """Fetch momentum data with ticker fallback for different exchanges."""
             try:
                 end_date   = datetime.now().strftime("%Y-%m-%d")
                 start_date = (datetime.now() - timedelta(days=400)).strftime("%Y-%m-%d")
                 headers = {"Authorization": f"api-key {SIMFIN_KEY}"}
-                with httpx.Client(timeout=20) as client:
-                    res = client.get(
-                        f"{SIMFIN_BASE}/companies/prices/compact",
-                        params={"ticker": tick, "start": start_date, "end": end_date},
-                        headers=headers
-                    )
-                    data = res.json()
-
+                
+                # Try different ticker variants
+                variants = get_ticker_variants(tick)
+                data = None
+                
+                for variant in variants:
+                    try:
+                        with httpx.Client(timeout=20) as client:
+                            res = client.get(
+                                f"{SIMFIN_BASE}/companies/prices/compact",
+                                params={"ticker": variant, "start": start_date, "end": end_date},
+                                headers=headers
+                            )
+                            if res.status_code == 200:
+                                result = res.json()
+                                if result and len(result) > 0 and result[0].get("data"):
+                                    data = result
+                                    break
+                    except Exception:
+                        continue
+                
                 if not data or len(data) == 0:
                     return {}
 
@@ -736,13 +869,15 @@ def get_flux_score(
 
         def percentile_rank(all_vals: list, target_val, inverted=False, allow_negative=False) -> float:
             """
-            Calculate percentile rank (0-100) for target_val among all_vals.
+            Calculate statistical percentile rank (0-100) for target_val among all_vals.
+            Uses actual percentile calculation (percentage of values below target).
+            Outliers are winsorized to prevent distortion.
             
             Args:
                 all_vals: List of values from all peers
                 target_val: The value to rank
                 inverted: If True, lower values get higher ranks (for P/B, P/S)
-                allow_negative: If False, negative target values get rank 0 (for Graham, ROIC)
+                allow_negative: If False, negative target values are penalized
             """
             valid = []
             for v in all_vals:
@@ -763,39 +898,65 @@ def get_flux_score(
             except (TypeError, ValueError):
                 return None
             
-            # For metrics where negative values are "bad", give 0 rank to negatives
-            # But still allow them in the valid pool for percentile calculation
+            # Winsorize outliers (cap at 1st and 99th percentile)
+            # This prevents extreme values from distorting the ranking
+            if len(valid) >= 10:
+                sorted_vals = sorted(valid)
+                n = len(sorted_vals)
+                p1_idx = max(0, int(n * 0.01))
+                p99_idx = min(n - 1, int(n * 0.99))
+                lower_cap = sorted_vals[p1_idx]
+                upper_cap = sorted_vals[p99_idx]
+                
+                # Apply caps
+                valid_winsorized = [max(lower_cap, min(v, upper_cap)) for v in valid]
+                tv_winsorized = max(lower_cap, min(tv, upper_cap))
+            else:
+                valid_winsorized = valid
+                tv_winsorized = tv
+            
+            # For negative values on "good is positive" metrics: penalize but don't zero out
             if not allow_negative and tv < 0:
-                # Negative values get rank based on how negative they are
-                # Most negative gets 0, values near 0 get proportional rank
-                min_val = min(valid)
-                if min_val < 0:
-                    # Normalize negative range: most negative = 0, 0 = 50 (if no positive)
-                    max_neg = 0
-                    if tv <= min_val:
-                        return 0.0
-                    rank = (tv - min_val) / (max_neg - min_val) * 50
-                    return round(rank, 2)
+                # Find how many values are negative vs positive
+                neg_count = sum(1 for v in valid_winsorized if v < 0)
+                total = len(valid_winsorized)
+                
+                if neg_count == total:
+                    # All are negative - rank within negatives (0 to 50)
+                    neg_vals = [v for v in valid_winsorized if v < 0]
+                    neg_min, neg_max = min(neg_vals), max(neg_vals)
+                    if neg_max == neg_min:
+                        rank = 25  # Middle of negative range
+                    else:
+                        # Among negatives, less negative is better
+                        rank = (tv_winsorized - neg_min) / (neg_max - neg_min) * 50
                 else:
-                    # All peers are positive, this negative value gets 0
-                    return 0.0
+                    # Some positive values exist
+                    # Negatives get ranks 0-25 based on how negative
+                    pos_vals = [v for v in valid_winsorized if v >= 0]
+                    neg_vals = [v for v in valid_winsorized if v < 0]
+                    neg_min = min(neg_vals)
+                    neg_max = max(neg_vals) if max(neg_vals) < 0 else -0.001
+                    
+                    if tv <= neg_min:
+                        rank = 0
+                    else:
+                        # Linear interpolation within negative range (0-25)
+                        rank = (tv - neg_min) / (neg_max - neg_min) * 25
+                
+                return round(max(0, rank), 2)
             
-            # Calculate percentile using min-max normalization
-            min_val = min(valid)
-            max_val = max(valid)
-            
-            if max_val == min_val:
-                # All values are the same
-                return 50.0
-            
+            # Statistical percentile calculation
             if inverted:
                 # For P/B, P/S: lower is better
-                # min_val should get rank 100, max_val should get rank 0
-                rank = (max_val - tv) / (max_val - min_val) * 100
+                # Count how many values are >= target (higher or equal)
+                count_higher = sum(1 for v in valid_winsorized if v >= tv_winsorized)
+                rank = (count_higher / len(valid_winsorized)) * 100
             else:
                 # For Graham, Revenue, ROIC, Momentum: higher is better
-                # max_val should get rank 100, min_val should get rank 0
-                rank = (tv - min_val) / (max_val - min_val) * 100
+                # Count how many values are <= target (lower or equal)
+                count_lower = sum(1 for v in valid_winsorized if v <= tv_winsorized)
+                rank = (count_lower / len(valid_winsorized)) * 100
             
             # Clamp between 0 and 100
             rank = max(0, min(100, rank))
