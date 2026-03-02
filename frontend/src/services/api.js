@@ -76,6 +76,7 @@ export const stockService = {
   search:       (query) => api.get(`/stocks/search/${query}`),
   getFluxScore: (ticker) => api.get(`/stocks/${ticker}/flux-score`),
   getCandles:   (ticker, resolution, days) => api.get(`/stocks/${ticker}/candles`, { params: { resolution, days } }),
+  getBeta:      (ticker) => api.get(`/stocks/${ticker}/beta`),
 };
 
 export const watchlistService = {
