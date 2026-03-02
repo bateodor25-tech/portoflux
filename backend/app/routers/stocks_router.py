@@ -291,13 +291,14 @@ def get_stock_info(
         screener_data = get_screener_data(t)
         graham_upside = screener_data.get("graham_upside") if screener_data else None
         
-        # Fallback: calculate from API data
+        # Fallback: calculate from API data (same formula as Screener)
         if graham_upside is None:
             eps_val = get_val("EPS Diluted", "EPS", "epsBasicExclExtraItemsTTM")
             price_val = clean_value(quote.get("c"))
             if eps_val and price_val and price_val > 0 and rev_growth is not None:
-                g_pct = rev_growth if abs(rev_growth) <= 100 else rev_growth / 100
-                g_capped = max(-25.0, min(25.0, g_pct))  # Graham's cap
+                # rev_growth is already in percentage (e.g., 16.6 for 16.6%)
+                # Graham cap: ±25%
+                g_capped = max(-25.0, min(25.0, rev_growth))
                 graham_val = eps_val * (8.5 + 2 * g_capped)
                 graham_upside = (graham_val - price_val) / price_val * 100
 
@@ -802,14 +803,13 @@ def get_flux_score(
                 if screener_data and screener_data.get("graham_upside") is not None:
                     result["graham_upside"] = screener_data["graham_upside"]
                 else:
-                    # Calculate from API data
+                    # Calculate from API data (same formula as Screener)
                     eps   = result.get("eps")
                     price = result.get("price")
-                    g     = result.get("revenue_cagr")
+                    g     = result.get("revenue_cagr")  # Already in percentage from API
                     if eps and price and price > 0 and g is not None:
-                        g_pct = g if abs(g) <= 100 else g / 100
                         # Cap growth at ±25% like Graham intended
-                        g_capped = max(-25.0, min(25.0, g_pct))
+                        g_capped = max(-25.0, min(25.0, g))
                         graham_val = eps * (8.5 + 2 * g_capped)
                         result["graham_upside"] = (graham_val - price) / price * 100
                     else:

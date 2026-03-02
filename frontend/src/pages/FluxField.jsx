@@ -925,22 +925,8 @@ function CorrelationMatrix3D({ correlations, tickers, t }) {
 // 3D PULSE VISUALIZATION - Energy Pillars representing stock vitality
 // Each pillar pulses with intensity based on Flux Score
 // =============================================================================
-// X = Volatility (Std Dev), Z = Return (1Y), Y = Flux Score
+// X = Beta (systematic risk), Z = Return (1Y), Y = Flux Score
 // =============================================================================
-
-// Calculate volatility (annualized standard deviation) from price history
-function calculateVolatility(prices) {
-  if (!prices || prices.length < 2) return null; // Return null if no data
-  const returns = [];
-  for (let i = 1; i < prices.length; i++) {
-    returns.push((prices[i] - prices[i-1]) / prices[i-1]);
-  }
-  const mean = returns.reduce((a, b) => a + b, 0) / returns.length;
-  const variance = returns.reduce((a, b) => a + Math.pow(b - mean, 2), 0) / returns.length;
-  const volatility = Math.sqrt(variance) * Math.sqrt(252); // Annualized
-  // Return actual volatility (e.g., 0.25 for 25%), not normalized
-  return Math.max(0, volatility);
-}
 
 // Calculate 1-year return from price history
 function calculateReturn(prices) {
@@ -952,7 +938,7 @@ function calculateReturn(prices) {
 }
 
 // Elegant glowing pillar/crystal design
-function StockPillar({ x, z, fluxScore, risk, return_, ticker, isHovered, onHover }) {
+function StockPillar({ x, z, fluxScore, beta, return_, ticker, isHovered, onHover }) {
   const groupRef = useRef();
   const height = fluxScore * 5;
   
@@ -977,7 +963,7 @@ function StockPillar({ x, z, fluxScore, risk, return_, ticker, isHovered, onHove
   
   const handlePointerOver = (e) => {
     e.stopPropagation();
-    onHover({ ticker, risk, return_, fluxScore, x, z, height });
+    onHover({ ticker, beta, return_, fluxScore, x, z, height });
     document.body.style.cursor = 'pointer';
   };
   
@@ -1065,9 +1051,9 @@ function StockPillar({ x, z, fluxScore, risk, return_, ticker, isHovered, onHove
             <div className="text-white font-bold mb-2">{ticker}</div>
             <div className="space-y-1 text-xs">
               <div className="flex justify-between">
-                <span className="text-gray-500">Volatility (X):</span>
-                <span className={risk != null ? 'text-orange-400' : 'text-gray-500'}>
-                  {risk != null ? `${(risk * 100).toFixed(1)}%` : 'No data'}
+                <span className="text-gray-500">Beta (X):</span>
+                <span className={beta != null ? 'text-orange-400' : 'text-gray-500'}>
+                  {beta != null ? beta.toFixed(2) : 'No data'}
                 </span>
               </div>
               <div className="flex justify-between">
@@ -1162,12 +1148,12 @@ function PulseView({ holdings, isDemoMode }) {
         holdings.forEach((h) => {
           // Generate random values that look realistic
           const randomFlux = 30 + Math.random() * 50; // 30-80 range
-          const randomRisk = 0.15 + Math.random() * 0.25; // 15-40% range
+          const randomBeta = 0.5 + Math.random() * 1.5; // 0.5-2.0 range
           const randomReturn = -0.15 + Math.random() * 0.45; // -15% to +30% range
           
           data[h.ticker] = {
             fluxScore: randomFlux / 100,
-            risk: randomRisk,
+            beta: randomBeta,
             return_: randomReturn
           };
         });
@@ -1183,25 +1169,28 @@ function PulseView({ holdings, isDemoMode }) {
           const fluxRes = await stockService.getFluxScore(h.ticker);
           const fluxScore = fluxRes.data?.flux_score ?? 50;
           
-          // Fetch 1-year history for volatility and return
+          // Fetch Beta from API
+          const betaRes = await stockService.getBeta(h.ticker);
+          const beta = betaRes.data?.beta ?? null;
+          
+          // Fetch 1-year history for return
           const historyRes = await stockService.getHistory(h.ticker, '1y');
           const prices = historyRes.data?.data?.map(d => d.close) || [];
           
-          const risk = calculateVolatility(prices);
           const return_ = calculateReturn(prices);
           
           data[h.ticker] = {
             fluxScore: fluxScore / 100,
-            risk,
+            beta,
             return_
           };
         } catch (err) {
           console.error(`Error fetching data for ${h.ticker}:`, err);
-          // Fallback values - use null for missing volatility data
+          // Fallback values - use null for missing beta data
           const fallbackFlux = h.pnl_percent != null ? Math.max(0, Math.min(100, 50 + h.pnl_percent)) : 50;
           data[h.ticker] = {
             fluxScore: fallbackFlux / 100,
-            risk: null,  // No volatility data available
+            beta: null,  // No beta data available
             return_: h.pnl_percent != null ? h.pnl_percent / 100 : 0
           };
         }
@@ -1238,23 +1227,24 @@ function PulseView({ holdings, isDemoMode }) {
     return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
   }, []);
   
-  // Position stocks: X=Volatility, Z=Return, Y=Flux
+  // Position stocks: X=Beta, Z=Return, Y=Flux
   const stocks = useMemo(() => {
     if (!holdings?.length) return [];
     
     return holdings.map((h) => {
-      const data = stockData[h.ticker] || { risk: null, return_: 0, fluxScore: 0.5 };
+      const data = stockData[h.ticker] || { beta: null, return_: 0, fluxScore: 0.5 };
       
-      // X axis = Volatility (annualized std dev), typically 0.10 to 1.0 (10% to 100%)
-      // Normalize for visualization: typical range 0.15-0.80 mapped to -8 to 8
+      // X axis = Beta (systematic risk), typically 0.5 to 2.0
+      // Beta 1.0 = market average (center at x=0)
       let x;
-      if (data.risk === null || data.risk === undefined) {
+      if (data.beta === null || data.beta === undefined) {
         // No data - place in center with slight random offset
         x = (Math.random() - 0.5) * 2;
       } else {
-        // Map volatility 0.15-0.80 to range -6 to 6
-        const normalizedVol = Math.min(Math.max(data.risk, 0.10), 1.0);
-        x = (normalizedVol - 0.45) * 16; // 0.45 is center, range approx -5.6 to 8.8
+        // Map beta 0.5-2.0 to range -8 to 8
+        // Beta 1.0 is center (x=0)
+        const normalizedBeta = Math.min(Math.max(data.beta, 0.3), 2.5);
+        x = (normalizedBeta - 1.0) * 8;
       }
       
       // Z axis = Return, centered around 0
@@ -1264,7 +1254,7 @@ function PulseView({ holdings, isDemoMode }) {
         ticker: h.ticker,
         x,
         z,
-        risk: data.risk,
+        beta: data.beta,
         return_: data.return_,
         fluxScore: data.fluxScore
       };
@@ -1301,9 +1291,9 @@ function PulseView({ holdings, isDemoMode }) {
             </div>
             <div className="space-y-2 text-sm">
               <div className="flex justify-between items-center">
-                <span className="text-gray-500">Volatility (X):</span>
-                <span className={hoveredStock.risk != null ? 'text-orange-400 font-mono' : 'text-gray-500 font-mono'}>
-                  {hoveredStock.risk != null ? `${(hoveredStock.risk * 100).toFixed(1)}%` : 'No data'}
+                <span className="text-gray-500">Beta (X):</span>
+                <span className={hoveredStock.beta != null ? 'text-orange-400 font-mono' : 'text-gray-500 font-mono'}>
+                  {hoveredStock.beta != null ? hoveredStock.beta.toFixed(2) : 'No data'}
                 </span>
               </div>
               <div className="flex justify-between items-center">
@@ -1324,7 +1314,7 @@ function PulseView({ holdings, isDemoMode }) {
             <div className="space-y-2 text-xs">
               <div className="flex items-center gap-2">
                 <span className="w-8 h-0.5 bg-orange-500 rounded" />
-                <span className="text-gray-500">X = Volatility</span>
+                <span className="text-gray-500">X = Beta</span>
               </div>
               <div className="flex items-center gap-2">
                 <span className="w-8 h-0.5 bg-emerald-500 rounded" />
@@ -1415,7 +1405,7 @@ function PulseView({ holdings, isDemoMode }) {
             x={stock.x}
             z={stock.z}
             fluxScore={stock.fluxScore}
-            risk={stock.risk}
+            beta={stock.beta}
             return_={stock.return_}
             ticker={stock.ticker}
             isHovered={hoveredStock?.ticker === stock.ticker}
