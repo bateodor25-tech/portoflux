@@ -39,37 +39,39 @@ def clean_value(val):
 
 
 # Screener CSV path - for reading correct fundamentals
-def get_screener_data(ticker: str) -> dict:
-    """Get fundamentals from Screener CSV (most reliable data source)."""
-    from pathlib import Path
-    CSV_PATH = Path("/tmp/screener_data.csv")
+def get_screener_data(ticker: str, db=None) -> dict:
+    """Get fundamentals from Screener DB table (most reliable data source)."""
+    from database import SessionLocal
     
     try:
-        if not CSV_PATH.exists():
-            print(f"[DEBUG] Screener CSV not found at {CSV_PATH}")
+        # Use provided db session or create new one
+        if db is None:
+            db = SessionLocal()
+            close_db = True
+        else:
+            close_db = False
+        
+        # Query ScreenerData table
+        screener_row = db.query(models.ScreenerData).filter(
+            models.ScreenerData.ticker == ticker.upper()
+        ).first()
+        
+        if close_db:
+            db.close()
+        
+        if not screener_row:
             return None
-        
-        print(f"[DEBUG] Reading screener CSV for {ticker}")
-        
-        df = pd.read_csv(CSV_PATH)
-        df['ticker'] = df['ticker'].str.upper()
-        
-        row = df[df['ticker'] == ticker.upper()]
-        if row.empty:
-            return None
-        
-        row = row.iloc[0]
         
         return {
             'ticker': ticker.upper(),
-            'price': clean_value(row.get('price')),
-            'pb': clean_value(row.get('pb')),
-            'ps': clean_value(row.get('ps')),
-            'eps': clean_value(row.get('eps')),
-            'rev_growth': clean_value(row.get('rev_growth')),
-            'roe': clean_value(row.get('roe')),
-            'graham_upside': clean_value(row.get('graham_upside')),
-            'sector': row.get('sector'),
+            'price': clean_value(screener_row.price),
+            'pb': clean_value(screener_row.pb),
+            'ps': clean_value(screener_row.ps),
+            'eps': clean_value(screener_row.eps),
+            'rev_growth': clean_value(screener_row.rev_growth),
+            'roe': clean_value(screener_row.roe),
+            'graham_upside': clean_value(screener_row.graham_upside),
+            'sector': screener_row.sector,
         }
     except Exception as e:
         print(f"[STOCKS] Error reading screener data for {ticker}: {e}")
@@ -290,11 +292,9 @@ def get_stock_info(
         rev_growth_raw = get_val("Revenue Growth (YoY)", "revenueGrowthTTMYoy")
         rev_growth = rev_growth_raw if rev_growth_raw is not None and abs(rev_growth_raw) > 1 else (rev_growth_raw * 100 if rev_growth_raw is not None else None)
 
-        # Graham Upside - get from Screener (most accurate)
+        # Graham Upside - get from Screener DB (most accurate)
         screener_data = get_screener_data(t)
-        print(f"[DEBUG] Screener data for {t}: {screener_data}")
         graham_upside = screener_data.get("graham_upside") if screener_data else None
-        print(f"[DEBUG] Graham from screener: {graham_upside}")
         
         # Fallback: calculate from API data (same formula as Screener)
         if graham_upside is None:
