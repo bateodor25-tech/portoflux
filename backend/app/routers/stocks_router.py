@@ -287,6 +287,20 @@ def get_stock_info(
         rev_growth_raw = get_val("Revenue Growth (YoY)", "revenueGrowthTTMYoy")
         rev_growth = rev_growth_raw if rev_growth_raw is not None and abs(rev_growth_raw) > 1 else (rev_growth_raw * 100 if rev_growth_raw is not None else None)
 
+        # Graham Upside - get from Screener (most accurate)
+        screener_data = get_screener_data(t)
+        graham_upside = screener_data.get("graham_upside") if screener_data else None
+        
+        # Fallback: calculate from API data
+        if graham_upside is None:
+            eps_val = get_val("EPS Diluted", "EPS", "epsBasicExclExtraItemsTTM")
+            price_val = clean_value(quote.get("c"))
+            if eps_val and price_val and price_val > 0 and rev_growth is not None:
+                g_pct = rev_growth if abs(rev_growth) <= 100 else rev_growth / 100
+                g_capped = max(-25.0, min(25.0, g_pct))  # Graham's cap
+                graham_val = eps_val * (8.5 + 2 * g_capped)
+                graham_upside = (graham_val - price_val) / price_val * 100
+
         return {
             "ticker": t,
             "name": profile.get("name"),
@@ -329,6 +343,7 @@ def get_stock_info(
             "beta": clean_value(metrics.get("beta")),
             "avg_volume_10d": clean_value(metrics.get("10DayAverageTradingVolume")),
             "avg_volume_3m": clean_value(metrics.get("3MonthAverageTradingVolume")),
+            "graham_upside": clean_value(graham_upside),
         }
     except HTTPException:
         raise

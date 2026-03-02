@@ -2,7 +2,6 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { stockService } from '../services/api.js';
 
 const PERIODS = [
-  { label: '1D',  value: '1d'  },
   { label: '1W',  value: '1w'  },
   { label: '1M',  value: '1mo' },
   { label: '3M',  value: '3mo' },

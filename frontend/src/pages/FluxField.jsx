@@ -1095,14 +1095,14 @@ function SceneAxes() {
   
   return (
     <group>
-      {/* X Axis - Risk (Orange) */}
+      {/* X Axis - Beta (Orange) */}
       <Line points={[new THREE.Vector3(-axisLength, 0, 0), new THREE.Vector3(axisLength, 0, 0)]} color="#f97316" lineWidth={2} />
       <mesh position={[axisLength, 0, 0]} rotation={[0, 0, -Math.PI / 2]}>
         <coneGeometry args={[arrowSize, arrowSize * 2, 16]} />
         <meshBasicMaterial color="#f97316" />
       </mesh>
       <Billboard position={[axisLength + 1, 0.3, 0]}>
-        <Text fontSize={0.5} color="#f97316" anchorX="center">Risk</Text>
+        <Text fontSize={0.5} color="#f97316" anchorX="center">Beta</Text>
       </Billboard>
       
       {/* Z Axis - Return (Emerald) */}
