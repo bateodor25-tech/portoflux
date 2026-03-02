@@ -71,6 +71,7 @@ def get_screener_data(ticker: str, db=None) -> dict:
             'rev_growth': clean_value(screener_row.rev_growth),
             'roe': clean_value(screener_row.roe),
             'graham_upside': clean_value(screener_row.graham_upside),
+            'beta': clean_value(screener_row.beta),
             'sector': screener_row.sector,
         }
     except Exception as e:
@@ -346,7 +347,7 @@ def get_stock_info(
             "free_cash_flow": clean_value(get_val("Free Cash Flow", "FCF Per Share Basic")),
             "dividend_yield": clean_value(get_val("Dividend Yield", "dividendYieldIndicatedAnnual")),
             "payout_ratio": clean_value(get_val("Dividend Payout Ratio")),
-            "beta": clean_value(metrics.get("beta")),
+            "beta": clean_value(screener_data.get("beta")) if screener_data else clean_value(metrics.get("beta")),
             "avg_volume_10d": clean_value(metrics.get("10DayAverageTradingVolume")),
             "avg_volume_3m": clean_value(metrics.get("3MonthAverageTradingVolume")),
             "graham_upside": clean_value(graham_upside),

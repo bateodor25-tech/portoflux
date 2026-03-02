@@ -214,6 +214,39 @@ def calculate_ttm_metrics(ticker, companies, income, balance, cashflow, prices):
 
     if not price or not shares or shares <= 0:
         return None
+    
+    # ── Calculate BETA ─────────────────────────────────────────
+    # Beta = Cov(stock, SPY) / Var(SPY)
+    beta = None
+    try:
+        # Get last 252 trading days (approx 1 year) for both stock and SPY
+        spy_prices = prices[prices['Ticker'] == 'SPY'].sort_values('Date')
+        stock_prices = t_price.sort_values('Date')
+        
+        if len(stock_prices) >= 60 and len(spy_prices) >= 60:
+            # Get last 252 days for each
+            stock_recent = stock_prices.tail(252)[['Date', 'Adj. Close']].copy()
+            spy_recent = spy_prices.tail(252)[['Date', 'Adj. Close']].copy()
+            
+            # Merge on Date
+            merged = pd.merge(stock_recent, spy_recent, on='Date', suffixes=('_stock', '_spy'))
+            
+            if len(merged) >= 30:  # Need at least 30 days of overlapping data
+                # Calculate daily returns
+                merged['stock_return'] = merged['Adj. Close_stock'].pct_change()
+                merged['spy_return'] = merged['Adj. Close_spy'].pct_change()
+                
+                # Drop NaN
+                returns = merged[['stock_return', 'spy_return']].dropna()
+                
+                if len(returns) >= 30:
+                    covariance = returns['stock_return'].cov(returns['spy_return'])
+                    spy_variance = returns['spy_return'].var()
+                    
+                    if spy_variance and spy_variance != 0:
+                        beta = covariance / spy_variance
+    except Exception as e:
+        print(f"[BETA] Error calculating beta for {ticker}: {e}")
 
     if shares < 1_000_000:
         shares = shares * 1_000_000
@@ -297,7 +330,7 @@ def calculate_ttm_metrics(ticker, companies, income, balance, cashflow, prices):
         'roic':         None,
         'ebitda_margin':None,
         'interest_cover':None,
-        'beta':         None,
+        'beta':         round(beta, 2) if beta is not None else None,
         'div_yield':    None,
         'pct_from_high':None,
         'pct_from_low': None,
