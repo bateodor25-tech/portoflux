@@ -404,14 +404,20 @@ def get_stock_history(
         })
 
         if not data or len(data) == 0:
-            raise HTTPException(status_code=404, detail=f"Nu exista date pentru {t}")
+            raise HTTPException(
+                status_code=404, 
+                detail=f"Date indisponibile pentru {t}. Această acțiune poate fi listată recent sau are volum redus de tranzacționare."
+            )
 
         company_data = data[0]
         cols = company_data.get("columns", [])
         rows = company_data.get("data", [])
 
         if not cols or not rows:
-            raise HTTPException(status_code=404, detail=f"Nu exista date pentru {t}")
+            raise HTTPException(
+                status_code=404, 
+                detail=f"Date insuficiente pentru {t}."
+            )
 
         col_map = {c.lower(): i for i, c in enumerate(cols)}
 
@@ -1296,7 +1302,10 @@ def get_candles(
                 print(f"[TWELVEDATA] Error for {t}: {e}")
         
         if not daily:
-            raise HTTPException(status_code=404, detail=f"No price data for {t}")
+            raise HTTPException(
+                status_code=404, 
+                detail=f"Date indisponibile pentru {t}. Această acțiune este listată recent sau are volum de tranzacționare redus. Corelația va fi calculată folosind proxy prin sector."
+            )
 
         daily.sort(key=lambda x: x["time"])
 
