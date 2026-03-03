@@ -1505,20 +1505,7 @@ function PulseView({ holdings, isDemoMode }) {
         )}
       </div>
       
-      {/* Demo Mode Banner */}
-      {isDemoMode && (
-        <div className="absolute top-16 sm:top-4 left-4 right-4 sm:left-auto sm:right-auto sm:-translate-x-1/2 sm:left-1/2 z-20 bg-amber-500/20 border border-amber-500/50 rounded-xl px-3 py-1.5 sm:px-4 sm:py-2 backdrop-blur-sm max-w-[calc(100%-2rem)] sm:max-w-none">
-          <div className="flex items-center justify-center gap-1.5 sm:gap-2 text-amber-400 text-xs sm:text-sm flex-wrap">
-            <AlertCircle className="w-3 h-3 sm:w-4 sm:h-4 shrink-0" />
-            <span className="font-medium">{t('fluxfield.demoMode')}</span>
-            <span className="hidden sm:inline text-amber-500/60">·</span>
-            <a href="/login" className="underline hover:text-amber-300">{t('fluxfield.login')}</a>
-            <span className="text-amber-500/60">/</span>
-            <a href="/register" className="underline hover:text-amber-300">{t('fluxfield.register')}</a>
-          </div>
-        </div>
-      )}
-      
+      {/* Demo indicator moved to title area */}
       {/* Update Data Button - shown after loading */}
       {!loading && !isDemoMode && (
         <div className="absolute top-14 sm:top-4 right-16 sm:right-20 z-10 flex gap-2">
@@ -1948,6 +1935,11 @@ export default function FluxField() {
                       <>
                         <Activity className="w-5 h-5 text-emerald-400" />
                         <h2 className="text-lg font-semibold text-white">Pulse Energy</h2>
+                        {isDemoMode && (
+                          <span className="ml-2 px-2 py-0.5 bg-amber-500/20 border border-amber-500/30 rounded text-amber-400 text-xs">
+                            Demo
+                          </span>
+                        )}
                       </>
                     )}
                   </div>
