@@ -951,21 +951,40 @@ function formatReturn(returnDecimal) {
   return `${percent.toFixed(1)}%`;
 }
 
+// Sector colors for visual grouping
+const SECTOR_COLORS = {
+  'Technology': '#3b82f6',           // Blue
+  'Communication Services': '#8b5cf6', // Purple
+  'Consumer Discretionary': '#f59e0b', // Amber
+  'Consumer Staples': '#10b981',     // Emerald
+  'Energy': '#ef4444',               // Red
+  'Financials': '#6366f1',           // Indigo
+  'Health Care': '#06b6d4',          // Cyan
+  'Industrials': '#84cc16',          // Lime
+  'Materials': '#f97316',            // Orange
+  'Real Estate': '#14b8a6',          // Teal
+  'Utilities': '#eab308',            // Yellow
+  'Unknown': '#9ca3af'               // Gray
+};
+
 // Elegant glowing pillar/crystal design
-function StockPillar({ x, z, fluxScore, beta, return_, ticker, isHovered, onHover }) {
+function StockPillar({ x, z, fluxScore, beta, return_, ticker, sector, isHovered, onHover }) {
   const groupRef = useRef();
   const height = fluxScore * 5;
   
-  // Color based on flux score - elegant gradient
-  const getColor = () => {
-    if (fluxScore > 0.8) return '#fbbf24';      // Amber
-    if (fluxScore > 0.65) return '#22d3ee';     // Cyan
-    if (fluxScore > 0.5) return '#60a5fa';      // Blue
-    if (fluxScore > 0.35) return '#a78bfa';     // Purple
-    return '#f472b6'; // Pink
+  // Color based on sector for visual grouping
+  const sectorColor = SECTOR_COLORS[sector] || SECTOR_COLORS['Unknown'];
+  
+  // Subtle flux score intensity variation
+  const getFluxIntensity = () => {
+    if (fluxScore > 0.8) return 1.0;
+    if (fluxScore > 0.6) return 0.85;
+    if (fluxScore > 0.4) return 0.7;
+    return 0.55;
   };
   
-  const color = getColor();
+  const color = sectorColor;
+  const intensity = getFluxIntensity();
   
   useFrame((state) => {
     if (!groupRef.current) return;
@@ -977,7 +996,7 @@ function StockPillar({ x, z, fluxScore, beta, return_, ticker, isHovered, onHove
   
   const handlePointerOver = (e) => {
     e.stopPropagation();
-    onHover({ ticker, beta, return_, fluxScore, x, z, height });
+    onHover({ ticker, beta, return_, fluxScore, sector, x, z, height });
     document.body.style.cursor = 'pointer';
   };
   
@@ -1168,7 +1187,8 @@ function PulseView({ holdings, isDemoMode }) {
           data[h.ticker] = {
             fluxScore: randomFlux / 100,
             beta: randomBeta,
-            return_: randomReturn
+            return_: randomReturn,
+            sector: h.sector || 'Unknown'
           };
         });
         setStockData(data);
@@ -1217,7 +1237,8 @@ function PulseView({ holdings, isDemoMode }) {
           data[h.ticker] = {
             fluxScore: fluxScore / 100,
             beta,
-            return_
+            return_,
+            sector: h.sector || 'Unknown'
           };
         } catch (err) {
           console.error(`Error fetching data for ${h.ticker}:`, err);
@@ -1225,7 +1246,8 @@ function PulseView({ holdings, isDemoMode }) {
           data[h.ticker] = {
             fluxScore: fallbackFlux / 100,
             beta: null,
-            return_: h.pnl_percent != null ? h.pnl_percent / 100 : 0
+            return_: h.pnl_percent != null ? h.pnl_percent / 100 : 0,
+            sector: h.sector || 'Unknown'
           };
         }
         
@@ -1270,8 +1292,23 @@ function PulseView({ holdings, isDemoMode }) {
   const stocks = useMemo(() => {
     if (!holdings?.length) return [];
     
+    // Calculate sector offsets for clustering
+    const sectorCounts = {};
+    holdings.forEach(h => {
+      const sector = stockData[h.ticker]?.sector || h.sector || 'Unknown';
+      sectorCounts[sector] = (sectorCounts[sector] || 0) + 1;
+    });
+    
+    // Assign angle to each sector for circular distribution
+    const sectors = Object.keys(sectorCounts);
+    const sectorAngles = {};
+    sectors.forEach((sector, idx) => {
+      sectorAngles[sector] = (idx / sectors.length) * Math.PI * 2;
+    });
+    
     return holdings.map((h) => {
-      const data = stockData[h.ticker] || { beta: null, return_: 0, fluxScore: 0.5 };
+      const data = stockData[h.ticker] || { beta: null, return_: 0, fluxScore: 0.5, sector: h.sector || 'Unknown' };
+      const sector = data.sector || h.sector || 'Unknown';
       
       // X axis = Beta (systematic risk), typically 0.5 to 2.0
       // Beta 1.0 = market average (center at x=0)
@@ -1288,7 +1325,20 @@ function PulseView({ holdings, isDemoMode }) {
       
       // Z axis = 1Y Return, capped at 100% for positioning
       // Values >100% shown as "100%+" in display
-      const z = capReturnForAxis(data.return_) * 10;
+      let z = capReturnForAxis(data.return_) * 10;
+      
+      // Add subtle sector clustering offset (only 1-2 units)
+      const sectorAngle = sectorAngles[sector] || 0;
+      const clusterOffsetX = Math.cos(sectorAngle) * 1.5;
+      const clusterOffsetZ = Math.sin(sectorAngle) * 1.5;
+      
+      // Add small random jitter to prevent perfect overlap
+      const jitter = 0.3;
+      const jitterX = (Math.random() - 0.5) * jitter;
+      const jitterZ = (Math.random() - 0.5) * jitter;
+      
+      x += clusterOffsetX + jitterX;
+      z += clusterOffsetZ + jitterZ;
       
       return {
         ticker: h.ticker,
@@ -1296,7 +1346,8 @@ function PulseView({ holdings, isDemoMode }) {
         z,
         beta: data.beta,
         return_: data.return_,
-        fluxScore: data.fluxScore
+        fluxScore: data.fluxScore,
+        sector
       };
     });
   }, [holdings, stockData]);
@@ -1346,6 +1397,18 @@ function PulseView({ holdings, isDemoMode }) {
                 <span className="text-gray-500">Flux Score (Y):</span>
                 <span className="text-purple-400 font-mono">{(hoveredStock.fluxScore * 100).toFixed(1)}</span>
               </div>
+              <div className="flex justify-between items-center pt-2 border-t border-gray-700 mt-2">
+                <span className="text-gray-500">Sector:</span>
+                <span 
+                  className="text-xs px-2 py-0.5 rounded-full" 
+                  style={{ 
+                    backgroundColor: SECTOR_COLORS[hoveredStock.sector] || SECTOR_COLORS['Unknown'],
+                    color: '#fff'
+                  }}
+                >
+                  {hoveredStock.sector}
+                </span>
+              </div>
             </div>
           </div>
         ) : (
@@ -1370,6 +1433,22 @@ function PulseView({ holdings, isDemoMode }) {
             </div>
           </div>
         )}
+      </div>
+      
+      {/* Sector Color Legend */}
+      <div className="absolute bottom-4 right-4 z-10 bg-gray-900/90 backdrop-blur-xl rounded-xl p-3 border border-gray-800 max-w-[200px]">
+        <p className="text-gray-400 text-xs mb-2 font-medium">Sectors (Colors)</p>
+        <div className="space-y-1.5 max-h-[180px] overflow-y-auto">
+          {Array.from(new Set(holdings.map(h => stockData[h.ticker]?.sector || h.sector || 'Unknown'))).filter(Boolean).sort().map(sector => (
+            <div key={sector} className="flex items-center gap-2">
+              <span 
+                className="w-3 h-3 rounded-full" 
+                style={{ backgroundColor: SECTOR_COLORS[sector] || SECTOR_COLORS['Unknown'] }}
+              />
+              <span className="text-gray-300 text-xs truncate">{sector}</span>
+            </div>
+          ))}
+        </div>
       </div>
       
       {/* Demo Mode Banner */}
@@ -1448,6 +1527,7 @@ function PulseView({ holdings, isDemoMode }) {
             beta={stock.beta}
             return_={stock.return_}
             ticker={stock.ticker}
+            sector={stock.sector}
             isHovered={hoveredStock?.ticker === stock.ticker}
             onHover={setHoveredStock}
           />
