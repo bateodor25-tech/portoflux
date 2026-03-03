@@ -346,6 +346,35 @@ export default function Home() {
         </div>
       </section>
 
+      {/* Beta Transparency Notice */}
+      <section className="py-16 relative">
+        <div className="max-w-4xl mx-auto px-4 sm:px-6">
+          <div className="bg-amber-500/5 border border-amber-500/20 rounded-2xl p-6 md:p-8">
+            <div className="flex items-start gap-4">
+              <div className="w-10 h-10 rounded-xl bg-amber-500/20 flex items-center justify-center shrink-0">
+                <Sparkles className="w-5 h-5 text-amber-400" />
+              </div>
+              <div>
+                <h3 className="text-lg font-semibold text-amber-400 mb-2">
+                  Early Access Beta
+                </h3>
+                <p className="text-gray-400 text-sm leading-relaxed mb-3">
+                  PortoFlux is currently in beta, which means we're constantly improving and 
+                  refining the platform. You might occasionally encounter small bugs or hiccups - 
+                  we appreciate your patience as we work to make everything perfect.
+                </p>
+                <p className="text-gray-400 text-sm leading-relaxed">
+                  Due to third-party data provider limitations, some stock metrics may occasionally 
+                  be temporarily unavailable. We work with multiple data sources to ensure the 
+                  most complete coverage possible, and any missing data is automatically backfilled 
+                  when available.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* CTA Section */}
       <section className="py-24 relative">
         <div className="max-w-5xl mx-auto px-4 sm:px-6">
@@ -406,11 +435,17 @@ export default function Home() {
             </div>
           </div>
           <div className="border-t border-gray-800 pt-8 flex flex-col md:flex-row items-center justify-between gap-4">
-            <p className="text-gray-500 text-sm">
-              © 2025 PortoFlux. All rights reserved.
-            </p>
-            <p className="text-gray-600 text-xs">
-              Data provided for informational purposes only. Not financial advice.
+            <div className="flex items-center gap-3">
+              <span className="px-2 py-1 bg-amber-500/10 border border-amber-500/30 rounded text-amber-400 text-xs font-medium">
+                Beta v0.9
+              </span>
+              <p className="text-gray-500 text-sm">
+                © 2025 PortoFlux. All rights reserved.
+              </p>
+            </div>
+            <p className="text-gray-600 text-xs text-center md:text-right max-w-md">
+              Data provided for informational purposes only. Not financial advice. 
+              Some metrics may be temporarily unavailable due to third-party API limitations.
             </p>
           </div>
         </div>
