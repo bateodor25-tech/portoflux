@@ -798,9 +798,7 @@ function CorrelationMatrix3D({ correlations, tickers, t }) {
               </span>
             </div>
           </div>
-        ) : (
-          <div className="text-gray-500 text-xs sm:text-sm">Hover over bars for details</div>
-        )}
+        ) : null}
       </div>
       
       <Canvas camera={{ position: [12, 10, 12], fov: 50 }}>
