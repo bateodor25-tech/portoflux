@@ -1674,6 +1674,9 @@ export default function FluxField() {
   const isDemoMode = !authLoading && !user;
 
   useEffect(() => {
+    // Wait for auth to finish loading before deciding what to do
+    if (authLoading) return;
+    
     if (isDemoMode) {
       // Use demo portfolio
       setPortfolios([DEMO_PORTFOLIO]);
@@ -1688,7 +1691,7 @@ export default function FluxField() {
     }
     
     fetchPortfolios();
-  }, [user]);
+  }, [user, authLoading]);
 
   const fetchPortfolios = async () => {
     try {
