@@ -521,32 +521,6 @@ function Constellation3D({ holdings, correlations, onNodeHover }) {
                 <span className="text-blue-400">{hoveredNodeData.sector}</span>
               </div>
             </div>
-            
-            {hoveredCorrelations.length > 0 && (
-              <div className="mt-2 sm:mt-3 pt-2 sm:pt-3 border-t border-gray-800/50">
-                <p className="text-gray-500 text-[10px] sm:text-xs mb-1">Correlations:</p>
-                <div className="space-y-0.5 max-h-[80px] sm:max-h-[100px] overflow-y-auto">
-                  {hoveredCorrelations.slice(0, 5).map((corr, i) => {
-                    const otherTicker = corr.ticker1 === hoveredTicker ? corr.ticker2 : corr.ticker1;
-                    const absCorr = Math.abs(corr.correlation);
-                    return (
-                      <div key={i} className="flex justify-between items-center text-[10px] sm:text-xs">
-                        <span className="text-gray-400">{otherTicker}</span>
-                        <span 
-                          className="font-mono"
-                          style={{ 
-                            color: corr.correlation > 0 ? '#ef4444' : '#10b981',
-                            opacity: absCorr < 0.3 ? 0.5 : 1
-                          }}
-                        >
-                          {(corr.correlation * 100).toFixed(0)}%
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
           </div>
         ) : (
           <div className="text-gray-500 text-[10px] sm:text-xs">Hover planet for details</div>
@@ -594,29 +568,7 @@ function Constellation3D({ holdings, correlations, onNodeHover }) {
         </button>
       </div>
       
-      {/* Legend */}
-      <div className="absolute bottom-4 left-4 z-10 bg-gray-900/80 backdrop-blur-xl rounded-xl p-4 border border-gray-800">
-        <h4 className="text-white text-sm font-medium mb-3">Correlation Links</h4>
-        <div className="space-y-1 sm:space-y-2 text-xs">
-          <div className="flex items-center gap-2">
-            <span className="w-6 h-0.5 bg-red-500 rounded" />
-            <span className="text-gray-400">High (&gt;70%)</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="w-6 h-0.5 bg-orange-500 rounded" />
-            <span className="text-gray-400">Medium (40-69%)</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="w-6 h-0.5 bg-blue-500 rounded" />
-            <span className="text-gray-400">Low (0-39%)</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="w-6 h-0.5 bg-emerald-500 rounded" />
-            <span className="text-gray-400">Negative (&lt;0%)</span>
-          </div>
-        </div>
-      </div>
-      
+      {/* Legend moved below graph */}
       <Canvas camera={{ position: [0, 0, 25], fov: 60 }}>
         <color attach="background" args={['#020617']} />
         
@@ -1093,7 +1045,7 @@ function StockPillar({ x, z, fluxScore, beta, return_, ticker, sector, sectorGro
 
 // 3D Axes with arrows - positioned in scene
 function SceneAxes() {
-  const arrowSize = 0.4;
+  const arrowSize = 0.6;
   const axisLength = 16; // Extended to fit larger values
   
   return (
@@ -1125,7 +1077,7 @@ function SceneAxes() {
         <meshBasicMaterial color="#8b5cf6" />
       </mesh>
       <Billboard position={[0, 7, 0]}>
-        <Text fontSize={0.5} color="#8b5cf6" anchorX="center">Flux</Text>
+        <Text fontSize={0.6} color="#8b5cf6" anchorX="center">Flux Score</Text>
       </Billboard>
     </group>
   );
@@ -1474,32 +1426,29 @@ function PulseView({ holdings, isDemoMode }) {
             </div>
           </div>
         ) : (
-          <div>
-            <div className="text-gray-400 text-[10px] sm:text-xs mb-1.5 sm:mb-2">BEC Pulse Function</div>
-            <div className="space-y-1 sm:space-y-2 text-[10px] sm:text-xs">
-              <div className="flex items-center gap-2">
-                <span className="w-8 h-0.5 bg-orange-500 rounded" />
-                <span className="text-gray-500">X = Beta</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="w-8 h-0.5 bg-emerald-500 rounded" />
-                <span className="text-gray-500">Z = 1Y Return</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="w-8 h-0.5 bg-purple-500 rounded" />
-                <span className="text-gray-500">Y = Flux Score</span>
-              </div>
+          <div className="space-y-1 sm:space-y-1.5 text-[10px] sm:text-xs">
+            <div className="flex items-center gap-2">
+              <span className="w-6 sm:w-8 h-0.5 bg-orange-500 rounded" />
+              <span className="text-gray-500">X = Beta</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="w-6 sm:w-8 h-0.5 bg-emerald-500 rounded" />
+              <span className="text-gray-500">Z = 1Y Return</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="w-6 sm:w-8 h-0.5 bg-purple-500 rounded" />
+              <span className="text-gray-500">Y = Flux Score</span>
             </div>
             {fromCache && cacheTime && (
-              <div className="mt-3 text-xs text-amber-400/80 flex items-center gap-1">
-                <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <div className="mt-2 pt-2 border-t border-gray-800/50 text-[10px] sm:text-xs text-amber-400/80 flex items-center gap-1">
+                <svg className="w-2.5 h-2.5 sm:w-3 sm:h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
                 </svg>
                 Cached {new Date(cacheTime).toLocaleDateString()}
               </div>
             )}
-            <div className="mt-2 text-xs text-gray-600">
-              Hover condensates for details
+            <div className="mt-1 text-[10px] sm:text-xs text-gray-500">
+              Hover pillars for details
             </div>
           </div>
         )}
@@ -1951,11 +1900,34 @@ export default function FluxField() {
                 </div>
                 
                 {activeView === 'constellation' ? (
-                  <Constellation3D 
-                    holdings={holdings} 
-                    correlations={correlations}
-                    onNodeHover={setHoveredNode}
-                  />
+                  <div className="space-y-2">
+                    <Constellation3D 
+                      holdings={holdings} 
+                      correlations={correlations}
+                      onNodeHover={setHoveredNode}
+                    />
+                    {/* Legend below graph */}
+                    <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[10px] sm:text-xs text-gray-500">
+                      <span>Hover planet for details</span>
+                      <span className="hidden sm:inline">·</span>
+                      <div className="flex items-center gap-1">
+                        <span className="w-4 h-0.5 bg-red-500 rounded" />
+                        <span>High (&gt;70%)</span>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <span className="w-4 h-0.5 bg-orange-500 rounded" />
+                        <span>Med</span>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <span className="w-4 h-0.5 bg-blue-500 rounded" />
+                        <span>Low</span>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <span className="w-4 h-0.5 bg-emerald-500 rounded" />
+                        <span>Neg</span>
+                      </div>
+                    </div>
+                  </div>
                 ) : activeView === 'matrix' ? (
                   <CorrelationMatrix3D 
                     correlations={correlations}
