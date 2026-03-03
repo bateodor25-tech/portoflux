@@ -522,9 +522,7 @@ function Constellation3D({ holdings, correlations, onNodeHover }) {
               </div>
             </div>
           </div>
-        ) : (
-          <div className="text-gray-500 text-[10px] sm:text-xs">Hover planet for details</div>
-        )}
+        ) : null}
       </div>
       
       {/* Controls overlay */}
@@ -1425,11 +1423,7 @@ function PulseView({ holdings, isDemoMode }) {
               </div>
             </div>
           </div>
-        ) : (
-          <div className="text-[10px] sm:text-xs text-gray-500">
-            Hover pillar for details
-          </div>
-        )}
+        ) : null}
       </div>
       
       {/* Demo indicator moved to title area */}
