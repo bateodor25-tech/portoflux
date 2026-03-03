@@ -1464,6 +1464,58 @@ function PulseView({ holdings, isDemoMode }) {
         </div>
       )}
       
+      {/* Save/Reset Controls - shown after loading */}
+      {!loading && !isDemoMode && (
+        <div className="absolute top-4 right-20 z-10 flex gap-2">
+          <button
+            onClick={() => {
+              // Export pulse data to JSON
+              const exportData = {
+                timestamp: new Date().toISOString(),
+                holdings: holdings.map(h => ({
+                  ticker: h.ticker,
+                  ...stockData[h.ticker]
+                }))
+              };
+              const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = `pulse-data-${new Date().toISOString().split('T')[0]}.json`;
+              document.body.appendChild(a);
+              a.click();
+              document.body.removeChild(a);
+              URL.revokeObjectURL(url);
+            }}
+            className="px-3 py-2 backdrop-blur rounded-lg border bg-blue-500/20 border-blue-500/50 text-blue-400 hover:bg-blue-500/30 transition-all duration-300 text-sm font-medium flex items-center gap-2"
+            title="Save Pulse Data"
+          >
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4" />
+            </svg>
+            Save
+          </button>
+          <button
+            onClick={() => {
+              // Reset and reload all data
+              setStockData({});
+              setLoading(true);
+              // The useEffect will trigger again with loading=true
+              setTimeout(() => {
+                window.location.reload();
+              }, 100);
+            }}
+            className="px-3 py-2 backdrop-blur rounded-lg border bg-amber-500/20 border-amber-500/50 text-amber-400 hover:bg-amber-500/30 transition-all duration-300 text-sm font-medium flex items-center gap-2"
+            title="Reset & Reload Data"
+          >
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+            </svg>
+            Reset
+          </button>
+        </div>
+      )}
+      
       {/* Controls */}
       <div className="absolute top-4 right-4 z-10 flex gap-2">
         <button
