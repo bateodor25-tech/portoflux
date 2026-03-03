@@ -1244,10 +1244,12 @@ def get_candles(
             daily = fetch_finnhub_candles(t, days)
         
         # Fallback 2: TwelveData (rate limited to 8/min)
+        print(f"[TWELVEDATA] Checking for {t}: have_key={bool(TWELVEDATA_KEY)}, rate_ok={_check_twelvedata_rate_limit()}")
         if len(daily) < 10 and TWELVEDATA_KEY and _check_twelvedata_rate_limit():
             try:
                 _record_twelvedata_call()
                 cutoff_date = (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d")
+                print(f"[TWELVEDATA] Fetching data for {t}")
                 
                 with httpx.Client(timeout=30) as client:
                     res = client.get(
@@ -1261,6 +1263,7 @@ def get_candles(
                         }
                     )
                     data = res.json()
+                    print(f"[TWELVEDATA] Response for {t}: status={data.get('status')}, values_count={len(data.get('values', []))}")
                 
                 if data.get("status") == "ok" and "values" in data:
                     for item in data["values"]:

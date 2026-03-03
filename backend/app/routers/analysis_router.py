@@ -43,11 +43,13 @@ def _record_twelvedata_call():
 
 def twelvedata_prices(ticker: str, days: int = 365) -> pd.Series:
     """Fetch price history from TwelveData (fallback for small caps)."""
+    print(f"[TWELVEDATA-ANALYSIS] Checking for {ticker}: have_key={bool(TWELVEDATA_KEY)}, rate_ok={_check_twelvedata_rate_limit()}")
     if not TWELVEDATA_KEY or not _check_twelvedata_rate_limit():
         return pd.Series(dtype=float)
     
     try:
         _record_twelvedata_call()
+        print(f"[TWELVEDATA-ANALYSIS] Fetching for {ticker}")
         
         # Calculate date range
         end_date = datetime.now()
@@ -65,6 +67,8 @@ def twelvedata_prices(ticker: str, days: int = 365) -> pd.Series:
                 }
             )
             data = res.json()
+        
+        print(f"[TWELVEDATA-ANALYSIS] Response for {ticker}: status={data.get('status')}, values={len(data.get('values', []))}")
         
         if data.get("status") != "ok" or "values" not in data:
             return pd.Series(dtype=float)
