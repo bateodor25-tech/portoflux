@@ -1046,7 +1046,7 @@ function StockPillar({ x, z, fluxScore, beta, return_, ticker, sector, sectorGro
 // 3D Axes with arrows - positioned in scene
 function SceneAxes() {
   const arrowSize = 0.6;
-  const axisLength = 16; // Extended to fit larger values
+  const axisLength = 18; // Extended to fit larger values
   
   return (
     <group>
@@ -1426,30 +1426,8 @@ function PulseView({ holdings, isDemoMode }) {
             </div>
           </div>
         ) : (
-          <div className="space-y-1 sm:space-y-1.5 text-[10px] sm:text-xs">
-            <div className="flex items-center gap-2">
-              <span className="w-6 sm:w-8 h-0.5 bg-orange-500 rounded" />
-              <span className="text-gray-500">X = Beta</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="w-6 sm:w-8 h-0.5 bg-emerald-500 rounded" />
-              <span className="text-gray-500">Z = 1Y Return</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="w-6 sm:w-8 h-0.5 bg-purple-500 rounded" />
-              <span className="text-gray-500">Y = Flux Score</span>
-            </div>
-            {fromCache && cacheTime && (
-              <div className="mt-2 pt-2 border-t border-gray-800/50 text-[10px] sm:text-xs text-amber-400/80 flex items-center gap-1">
-                <svg className="w-2.5 h-2.5 sm:w-3 sm:h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                </svg>
-                Cached {new Date(cacheTime).toLocaleDateString()}
-              </div>
-            )}
-            <div className="mt-1 text-[10px] sm:text-xs text-gray-500">
-              Hover pillars for details
-            </div>
+          <div className="text-[10px] sm:text-xs text-gray-500">
+            Hover pillar for details
           </div>
         )}
       </div>
@@ -1935,7 +1913,26 @@ export default function FluxField() {
                     t={t}
                   />
                 ) : (
-                  <PulseView holdings={holdings} isDemoMode={isDemoMode} />
+                  <div className="space-y-2">
+                    <PulseView holdings={holdings} isDemoMode={isDemoMode} />
+                    {/* Legend below graph */}
+                    <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[10px] sm:text-xs text-gray-500">
+                      <span>Hover pillar for details</span>
+                      <span className="hidden sm:inline">·</span>
+                      <div className="flex items-center gap-1">
+                        <span className="w-4 h-0.5 bg-orange-500 rounded" />
+                        <span>X = Beta</span>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <span className="w-4 h-0.5 bg-emerald-500 rounded" />
+                        <span>Z = 1Y Return</span>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <span className="w-4 h-0.5 bg-purple-500 rounded" />
+                        <span>Y = Flux Score</span>
+                      </div>
+                    </div>
+                  </div>
                 )}
               </div>
             </div>
