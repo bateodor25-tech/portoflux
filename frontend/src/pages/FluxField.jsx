@@ -493,19 +493,19 @@ function Constellation3D({ holdings, correlations, onNodeHover }) {
       }`}
     >
       {/* Fixed corner info panel */}
-      <div className="absolute top-14 sm:top-4 left-2 sm:left-4 z-10 bg-gray-900/90 backdrop-blur-xl rounded-lg sm:rounded-xl p-2 sm:p-4 border border-gray-800 min-w-[140px] sm:min-w-[220px] max-w-[160px] sm:max-w-[280px]">
+      <div className="absolute top-14 sm:top-4 left-2 sm:left-4 z-10 bg-gray-900/90 backdrop-blur-xl rounded-lg sm:rounded-xl p-1.5 sm:p-3 border border-gray-800 min-w-[130px] sm:min-w-[200px] max-w-[150px] sm:max-w-[260px]">
         {hoveredNodeData ? (
           <div>
-            <div className="flex items-center gap-2 mb-3">
+            <div className="flex items-center gap-1.5 sm:gap-2 mb-1.5 sm:mb-2">
               <div 
-                className="w-3 h-3 rounded-full"
+                className="w-2 h-2 sm:w-3 sm:h-3 rounded-full"
                 style={{ backgroundColor: getNodeColor(hoveredNodeData.pnl) }}
               />
-              <span className="text-white font-bold text-sm sm:text-lg">{hoveredNodeData.ticker}</span>
+              <span className="text-white font-bold text-xs sm:text-base">{hoveredNodeData.ticker}</span>
             </div>
-            <p className="text-gray-400 text-xs sm:text-sm mb-2 sm:mb-3 truncate">{hoveredNodeData.name}</p>
+            <p className="text-gray-400 text-[10px] sm:text-xs mb-1.5 sm:mb-2 truncate">{hoveredNodeData.name}</p>
             
-            <div className="space-y-1 sm:space-y-2 text-xs sm:text-sm border-t border-gray-800 pt-2 sm:pt-3">
+            <div className="space-y-0.5 sm:space-y-1 text-[10px] sm:text-xs">
               <div className="flex justify-between">
                 <span className="text-gray-500">Value:</span>
                 <span className="text-white">${hoveredNodeData.value?.toLocaleString()}</span>
@@ -513,7 +513,7 @@ function Constellation3D({ holdings, correlations, onNodeHover }) {
               <div className="flex justify-between">
                 <span className="text-gray-500">P&L:</span>
                 <span className={hoveredNodeData.pnl >= 0 ? 'text-emerald-400' : 'text-red-400'}>
-                  {hoveredNodeData.pnl >= 0 ? '+' : ''}{hoveredNodeData.pnl?.toFixed(2)}%
+                  {hoveredNodeData.pnl >= 0 ? '+' : ''}{hoveredNodeData.pnl?.toFixed(1)}%
                 </span>
               </div>
               <div className="flex justify-between">
@@ -523,14 +523,14 @@ function Constellation3D({ holdings, correlations, onNodeHover }) {
             </div>
             
             {hoveredCorrelations.length > 0 && (
-              <div className="mt-4 border-t border-gray-800 pt-3">
-                <p className="text-gray-500 text-xs mb-2">Correlations:</p>
-                <div className="space-y-1 max-h-[120px] overflow-y-auto">
+              <div className="mt-2 sm:mt-3 pt-2 sm:pt-3 border-t border-gray-800/50">
+                <p className="text-gray-500 text-[10px] sm:text-xs mb-1">Correlations:</p>
+                <div className="space-y-0.5 max-h-[80px] sm:max-h-[100px] overflow-y-auto">
                   {hoveredCorrelations.slice(0, 5).map((corr, i) => {
                     const otherTicker = corr.ticker1 === hoveredTicker ? corr.ticker2 : corr.ticker1;
                     const absCorr = Math.abs(corr.correlation);
                     return (
-                      <div key={i} className="flex justify-between items-center text-xs">
+                      <div key={i} className="flex justify-between items-center text-[10px] sm:text-xs">
                         <span className="text-gray-400">{otherTicker}</span>
                         <span 
                           className="font-mono"
@@ -549,7 +549,7 @@ function Constellation3D({ holdings, correlations, onNodeHover }) {
             )}
           </div>
         ) : (
-          <div className="text-gray-500 text-sm">Hover over a planet to see details</div>
+          <div className="text-gray-500 text-[10px] sm:text-xs">Hover planet for details</div>
         )}
       </div>
       
@@ -1431,17 +1431,17 @@ function PulseView({ holdings, isDemoMode }) {
       }`}
     >
       {/* Fixed corner info panel */}
-      <div className="absolute top-14 sm:top-4 left-2 sm:left-4 z-10 bg-gray-900/90 backdrop-blur-xl rounded-lg sm:rounded-xl p-2 sm:p-4 border border-gray-800 min-w-[140px] sm:min-w-[200px] max-w-[160px] sm:max-w-none">
+      <div className="absolute top-14 sm:top-4 left-2 sm:left-4 z-10 bg-gray-900/90 backdrop-blur-xl rounded-lg sm:rounded-xl p-1.5 sm:p-3 border border-gray-800 min-w-[130px] sm:min-w-[180px] max-w-[150px] sm:max-w-none">
         {loading ? (
-          <div className="flex items-center gap-2 text-gray-400">
-            <Loader2 className="w-4 h-4 animate-spin" />
-            <span className="text-sm">Loading metrics (est 5-10mins)...</span>
+          <div className="flex items-center gap-1.5 text-gray-400">
+            <Loader2 className="w-3 h-3 animate-spin" />
+            <span className="text-[10px] sm:text-sm">Loading...</span>
           </div>
         ) : hoveredStock ? (
           <div>
-            <div className="flex items-center gap-2 mb-2">
+            <div className="flex items-center gap-1.5 sm:gap-2 mb-1 sm:mb-1.5">
               <div 
-                className="w-3 h-3 rounded-full"
+                className="w-2 h-2 sm:w-3 sm:h-3 rounded-full"
                 style={{ 
                   backgroundColor: hoveredStock.fluxScore > 0.75 ? '#fef3c7' : 
                                   hoveredStock.fluxScore > 0.55 ? '#fcd34d' : 
@@ -1449,34 +1449,34 @@ function PulseView({ holdings, isDemoMode }) {
                                   hoveredStock.fluxScore > 0.25 ? '#6366f1' : '#8b5cf6'
                 }}
               />
-              <span className="text-white font-bold text-base sm:text-xl">{hoveredStock.ticker}</span>
+              <span className="text-white font-bold text-xs sm:text-base">{hoveredStock.ticker}</span>
             </div>
             {hoveredStock.sectorGroup && (
-              <div className="text-xs text-blue-400 mb-3">{hoveredStock.sectorGroup}</div>
+              <div className="text-[10px] sm:text-xs text-blue-400 mb-1.5 sm:mb-2">{hoveredStock.sectorGroup}</div>
             )}
-            <div className="space-y-1 sm:space-y-2 text-xs sm:text-sm">
+            <div className="space-y-0.5 sm:space-y-1 text-[10px] sm:text-xs">
               <div className="flex justify-between items-center">
-                <span className="text-gray-500">Beta (X):</span>
+                <span className="text-gray-500">Beta:</span>
                 <span className={hoveredStock.beta != null ? 'text-orange-400 font-mono' : 'text-gray-500 font-mono'}>
-                  {hoveredStock.beta != null ? hoveredStock.beta.toFixed(2) : 'No data'}
+                  {hoveredStock.beta != null ? hoveredStock.beta.toFixed(2) : 'N/A'}
                 </span>
               </div>
               <div className="flex justify-between items-center">
-                <span className="text-gray-500">1Y Return (Z):</span>
+                <span className="text-gray-500">Return:</span>
                 <span className={hoveredStock.return_ >= 0 ? 'text-emerald-400 font-mono' : 'text-red-400 font-mono'}>
                   {formatReturn(hoveredStock.return_)}
                 </span>
               </div>
               <div className="flex justify-between items-center">
-                <span className="text-gray-500">Flux Score (Y):</span>
-                <span className="text-purple-400 font-mono">{(hoveredStock.fluxScore * 100).toFixed(1)}</span>
+                <span className="text-gray-500">Flux:</span>
+                <span className="text-purple-400 font-mono">{(hoveredStock.fluxScore * 100).toFixed(0)}</span>
               </div>
             </div>
           </div>
         ) : (
           <div>
-            <div className="text-gray-400 text-xs sm:text-sm mb-2 sm:mb-3">BEC Pulse Function</div>
-            <div className="space-y-2 text-xs">
+            <div className="text-gray-400 text-[10px] sm:text-xs mb-1.5 sm:mb-2">BEC Pulse Function</div>
+            <div className="space-y-1 sm:space-y-2 text-[10px] sm:text-xs">
               <div className="flex items-center gap-2">
                 <span className="w-8 h-0.5 bg-orange-500 rounded" />
                 <span className="text-gray-500">X = Beta</span>

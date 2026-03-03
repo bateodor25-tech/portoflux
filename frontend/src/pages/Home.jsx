@@ -331,7 +331,7 @@ export default function Home() {
         </div>
       </section>
 
-      {/* Beta Transparency Notice -->
+      {/* Beta Transparency Notice */}
       <section className="py-16 relative">
         <div className="max-w-4xl mx-auto px-4 sm:px-6">
           <div className="bg-amber-500/5 border border-amber-500/20 rounded-2xl p-6 md:p-8">
