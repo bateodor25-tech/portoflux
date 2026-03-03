@@ -162,8 +162,8 @@ export default function Home() {
 
           {/* Subtitle */}
           <p className="text-xl text-gray-400 max-w-2xl mx-auto mb-10 leading-relaxed">
-            PortoFlux started as a personal project — I wanted better tools to understand my own portfolio. 
-            Now I'm sharing it with fellow investors who, like me, believe that good decisions come from 
+            PortoFlux started as a personal project. I wanted better tools to understand my own portfolio. 
+            Now I am sharing it with fellow investors who, like me, believe that good decisions come from 
             clear data and honest analysis.
           </p>
 
@@ -207,17 +207,17 @@ export default function Home() {
               </h2>
               <p className="text-gray-400 leading-relaxed mb-6">
                 Like many of you, I got tired of paying premium prices for tools that either 
-                felt too complex or didn't give me the insights I actually needed. I wanted 
+                felt too complex or did not give me the insights I actually needed. I wanted 
                 something that combined Graham's timeless value principles with modern growth 
-                metrics — all in one clear view.
+                metrics, all in one clear view.
               </p>
               <p className="text-gray-400 leading-relaxed mb-6">
                 So I started coding. What began as a weekend project to track my own stocks 
-                gradually evolved into PortoFlux. The Flux Score™? That's just my way of 
+                gradually evolved into PortoFlux. The Flux Score? That is just my way of 
                 simplifying hundreds of data points into something actionable.
               </p>
               <p className="text-gray-400 leading-relaxed">
-                This isn't a corporate product with a massive team. It's a labor of love, 
+                This is not a corporate product with a massive team. It is a labor of love, 
                 constantly improved based on feedback from users like you.
               </p>
             </div>
@@ -271,7 +271,7 @@ export default function Home() {
               Tools I Wish I Had Earlier
             </h2>
             <p className="text-gray-400 max-w-2xl mx-auto">
-              These are the features I built for myself — now available for anyone who wants 
+              These are the features I built for myself. Now available for anyone who wants 
               to understand their investments better, without the noise.
             </p>
           </div>
@@ -279,40 +279,54 @@ export default function Home() {
           <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
             <FeatureCard
               icon={PieChart}
-              title="Portfolio Pulse"
-              description="See all your holdings in 3D space — Beta, Returns, and Flux Score visualized at a glance. Helps me spot risks I might have missed."
+              title="Flux Field"
+              description="A beautiful 3D visualization of your portfolio. See Beta, Returns, and Flux Score positioned in space. Patterns become obvious when you can see them."
               color="emerald"
             />
             <FeatureCard
               icon={BarChart3}
               title="Flux Score™"
-              description="A simple 0-100 score combining Value and Growth metrics. I use it to quickly gauge where a stock stands versus its sector peers."
+              description="A simple 0 to 100 score combining Value and Growth metrics. I use it to quickly gauge where a stock stands versus its sector peers."
               color="blue"
             />
             <FeatureCard
               icon={TrendingUp}
               title="S&P 500 Screener"
-              description="Screen the entire S&P 500 with Graham valuations, momentum checks, and sector comparisons. Find opportunities faster."
+              description="A demo screener to explore S&P 500 companies with basic filters. Useful for quick lookups, though dedicated screeners offer more depth."
               color="purple"
             />
             <FeatureCard
               icon={Globe}
-              title="Multiple Data Sources"
-              description="I combine data from SimFin and other sources to get the most complete picture. No single source has everything."
+              title="Rich Market Data"
+              description="Fundamental metrics, price history, and calculated indicators pulled from multiple sources. I aggregate everything so you do not have to hunt across platforms."
               color="amber"
             />
             <FeatureCard
               icon={Shield}
-              title="Risk Analysis"
-              description="Understand your portfolio's correlation matrix. I built this after realizing I was overexposed to certain sectors."
+              title="Advanced Analytics"
+              description="Monte Carlo simulations, Markowitz efficient frontier, Sharpe ratio, max drawdown, and more. The statistics that actually matter for understanding risk and return."
               color="rose"
             />
-            <FeatureCard
-              icon={Zap}
-              title="Smart Watchlist"
-              description="Track stocks you're watching, set price alerts, and monitor movements without constantly checking your broker."
-              color="emerald"
-            />
+          </div>
+
+          {/* Account Notice */}
+          <div className="mt-12 bg-blue-500/5 border border-blue-500/20 rounded-2xl p-6 md:p-8">
+            <div className="flex flex-col md:flex-row items-start md:items-center gap-4">
+              <div className="w-10 h-10 rounded-xl bg-blue-500/20 flex items-center justify-center shrink-0">
+                <Users className="w-5 h-5 text-blue-400" />
+              </div>
+              <div className="flex-1">
+                <h3 className="text-white font-semibold mb-1">Create an Account for the Full Experience</h3>
+                <p className="text-gray-400 text-sm">
+                  Demo mode lets you explore, but creating a free account (including quick signup with Google) 
+                  unlocks portfolio tracking, transaction history, saved screeners, and all analytics features. 
+                  Your data stays private and secure.
+                </p>
+              </div>
+              <Link to="/register" className="shrink-0 bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium px-6 py-2.5 rounded-xl transition-all duration-200">
+                Sign Up Free
+              </Link>
+            </div>
           </div>
         </div>
       </section>
@@ -326,16 +340,15 @@ export default function Home() {
             </h2>
             <div className="space-y-4 text-gray-400 leading-relaxed">
               <p>
-                I believe investing shouldn't require expensive tools or PhD-level math. 
-                What it does require is patience, discipline, and access to clear information.
+                Investing does not require expensive tools or PhD level math. 
+                It requires patience, discipline, and access to clear information.
               </p>
               <p>
-                PortoFlux is my attempt to provide that clarity. No hype, no hidden agendas — 
-                just data presented honestly, with tools that help you think for yourself.
+                PortoFlux is my attempt to provide that clarity. No hype, no hidden agendas. 
+                Just data presented honestly, with tools that help you think for yourself.
               </p>
               <p className="text-emerald-400 font-medium">
-                Because at the end of the day, the best investment decisions are the ones 
-                you understand deeply enough to stick with.
+                The best investment decisions are the ones you understand deeply enough to stick with.
               </p>
             </div>
           </div>
@@ -355,12 +368,12 @@ export default function Home() {
                   Work in Progress
                 </h3>
                 <p className="text-gray-400 text-sm leading-relaxed mb-3">
-                  PortoFlux is a side project I work on during evenings and weekends. It's currently 
+                  PortoFlux is a side project I work on during evenings and weekends. It is currently 
                   in beta, which means you might encounter the occasional bug or missing data point. 
                   I appreciate your patience as I continue improving it.
                 </p>
                 <p className="text-gray-400 text-sm leading-relaxed">
-                  Some stock metrics may be temporarily unavailable due to third-party API limitations — 
+                  Some stock metrics may be temporarily unavailable due to third party API limitations. 
                   I work with multiple data sources and do my best to fill gaps when they occur.
                 </p>
               </div>
@@ -379,9 +392,9 @@ export default function Home() {
                 Join the Journey
               </h2>
               <p className="text-gray-300 max-w-xl mx-auto mb-8">
-                Whether you're managing your first portfolio or your hundredth, 
+                Whether you are managing your first portfolio or your hundredth, 
                 I hope PortoFlux helps you see things a bit more clearly. 
-                And I'd love to hear what you think.
+                And I would love to hear what you think.
               </p>
               <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
                 <Link to="/register" className="group flex items-center gap-2 bg-white text-gray-900 font-semibold px-8 py-4 rounded-xl transition-all duration-300 hover:shadow-xl hover:scale-105">
@@ -440,7 +453,7 @@ export default function Home() {
             </div>
             <p className="text-gray-600 text-xs text-center md:text-right max-w-md">
               Data provided for informational purposes only. Not financial advice. 
-              Some metrics may be temporarily unavailable due to third-party API limitations.
+              Some metrics may be temporarily unavailable due to third party API limitations.
             </p>
           </div>
         </div>
