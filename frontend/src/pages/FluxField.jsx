@@ -1429,7 +1429,7 @@ function PulseView({ holdings, isDemoMode }) {
       {/* Demo indicator moved to title area */}
       {/* Update Data Button - shown after loading */}
       {!loading && !isDemoMode && (
-        <div className="absolute top-14 sm:top-4 right-16 sm:right-20 z-10 flex gap-2">
+        <div className="absolute top-28 sm:top-16 right-2 sm:right-4 z-10 flex gap-2">
           <button
             onClick={async () => {
               setIsUpdating(true);
@@ -1468,7 +1468,7 @@ function PulseView({ holdings, isDemoMode }) {
       )}
       
       {/* Controls */}
-      <div className="absolute top-14 sm:top-4 right-2 sm:right-4 z-10 flex gap-1 sm:gap-2">
+      <div className="absolute top-14 sm:top-4 right-2 sm:right-4 z-20 flex gap-1 sm:gap-2">
         <button
           onClick={() => setAutoRotate(!autoRotate)}
           className={`p-1.5 sm:p-2 backdrop-blur rounded-lg border transition-all duration-300 ${
