@@ -951,40 +951,21 @@ function formatReturn(returnDecimal) {
   return `${percent.toFixed(1)}%`;
 }
 
-// Sector colors for visual grouping
-const SECTOR_COLORS = {
-  'Technology': '#3b82f6',           // Blue
-  'Communication Services': '#8b5cf6', // Purple
-  'Consumer Discretionary': '#f59e0b', // Amber
-  'Consumer Staples': '#10b981',     // Emerald
-  'Energy': '#ef4444',               // Red
-  'Financials': '#6366f1',           // Indigo
-  'Health Care': '#06b6d4',          // Cyan
-  'Industrials': '#84cc16',          // Lime
-  'Materials': '#f97316',            // Orange
-  'Real Estate': '#14b8a6',          // Teal
-  'Utilities': '#eab308',            // Yellow
-  'Unknown': '#9ca3af'               // Gray
-};
-
 // Elegant glowing pillar/crystal design
-function StockPillar({ x, z, fluxScore, beta, return_, ticker, sector, isHovered, onHover }) {
+function StockPillar({ x, z, fluxScore, beta, return_, ticker, isHovered, onHover }) {
   const groupRef = useRef();
   const height = fluxScore * 5;
   
-  // Color based on sector for visual grouping
-  const sectorColor = SECTOR_COLORS[sector] || SECTOR_COLORS['Unknown'];
-  
-  // Subtle flux score intensity variation
-  const getFluxIntensity = () => {
-    if (fluxScore > 0.8) return 1.0;
-    if (fluxScore > 0.6) return 0.85;
-    if (fluxScore > 0.4) return 0.7;
-    return 0.55;
+  // Color based on flux score - elegant gradient
+  const getColor = () => {
+    if (fluxScore > 0.8) return '#fbbf24';      // Amber
+    if (fluxScore > 0.65) return '#22d3ee';     // Cyan
+    if (fluxScore > 0.5) return '#60a5fa';      // Blue
+    if (fluxScore > 0.35) return '#a78bfa';     // Purple
+    return '#f472b6'; // Pink
   };
   
-  const color = sectorColor;
-  const intensity = getFluxIntensity();
+  const color = getColor();
   
   useFrame((state) => {
     if (!groupRef.current) return;
@@ -996,7 +977,7 @@ function StockPillar({ x, z, fluxScore, beta, return_, ticker, sector, isHovered
   
   const handlePointerOver = (e) => {
     e.stopPropagation();
-    onHover({ ticker, beta, return_, fluxScore, sector, x, z, height });
+    onHover({ ticker, beta, return_, fluxScore, x, z, height });
     document.body.style.cursor = 'pointer';
   };
   
@@ -1166,7 +1147,44 @@ function PulseView({ holdings, isDemoMode }) {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [stockData, setStockData] = useState({});
   const [loading, setLoading] = useState(true);
+  const [isUpdating, setIsUpdating] = useState(false);
   const containerRef = useRef();
+  
+  // Load cached data from localStorage on mount
+  useEffect(() => {
+    if (!holdings?.length || isDemoMode) return;
+    
+    const cacheKey = `pulseData_${holdings.map(h => h.ticker).sort().join('_')}`;
+    const cached = localStorage.getItem(cacheKey);
+    
+    if (cached) {
+      try {
+        const parsed = JSON.parse(cached);
+        const age = Date.now() - (parsed.timestamp || 0);
+        const oneDay = 24 * 60 * 60 * 1000;
+        
+        // Use cache if less than 1 day old
+        if (age < oneDay && parsed.data) {
+          setStockData(parsed.data);
+          setLoading(false);
+        }
+      } catch (e) {
+        // Invalid cache, ignore
+      }
+    }
+  }, [holdings, isDemoMode]);
+  
+  // Auto-save to localStorage when data changes
+  useEffect(() => {
+    if (!holdings?.length || isDemoMode || loading || Object.keys(stockData).length === 0) return;
+    
+    const cacheKey = `pulseData_${holdings.map(h => h.ticker).sort().join('_')}`;
+    const toSave = {
+      timestamp: Date.now(),
+      data: stockData
+    };
+    localStorage.setItem(cacheKey, JSON.stringify(toSave));
+  }, [stockData, holdings, isDemoMode, loading]);
   
   // Generate random data for demo mode, fetch real data for authenticated users
   useEffect(() => {
@@ -1187,8 +1205,7 @@ function PulseView({ holdings, isDemoMode }) {
           data[h.ticker] = {
             fluxScore: randomFlux / 100,
             beta: randomBeta,
-            return_: randomReturn,
-            sector: h.sector || 'Unknown'
+            return_: randomReturn
           };
         });
         setStockData(data);
@@ -1237,8 +1254,7 @@ function PulseView({ holdings, isDemoMode }) {
           data[h.ticker] = {
             fluxScore: fluxScore / 100,
             beta,
-            return_,
-            sector: h.sector || 'Unknown'
+            return_
           };
         } catch (err) {
           console.error(`Error fetching data for ${h.ticker}:`, err);
@@ -1246,8 +1262,7 @@ function PulseView({ holdings, isDemoMode }) {
           data[h.ticker] = {
             fluxScore: fallbackFlux / 100,
             beta: null,
-            return_: h.pnl_percent != null ? h.pnl_percent / 100 : 0,
-            sector: h.sector || 'Unknown'
+            return_: h.pnl_percent != null ? h.pnl_percent / 100 : 0
           };
         }
         
@@ -1292,23 +1307,8 @@ function PulseView({ holdings, isDemoMode }) {
   const stocks = useMemo(() => {
     if (!holdings?.length) return [];
     
-    // Calculate sector offsets for clustering
-    const sectorCounts = {};
-    holdings.forEach(h => {
-      const sector = stockData[h.ticker]?.sector || h.sector || 'Unknown';
-      sectorCounts[sector] = (sectorCounts[sector] || 0) + 1;
-    });
-    
-    // Assign angle to each sector for circular distribution
-    const sectors = Object.keys(sectorCounts);
-    const sectorAngles = {};
-    sectors.forEach((sector, idx) => {
-      sectorAngles[sector] = (idx / sectors.length) * Math.PI * 2;
-    });
-    
     return holdings.map((h) => {
-      const data = stockData[h.ticker] || { beta: null, return_: 0, fluxScore: 0.5, sector: h.sector || 'Unknown' };
-      const sector = data.sector || h.sector || 'Unknown';
+      const data = stockData[h.ticker] || { beta: null, return_: 0, fluxScore: 0.5 };
       
       // X axis = Beta (systematic risk), typically 0.5 to 2.0
       // Beta 1.0 = market average (center at x=0)
@@ -1327,18 +1327,10 @@ function PulseView({ holdings, isDemoMode }) {
       // Values >100% shown as "100%+" in display
       let z = capReturnForAxis(data.return_) * 10;
       
-      // Add subtle sector clustering offset (only 1-2 units)
-      const sectorAngle = sectorAngles[sector] || 0;
-      const clusterOffsetX = Math.cos(sectorAngle) * 1.5;
-      const clusterOffsetZ = Math.sin(sectorAngle) * 1.5;
-      
       // Add small random jitter to prevent perfect overlap
-      const jitter = 0.3;
-      const jitterX = (Math.random() - 0.5) * jitter;
-      const jitterZ = (Math.random() - 0.5) * jitter;
-      
-      x += clusterOffsetX + jitterX;
-      z += clusterOffsetZ + jitterZ;
+      const jitter = 0.5;
+      x += (Math.random() - 0.5) * jitter;
+      z += (Math.random() - 0.5) * jitter;
       
       return {
         ticker: h.ticker,
@@ -1346,8 +1338,7 @@ function PulseView({ holdings, isDemoMode }) {
         z,
         beta: data.beta,
         return_: data.return_,
-        fluxScore: data.fluxScore,
-        sector
+        fluxScore: data.fluxScore
       };
     });
   }, [holdings, stockData]);
@@ -1364,7 +1355,7 @@ function PulseView({ holdings, isDemoMode }) {
         {loading ? (
           <div className="flex items-center gap-2 text-gray-400">
             <Loader2 className="w-4 h-4 animate-spin" />
-            <span className="text-sm">Loading metrics...</span>
+            <span className="text-sm">Loading metrics (est 5-10mins)...</span>
           </div>
         ) : hoveredStock ? (
           <div>
@@ -1397,18 +1388,6 @@ function PulseView({ holdings, isDemoMode }) {
                 <span className="text-gray-500">Flux Score (Y):</span>
                 <span className="text-purple-400 font-mono">{(hoveredStock.fluxScore * 100).toFixed(1)}</span>
               </div>
-              <div className="flex justify-between items-center pt-2 border-t border-gray-700 mt-2">
-                <span className="text-gray-500">Sector:</span>
-                <span 
-                  className="text-xs px-2 py-0.5 rounded-full" 
-                  style={{ 
-                    backgroundColor: SECTOR_COLORS[hoveredStock.sector] || SECTOR_COLORS['Unknown'],
-                    color: '#fff'
-                  }}
-                >
-                  {hoveredStock.sector}
-                </span>
-              </div>
             </div>
           </div>
         ) : (
@@ -1435,22 +1414,6 @@ function PulseView({ holdings, isDemoMode }) {
         )}
       </div>
       
-      {/* Sector Color Legend */}
-      <div className="absolute bottom-4 right-4 z-10 bg-gray-900/90 backdrop-blur-xl rounded-xl p-3 border border-gray-800 max-w-[200px]">
-        <p className="text-gray-400 text-xs mb-2 font-medium">Sectors (Colors)</p>
-        <div className="space-y-1.5 max-h-[180px] overflow-y-auto">
-          {Array.from(new Set(holdings.map(h => stockData[h.ticker]?.sector || h.sector || 'Unknown'))).filter(Boolean).sort().map(sector => (
-            <div key={sector} className="flex items-center gap-2">
-              <span 
-                className="w-3 h-3 rounded-full" 
-                style={{ backgroundColor: SECTOR_COLORS[sector] || SECTOR_COLORS['Unknown'] }}
-              />
-              <span className="text-gray-300 text-xs truncate">{sector}</span>
-            </div>
-          ))}
-        </div>
-      </div>
-      
       {/* Demo Mode Banner */}
       {isDemoMode && (
         <div className="absolute top-4 left-1/2 -translate-x-1/2 z-20 bg-amber-500/20 border border-amber-500/50 rounded-xl px-4 py-2 backdrop-blur-sm">
@@ -1464,54 +1427,42 @@ function PulseView({ holdings, isDemoMode }) {
         </div>
       )}
       
-      {/* Save/Reset Controls - shown after loading */}
+      {/* Update Data Button - shown after loading */}
       {!loading && !isDemoMode && (
         <div className="absolute top-4 right-20 z-10 flex gap-2">
           <button
-            onClick={() => {
-              // Export pulse data to JSON
-              const exportData = {
-                timestamp: new Date().toISOString(),
-                holdings: holdings.map(h => ({
-                  ticker: h.ticker,
-                  ...stockData[h.ticker]
-                }))
-              };
-              const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
-              const url = URL.createObjectURL(blob);
-              const a = document.createElement('a');
-              a.href = url;
-              a.download = `pulse-data-${new Date().toISOString().split('T')[0]}.json`;
-              document.body.appendChild(a);
-              a.click();
-              document.body.removeChild(a);
-              URL.revokeObjectURL(url);
-            }}
-            className="px-3 py-2 backdrop-blur rounded-lg border bg-blue-500/20 border-blue-500/50 text-blue-400 hover:bg-blue-500/30 transition-all duration-300 text-sm font-medium flex items-center gap-2"
-            title="Save Pulse Data"
-          >
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4" />
-            </svg>
-            Save
-          </button>
-          <button
-            onClick={() => {
-              // Reset and reload all data
+            onClick={async () => {
+              setIsUpdating(true);
               setStockData({});
               setLoading(true);
-              // The useEffect will trigger again with loading=true
+              // Clear cache
+              const cacheKey = `pulseData_${holdings.map(h => h.ticker).sort().join('_')}`;
+              localStorage.removeItem(cacheKey);
+              // Force refresh by reloading page after a short delay
               setTimeout(() => {
                 window.location.reload();
-              }, 100);
+              }, 500);
             }}
-            className="px-3 py-2 backdrop-blur rounded-lg border bg-amber-500/20 border-amber-500/50 text-amber-400 hover:bg-amber-500/30 transition-all duration-300 text-sm font-medium flex items-center gap-2"
-            title="Reset & Reload Data"
+            disabled={isUpdating}
+            className="px-3 py-2 backdrop-blur rounded-lg border bg-blue-500/20 border-blue-500/50 text-blue-400 hover:bg-blue-500/30 transition-all duration-300 text-sm font-medium flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+            title="Fetch fresh data from APIs"
           >
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-            </svg>
-            Reset
+            {isUpdating ? (
+              <>
+                <svg className="w-4 h-4 animate-spin" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                </svg>
+                Updating...
+              </>
+            ) : (
+              <>
+                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                </svg>
+                Update Data
+              </>
+            )}
           </button>
         </div>
       )}
@@ -1579,7 +1530,6 @@ function PulseView({ holdings, isDemoMode }) {
             beta={stock.beta}
             return_={stock.return_}
             ticker={stock.ticker}
-            sector={stock.sector}
             isHovered={hoveredStock?.ticker === stock.ticker}
             onHover={setHoveredStock}
           />
