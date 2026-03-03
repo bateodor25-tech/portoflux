@@ -105,8 +105,8 @@ export default function Stock() {
   const navigate = useNavigate();
   const { t } = useTranslation();
   const { format, formatLarge } = useCurrency();
-  const { user } = useAuth();
-  const isDemoMode = !user;
+  const { user, loading: authLoading } = useAuth();
+  const isDemoMode = !authLoading && !user;
 
   const [info, setInfo]               = useState(null);
   const [loading, setLoading]         = useState(true);

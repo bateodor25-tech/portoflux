@@ -1734,7 +1734,7 @@ function CorrelationInsights({ holdings, correlations, t }) {
 
 export default function FluxField() {
   const { t } = useTranslation();
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const [portfolios, setPortfolios] = useState([]);
   const [selectedPortfolio, setSelectedPortfolio] = useState(null);
   const [holdings, setHoldings] = useState([]);
@@ -1743,7 +1743,7 @@ export default function FluxField() {
   const [error, setError] = useState('');
   const [activeView, setActiveView] = useState('constellation'); // 'constellation' | 'matrix' | 'pulse'
   const [hoveredNode, setHoveredNode] = useState(null);
-  const isDemoMode = !user;
+  const isDemoMode = !authLoading && !user;
 
   useEffect(() => {
     if (isDemoMode) {

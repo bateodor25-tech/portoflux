@@ -10,9 +10,10 @@ import {
   ArrowRight,
   ChevronDown,
   Target,
-  Award,
   Users,
-  Sparkles
+  Sparkles,
+  Code,
+  Heart
 } from 'lucide-react';
 
 // Animated counter hook
@@ -145,44 +146,44 @@ export default function Home() {
           {/* Badge */}
           <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-emerald-500/10 border border-emerald-500/20 mb-8">
             <Sparkles className="w-4 h-4 text-emerald-400" />
-            <span className="text-emerald-400 text-sm font-medium">Next-Gen Portfolio Analytics</span>
+            <span className="text-emerald-400 text-sm font-medium">A Passion Project</span>
           </div>
 
           {/* Main Title */}
           <h1 className="text-5xl md:text-7xl font-bold text-white mb-6 leading-tight">
             <span className="bg-gradient-to-r from-white via-emerald-200 to-emerald-400 bg-clip-text text-transparent">
-              Master Your
+              Understand Your
             </span>
             <br />
             <span className="bg-gradient-to-r from-emerald-400 to-cyan-400 bg-clip-text text-transparent">
-              Investment Universe
+              Investments Better
             </span>
           </h1>
 
           {/* Subtitle */}
           <p className="text-xl text-gray-400 max-w-2xl mx-auto mb-10 leading-relaxed">
-            PortoFlux empowers investors with intelligent analytics, real-time insights, 
-            and the Flux Score™ - our proprietary metric that reveals the true momentum 
-            of your portfolio.
+            PortoFlux started as a personal project — I wanted better tools to understand my own portfolio. 
+            Now I'm sharing it with fellow investors who, like me, believe that good decisions come from 
+            clear data and honest analysis.
           </p>
 
           {/* CTA Buttons */}
           <div className="flex flex-col sm:flex-row items-center justify-center gap-4 mb-16">
             <Link to="/register" className="group flex items-center gap-2 bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 hover:to-emerald-400 text-white font-semibold px-8 py-4 rounded-xl transition-all duration-300 hover:shadow-xl hover:shadow-emerald-500/25 hover:scale-105">
-              Start Your Journey
+              Start Exploring
               <ArrowRight className="w-5 h-5 group-hover:translate-x-1 transition-transform" />
             </Link>
             <Link to="/dashboard" className="flex items-center gap-2 bg-gray-800/50 hover:bg-gray-800 border border-gray-700 hover:border-gray-600 text-white font-medium px-8 py-4 rounded-xl transition-all duration-300">
-              Try Demo
+              Try the Demo
             </Link>
           </div>
 
           {/* Stats Bar */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-8 py-8 border-t border-gray-800/50">
-            <StatCard value={500} suffix="+" label="Stocks Tracked" />
-            <StatCard value={50} suffix="+" label="Market Metrics" />
-            <StatCard value={99} suffix="%" label="Data Accuracy" />
-            <StatCard value={24} suffix="/7" label="Live Updates" />
+            <StatCard value={500} suffix="+" label="S&P 500 Companies" />
+            <StatCard value={50} suffix="+" label="Metrics Analyzed" />
+            <StatCard value={2} suffix="" label="Data Sources" />
+            <StatCard value={1} suffix="" label="Passionate Builder" />
           </div>
 
           {/* Scroll Indicator */}
@@ -192,27 +193,32 @@ export default function Home() {
         </div>
       </section>
 
-      {/* Mission Section */}
+      {/* Story Section */}
       <section className="py-24 relative">
         <div className="max-w-7xl mx-auto px-4 sm:px-6">
           <div className="grid md:grid-cols-2 gap-12 items-center">
             <div>
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-500/10 border border-blue-500/20 mb-6">
-                <Target className="w-4 h-4 text-blue-400" />
-                <span className="text-blue-400 text-sm font-medium">Our Mission</span>
+                <Heart className="w-4 h-4 text-blue-400" />
+                <span className="text-blue-400 text-sm font-medium">Why I Built This</span>
               </div>
               <h2 className="text-3xl md:text-4xl font-bold text-white mb-6">
-                Democratizing Financial Intelligence
+                Built for Investors, <br/>by an Investor
               </h2>
               <p className="text-gray-400 leading-relaxed mb-6">
-                We believe every investor deserves access to professional-grade analytics. 
-                PortoFlux bridges the gap between complex financial data and actionable insights, 
-                making institutional-level analysis available to everyone.
+                Like many of you, I got tired of paying premium prices for tools that either 
+                felt too complex or didn't give me the insights I actually needed. I wanted 
+                something that combined Graham's timeless value principles with modern growth 
+                metrics — all in one clear view.
+              </p>
+              <p className="text-gray-400 leading-relaxed mb-6">
+                So I started coding. What began as a weekend project to track my own stocks 
+                gradually evolved into PortoFlux. The Flux Score™? That's just my way of 
+                simplifying hundreds of data points into something actionable.
               </p>
               <p className="text-gray-400 leading-relaxed">
-                Our mission is to empower you with the tools, data, and insights needed to make 
-                informed investment decisions - whether you're managing a personal portfolio or 
-                analyzing the entire S&P 500.
+                This isn't a corporate product with a massive team. It's a labor of love, 
+                constantly improved based on feedback from users like you.
               </p>
             </div>
             <div className="relative">
@@ -221,11 +227,11 @@ export default function Home() {
                 <div className="space-y-6">
                   <div className="flex items-center gap-4">
                     <div className="w-12 h-12 rounded-xl bg-emerald-500/20 flex items-center justify-center">
-                      <Shield className="w-6 h-6 text-emerald-400" />
+                      <Code className="w-6 h-6 text-emerald-400" />
                     </div>
                     <div>
-                      <h4 className="text-white font-semibold">Transparency First</h4>
-                      <p className="text-gray-500 text-sm">Clear, honest data visualization</p>
+                      <h4 className="text-white font-semibold">Built with Care</h4>
+                      <p className="text-gray-500 text-sm">Every feature solves a real problem I faced</p>
                     </div>
                   </div>
                   <div className="flex items-center gap-4">
@@ -233,8 +239,8 @@ export default function Home() {
                       <Zap className="w-6 h-6 text-blue-400" />
                     </div>
                     <div>
-                      <h4 className="text-white font-semibold">Innovation Driven</h4>
-                      <p className="text-gray-500 text-sm">Cutting-edge Flux Score™ technology</p>
+                      <h4 className="text-white font-semibold">The Flux Score™</h4>
+                      <p className="text-gray-500 text-sm">My take on combining value + growth metrics</p>
                     </div>
                   </div>
                   <div className="flex items-center gap-4">
@@ -242,8 +248,8 @@ export default function Home() {
                       <Users className="w-6 h-6 text-purple-400" />
                     </div>
                     <div>
-                      <h4 className="text-white font-semibold">Community Focused</h4>
-                      <p className="text-gray-500 text-sm">Built for investors, by investors</p>
+                      <h4 className="text-white font-semibold">Growing Together</h4>
+                      <p className="text-gray-500 text-sm">Your feedback shapes the roadmap</p>
                     </div>
                   </div>
                 </div>
@@ -258,15 +264,15 @@ export default function Home() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6">
           <div className="text-center mb-16">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-purple-500/10 border border-purple-500/20 mb-6">
-              <Award className="w-4 h-4 text-purple-400" />
-              <span className="text-purple-400 text-sm font-medium">Powerful Features</span>
+              <Target className="w-4 h-4 text-purple-400" />
+              <span className="text-purple-400 text-sm font-medium">What You Get</span>
             </div>
             <h2 className="text-3xl md:text-4xl font-bold text-white mb-4">
-              Everything You Need to Succeed
+              Tools I Wish I Had Earlier
             </h2>
             <p className="text-gray-400 max-w-2xl mx-auto">
-              From portfolio tracking to advanced analytics, PortoFlux provides a complete 
-              toolkit for modern investors.
+              These are the features I built for myself — now available for anyone who wants 
+              to understand their investments better, without the noise.
             </p>
           </div>
 
@@ -274,74 +280,64 @@ export default function Home() {
             <FeatureCard
               icon={PieChart}
               title="Portfolio Pulse"
-              description="Visualize your holdings in 3D space with our revolutionary Flux Field. See Beta, Returns, and Flux Score at a glance."
+              description="See all your holdings in 3D space — Beta, Returns, and Flux Score visualized at a glance. Helps me spot risks I might have missed."
               color="emerald"
             />
             <FeatureCard
               icon={BarChart3}
               title="Flux Score™"
-              description="Our proprietary algorithm analyzes Value and Growth metrics to give each stock a comprehensive 0-100 score."
+              description="A simple 0-100 score combining Value and Growth metrics. I use it to quickly gauge where a stock stands versus its sector peers."
               color="blue"
             />
             <FeatureCard
               icon={TrendingUp}
               title="S&P 500 Screener"
-              description="Screen the entire S&P 500 universe with Graham valuations, momentum indicators, and sector analysis."
+              description="Screen the entire S&P 500 with Graham valuations, momentum checks, and sector comparisons. Find opportunities faster."
               color="purple"
             />
             <FeatureCard
               icon={Globe}
-              title="Real-Time Data"
-              description="Connect to multiple financial data sources for the most accurate and up-to-date market information."
+              title="Multiple Data Sources"
+              description="I combine data from SimFin and other sources to get the most complete picture. No single source has everything."
               color="amber"
             />
             <FeatureCard
               icon={Shield}
               title="Risk Analysis"
-              description="Understand your portfolio's correlation matrix and concentration risk with advanced analytics."
+              description="Understand your portfolio's correlation matrix. I built this after realizing I was overexposed to certain sectors."
               color="rose"
             />
             <FeatureCard
               icon={Zap}
               title="Smart Watchlist"
-              description="Track your favorite stocks, set alerts, and monitor market movements in real-time."
+              description="Track stocks you're watching, set price alerts, and monitor movements without constantly checking your broker."
               color="emerald"
             />
           </div>
         </div>
       </section>
 
-      {/* How It Works */}
+      {/* Philosophy Section */}
       <section className="py-24 relative">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6">
-          <div className="text-center mb-16">
-            <h2 className="text-3xl md:text-4xl font-bold text-white mb-4">
-              How PortoFlux Works
+        <div className="max-w-4xl mx-auto px-4 sm:px-6 text-center">
+          <div className="bg-gray-900/50 border border-gray-800 rounded-3xl p-8 md:p-12">
+            <h2 className="text-3xl md:text-4xl font-bold text-white mb-6">
+              My Philosophy
             </h2>
-            <p className="text-gray-400 max-w-2xl mx-auto">
-              Getting started is simple. In just a few steps, you'll have professional-grade 
-              analytics at your fingertips.
-            </p>
-          </div>
-
-          <div className="grid md:grid-cols-4 gap-8">
-            {[
-              { step: "01", title: "Create Account", desc: "Sign up in seconds and set up your profile" },
-              { step: "02", title: "Add Holdings", desc: "Import your portfolio or add stocks manually" },
-              { step: "03", title: "Analyze", desc: "Explore insights with our powerful tools" },
-              { step: "04", title: "Optimize", desc: "Make data-driven investment decisions" },
-            ].map((item, i) => (
-              <div key={i} className="relative text-center group">
-                <div className="w-20 h-20 mx-auto mb-6 rounded-2xl bg-gradient-to-br from-emerald-500/20 to-emerald-600/5 border border-emerald-500/30 flex items-center justify-center group-hover:scale-110 transition-transform duration-300">
-                  <span className="text-3xl font-bold text-emerald-400">{item.step}</span>
-                </div>
-                <h3 className="text-lg font-semibold text-white mb-2">{item.title}</h3>
-                <p className="text-gray-400 text-sm">{item.desc}</p>
-                {i < 3 && (
-                  <div className="hidden md:block absolute top-10 left-[60%] w-full h-0.5 bg-gradient-to-r from-emerald-500/50 to-transparent" />
-                )}
-              </div>
-            ))}
+            <div className="space-y-4 text-gray-400 leading-relaxed">
+              <p>
+                I believe investing shouldn't require expensive tools or PhD-level math. 
+                What it does require is patience, discipline, and access to clear information.
+              </p>
+              <p>
+                PortoFlux is my attempt to provide that clarity. No hype, no hidden agendas — 
+                just data presented honestly, with tools that help you think for yourself.
+              </p>
+              <p className="text-emerald-400 font-medium">
+                Because at the end of the day, the best investment decisions are the ones 
+                you understand deeply enough to stick with.
+              </p>
+            </div>
           </div>
         </div>
       </section>
@@ -356,18 +352,16 @@ export default function Home() {
               </div>
               <div>
                 <h3 className="text-lg font-semibold text-amber-400 mb-2">
-                  Early Access Beta
+                  Work in Progress
                 </h3>
                 <p className="text-gray-400 text-sm leading-relaxed mb-3">
-                  PortoFlux is currently in beta, which means we're constantly improving and 
-                  refining the platform. You might occasionally encounter small bugs or hiccups - 
-                  we appreciate your patience as we work to make everything perfect.
+                  PortoFlux is a side project I work on during evenings and weekends. It's currently 
+                  in beta, which means you might encounter the occasional bug or missing data point. 
+                  I appreciate your patience as I continue improving it.
                 </p>
                 <p className="text-gray-400 text-sm leading-relaxed">
-                  Due to third-party data provider limitations, some stock metrics may occasionally 
-                  be temporarily unavailable. We work with multiple data sources to ensure the 
-                  most complete coverage possible, and any missing data is automatically backfilled 
-                  when available.
+                  Some stock metrics may be temporarily unavailable due to third-party API limitations — 
+                  I work with multiple data sources and do my best to fill gaps when they occur.
                 </p>
               </div>
             </div>
@@ -382,11 +376,12 @@ export default function Home() {
             <div className="absolute inset-0 bg-gradient-to-r from-emerald-500/10 via-transparent to-blue-500/10" />
             <div className="relative z-10">
               <h2 className="text-3xl md:text-4xl font-bold text-white mb-4">
-                Ready to Transform Your Investing?
+                Join the Journey
               </h2>
               <p className="text-gray-300 max-w-xl mx-auto mb-8">
-                Join thousands of investors who use PortoFlux to make smarter, data-driven 
-                investment decisions. Start your journey today.
+                Whether you're managing your first portfolio or your hundredth, 
+                I hope PortoFlux helps you see things a bit more clearly. 
+                And I'd love to hear what you think.
               </p>
               <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
                 <Link to="/register" className="group flex items-center gap-2 bg-white text-gray-900 font-semibold px-8 py-4 rounded-xl transition-all duration-300 hover:shadow-xl hover:scale-105">
@@ -394,7 +389,7 @@ export default function Home() {
                   <ArrowRight className="w-5 h-5 group-hover:translate-x-1 transition-transform" />
                 </Link>
                 <Link to="/dashboard" className="flex items-center gap-2 text-white font-medium px-8 py-4 rounded-xl border border-white/20 hover:bg-white/10 transition-all duration-300">
-                  Explore Demo
+                  Try the Demo First
                 </Link>
               </div>
             </div>
@@ -411,13 +406,13 @@ export default function Home() {
                 <img src="/LOGO.png" alt="PortoFlux" className="h-8 w-auto object-contain" />
                 <span className="text-xl font-bold text-white">PortoFlux</span>
               </Link>
-              <p className="text-gray-400 text-sm max-w-sm">
-                Empowering investors with intelligent analytics and the proprietary Flux Score™ 
-                technology. Your journey to smarter investing starts here.
+              <p className="text-gray-400 text-sm max-w-sm leading-relaxed">
+                A personal project built by an investor, for investors. 
+                Helping you understand your portfolio better, one data point at a time.
               </p>
             </div>
             <div>
-              <h4 className="text-white font-semibold mb-4">Platform</h4>
+              <h4 className="text-white font-semibold mb-4">Explore</h4>
               <ul className="space-y-2 text-sm text-gray-400">
                 <li><Link to="/dashboard" className="hover:text-emerald-400 transition-colors">Dashboard</Link></li>
                 <li><Link to="/screener" className="hover:text-emerald-400 transition-colors">Screener</Link></li>
@@ -440,7 +435,7 @@ export default function Home() {
                 Beta v0.9
               </span>
               <p className="text-gray-500 text-sm">
-                © 2025 PortoFlux. All rights reserved.
+                © 2025 PortoFlux. Built with passion.
               </p>
             </div>
             <p className="text-gray-600 text-xs text-center md:text-right max-w-md">

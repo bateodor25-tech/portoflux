@@ -83,11 +83,11 @@ function AddWatchlistModal({ onClose, onAdded }) {
 export default function Watchlist() {
   const { t } = useTranslation();
   const { format } = useCurrency();
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showAddModal, setShowAddModal] = useState(false);
-  const isDemoMode = !user;
+  const isDemoMode = !authLoading && !user;
 
   const fetchWatchlist = async () => {
     // Skip API call in demo mode

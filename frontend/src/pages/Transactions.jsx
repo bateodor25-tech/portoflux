@@ -118,13 +118,13 @@ function EditTransactionModal({ transaction, portfolioId, onClose, onSaved }) {
 export default function Transactions() {
   const { t } = useTranslation();
   const { format } = useCurrency();
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const [portfolios, setPortfolios] = useState([]);
   const [selectedId, setSelectedId] = useState(null);
   const [transactions, setTransactions] = useState([]);
   const [loading, setLoading] = useState(false);
   const [editingTransaction, setEditingTransaction] = useState(null);
-  const isDemoMode = !user;
+  const isDemoMode = !authLoading && !user;
 
   useEffect(() => {
     // Skip API call in demo mode

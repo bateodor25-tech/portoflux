@@ -377,14 +377,19 @@ function HoldingsTable({ portfolioId, t, isDemoMode }) {
 
 export default function Dashboard() {
   const { t }                                     = useTranslation();
-  const { user }                                  = useAuth();
+  const { user, loading: authLoading }            = useAuth();
   const [portfolios, setPortfolios]               = useState([]);
   const [selectedPortfolio, setSelectedPortfolio] = useState(null);
   const [showCreateModal, setShowCreateModal]     = useState(false);
   const [loading, setLoading]                     = useState(true);
-  const isDemoMode                                = !user;
+  
+  // Only determine demo mode after auth has finished loading
+  const isDemoMode = !authLoading && !user;
 
   const fetchPortfolios = async () => {
+    // Wait for auth to finish loading
+    if (authLoading) return;
+    
     // If not logged in, use demo portfolio
     if (!user) {
       setPortfolios([DEMO_PORTFOLIO]);
@@ -407,7 +412,7 @@ export default function Dashboard() {
     }
   };
 
-  useEffect(() => { fetchPortfolios(); }, [user]);
+  useEffect(() => { fetchPortfolios(); }, [user, authLoading]);
 
   const handleDeletePortfolio = async (id) => {
     // Don't allow deleting demo portfolio

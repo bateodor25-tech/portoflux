@@ -576,8 +576,8 @@ const generateDemoMarkowitz = () => {
 // ─── MAIN COMPONENT ──────────────────────────────────────────
 export default function Analysis() {
   const { t } = useTranslation();
-  const { user } = useAuth();
-  const isDemoMode = !user;
+  const { user, loading: authLoading } = useAuth();
+  const isDemoMode = !authLoading && !user;
 
   const [portfolios, setPortfolios]       = useState(isDemoMode ? [DEMO_PORTFOLIO] : []);
   const [selectedId, setSelectedId]       = useState(isDemoMode ? 'demo' : null);
