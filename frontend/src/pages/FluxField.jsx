@@ -521,6 +521,32 @@ function Constellation3D({ holdings, correlations, onNodeHover }) {
                 <span className="text-blue-400">{hoveredNodeData.sector}</span>
               </div>
             </div>
+            
+            {hoveredCorrelations.length > 0 && (
+              <div className="mt-2 sm:mt-3 pt-2 sm:pt-3 border-t border-gray-800/50">
+                <p className="text-gray-500 text-[10px] sm:text-xs mb-1">Top correlations:</p>
+                <div className="space-y-0.5 max-h-[60px] sm:max-h-[80px] overflow-y-auto">
+                  {hoveredCorrelations.slice(0, 3).map((corr, i) => {
+                    const otherTicker = corr.ticker1 === hoveredTicker ? corr.ticker2 : corr.ticker1;
+                    const absCorr = Math.abs(corr.correlation);
+                    return (
+                      <div key={i} className="flex justify-between items-center text-[10px] sm:text-xs">
+                        <span className="text-gray-400">{otherTicker}</span>
+                        <span 
+                          className="font-mono"
+                          style={{ 
+                            color: corr.correlation > 0 ? '#ef4444' : '#10b981',
+                            opacity: absCorr < 0.3 ? 0.5 : 1
+                          }}
+                        >
+                          {(corr.correlation * 100).toFixed(0)}%
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
