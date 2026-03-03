@@ -1455,7 +1455,7 @@ function PulseView({ holdings, isDemoMode }) {
       {/* Demo indicator moved to title area */}
       {/* Update Data Button - shown after loading */}
       {!loading && !isDemoMode && (
-        <div className="absolute top-14 sm:top-14 left-2 sm:left-4 z-10 flex gap-2">
+        <div className="absolute top-6 sm:top-6 left-2 sm:left-4 z-10">
           <button
             onClick={async () => {
               setIsUpdating(true);
@@ -1470,24 +1470,18 @@ function PulseView({ holdings, isDemoMode }) {
               }, 500);
             }}
             disabled={isUpdating}
-            className="px-2 sm:px-3 py-1.5 sm:py-2 backdrop-blur rounded-lg border bg-blue-500/20 border-blue-500/50 text-blue-400 hover:bg-blue-500/30 transition-all duration-300 text-xs sm:text-sm font-medium flex items-center gap-1 sm:gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+            className="p-1.5 sm:p-2 backdrop-blur rounded-lg border bg-blue-500/20 border-blue-500/50 text-blue-400 hover:bg-blue-500/30 transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed"
             title="Fetch fresh data from APIs"
           >
             {isUpdating ? (
-              <>
-                <svg className="w-4 h-4 animate-spin" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                </svg>
-                Updating...
-              </>
+              <svg className="w-4 h-4 animate-spin" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+              </svg>
             ) : (
-              <>
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-                </svg>
-                Update Data
-              </>
+              <svg className="w-4 h-4 sm:w-5 sm:h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+              </svg>
             )}
           </button>
         </div>
@@ -1951,6 +1945,11 @@ export default function FluxField() {
                         <span>Y = Flux Score</span>
                       </div>
                     </div>
+                    {!isDemoMode && (
+                      <div className="text-center text-[10px] sm:text-xs text-gray-600">
+                        Press refresh button (↻) to update data
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
