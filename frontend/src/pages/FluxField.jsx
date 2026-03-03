@@ -489,11 +489,11 @@ function Constellation3D({ holdings, correlations, onNodeHover }) {
     <div 
       ref={containerRef}
       className={`relative w-full rounded-2xl overflow-hidden bg-gradient-to-b from-gray-950 via-gray-900 to-black border border-gray-800 ${
-        isFullscreen ? 'h-screen fixed inset-0 z-50 rounded-none border-none' : 'h-[600px]'
+        isFullscreen ? 'h-screen fixed inset-0 z-50 rounded-none border-none' : 'h-[400px] sm:h-[500px] md:h-[600px]'
       }`}
     >
       {/* Fixed corner info panel */}
-      <div className="absolute top-4 left-4 z-10 bg-gray-900/90 backdrop-blur-xl rounded-xl p-4 border border-gray-800 min-w-[220px] max-w-[280px]">
+      <div className="absolute top-14 sm:top-4 left-2 sm:left-4 z-10 bg-gray-900/90 backdrop-blur-xl rounded-lg sm:rounded-xl p-2 sm:p-4 border border-gray-800 min-w-[140px] sm:min-w-[220px] max-w-[160px] sm:max-w-[280px]">
         {hoveredNodeData ? (
           <div>
             <div className="flex items-center gap-2 mb-3">
@@ -501,11 +501,11 @@ function Constellation3D({ holdings, correlations, onNodeHover }) {
                 className="w-3 h-3 rounded-full"
                 style={{ backgroundColor: getNodeColor(hoveredNodeData.pnl) }}
               />
-              <span className="text-white font-bold text-lg">{hoveredNodeData.ticker}</span>
+              <span className="text-white font-bold text-sm sm:text-lg">{hoveredNodeData.ticker}</span>
             </div>
-            <p className="text-gray-400 text-sm mb-3">{hoveredNodeData.name}</p>
+            <p className="text-gray-400 text-xs sm:text-sm mb-2 sm:mb-3 truncate">{hoveredNodeData.name}</p>
             
-            <div className="space-y-2 text-sm border-t border-gray-800 pt-3">
+            <div className="space-y-1 sm:space-y-2 text-xs sm:text-sm border-t border-gray-800 pt-2 sm:pt-3">
               <div className="flex justify-between">
                 <span className="text-gray-500">Value:</span>
                 <span className="text-white">${hoveredNodeData.value?.toLocaleString()}</span>
@@ -557,7 +557,7 @@ function Constellation3D({ holdings, correlations, onNodeHover }) {
       <div className="absolute top-4 right-4 z-10 flex gap-2">
         <button
           onClick={() => setAutoRotate(!autoRotate)}
-          className={`p-2 backdrop-blur rounded-lg border transition-all duration-300 ${
+          className={`p-1.5 sm:p-2 backdrop-blur rounded-lg border transition-all duration-300 ${
             autoRotate 
               ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-400' 
               : 'bg-gray-800/80 border-gray-700 text-gray-400 hover:border-emerald-500/50'
@@ -565,19 +565,19 @@ function Constellation3D({ holdings, correlations, onNodeHover }) {
           title={autoRotate ? 'Pause Rotation' : 'Start Rotation'}
         >
           {autoRotate ? (
-            <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
+            <svg className="w-4 h-4 sm:w-5 sm:h-5" fill="currentColor" viewBox="0 0 24 24">
               <rect x="6" y="4" width="4" height="16" rx="1" />
               <rect x="14" y="4" width="4" height="16" rx="1" />
             </svg>
           ) : (
-            <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
+            <svg className="w-4 h-4 sm:w-5 sm:h-5" fill="currentColor" viewBox="0 0 24 24">
               <path d="M8 5v14l11-7z" />
             </svg>
           )}
         </button>
         <button
           onClick={toggleFullscreen}
-          className={`p-2 backdrop-blur rounded-lg border transition-all duration-300 ${
+          className={`p-1.5 sm:p-2 backdrop-blur rounded-lg border transition-all duration-300 ${
             isFullscreen 
               ? 'bg-purple-500/20 border-purple-500/50 text-purple-400' 
               : 'bg-gray-800/80 border-gray-700 text-gray-400 hover:border-purple-500/50'
@@ -585,7 +585,7 @@ function Constellation3D({ holdings, correlations, onNodeHover }) {
           title={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
         >
           {isFullscreen ? (
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg className="w-4 h-4 sm:w-5 sm:h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 9L4 4m0 0l5 5M4 4h5m11 11l-5 5m5-5v5m0-5h-5" />
             </svg>
           ) : (
@@ -597,7 +597,7 @@ function Constellation3D({ holdings, correlations, onNodeHover }) {
       {/* Legend */}
       <div className="absolute bottom-4 left-4 z-10 bg-gray-900/80 backdrop-blur-xl rounded-xl p-4 border border-gray-800">
         <h4 className="text-white text-sm font-medium mb-3">Correlation Links</h4>
-        <div className="space-y-2 text-xs">
+        <div className="space-y-1 sm:space-y-2 text-xs">
           <div className="flex items-center gap-2">
             <span className="w-6 h-0.5 bg-red-500 rounded" />
             <span className="text-gray-400">High (&gt;70%)</span>
@@ -824,24 +824,24 @@ function CorrelationMatrix3D({ correlations, tickers, t }) {
   }, [correlations, tickers]);
   
   return (
-    <div className="relative w-full h-[500px] rounded-2xl overflow-hidden bg-gradient-to-b from-gray-900 to-gray-950 border border-gray-800">
+    <div className="relative w-full h-[350px] sm:h-[400px] md:h-[500px] rounded-2xl overflow-hidden bg-gradient-to-b from-gray-900 to-gray-950 border border-gray-800">
       {/* Fixed corner info panel */}
-      <div className="absolute top-4 left-4 z-10 bg-gray-900/90 backdrop-blur-xl rounded-xl p-4 border border-gray-800 min-w-[200px]">
+      <div className="absolute top-14 sm:top-4 left-2 sm:left-4 z-10 bg-gray-900/90 backdrop-blur-xl rounded-lg sm:rounded-xl p-2 sm:p-4 border border-gray-800 min-w-[140px] sm:min-w-[200px] max-w-[160px] sm:max-w-none">
         {hoveredCell ? (
           <div>
             <div className="flex items-center gap-2 mb-2">
-              <span className="text-white font-bold">{hoveredCell.ticker1}</span>
+              <span className="text-white font-bold text-sm sm:text-base">{hoveredCell.ticker1}</span>
               <span className="text-gray-500">↔</span>
-              <span className="text-white font-bold">{hoveredCell.ticker2}</span>
+              <span className="text-white font-bold text-sm sm:text-base">{hoveredCell.ticker2}</span>
             </div>
             <div className="flex items-center gap-2">
               <span 
-                className="text-2xl font-bold"
+                className="text-xl sm:text-2xl font-bold"
                 style={{ color: hoveredCell.correlation >= 0 ? '#3b82f6' : '#10b981' }}
               >
                 {(hoveredCell.correlation * 100).toFixed(0)}%
               </span>
-              <span className="text-gray-500 text-sm">
+              <span className="text-gray-500 text-xs sm:text-sm">
                 {hoveredCell.correlation >= 0.7 ? 'High' : 
                  hoveredCell.correlation >= 0.4 ? 'Medium' : 
                  hoveredCell.correlation >= 0 ? 'Low' : 'Negative'}
@@ -849,7 +849,7 @@ function CorrelationMatrix3D({ correlations, tickers, t }) {
             </div>
           </div>
         ) : (
-          <div className="text-gray-500 text-sm">Hover over bars for details</div>
+          <div className="text-gray-500 text-xs sm:text-sm">Hover over bars for details</div>
         )}
       </div>
       
@@ -1427,11 +1427,11 @@ function PulseView({ holdings, isDemoMode }) {
     <div 
       ref={containerRef}
       className={`relative w-full rounded-2xl overflow-hidden bg-gradient-to-b from-gray-950 via-gray-900 to-black border border-gray-800 ${
-        isFullscreen ? 'h-screen fixed inset-0 z-50 rounded-none border-none' : 'h-[600px]'
+        isFullscreen ? 'h-screen fixed inset-0 z-50 rounded-none border-none' : 'h-[400px] sm:h-[500px] md:h-[600px]'
       }`}
     >
       {/* Fixed corner info panel */}
-      <div className="absolute top-4 left-4 z-10 bg-gray-900/90 backdrop-blur-xl rounded-xl p-4 border border-gray-800 min-w-[200px]">
+      <div className="absolute top-14 sm:top-4 left-2 sm:left-4 z-10 bg-gray-900/90 backdrop-blur-xl rounded-lg sm:rounded-xl p-2 sm:p-4 border border-gray-800 min-w-[140px] sm:min-w-[200px] max-w-[160px] sm:max-w-none">
         {loading ? (
           <div className="flex items-center gap-2 text-gray-400">
             <Loader2 className="w-4 h-4 animate-spin" />
@@ -1449,12 +1449,12 @@ function PulseView({ holdings, isDemoMode }) {
                                   hoveredStock.fluxScore > 0.25 ? '#6366f1' : '#8b5cf6'
                 }}
               />
-              <span className="text-white font-bold text-xl">{hoveredStock.ticker}</span>
+              <span className="text-white font-bold text-base sm:text-xl">{hoveredStock.ticker}</span>
             </div>
             {hoveredStock.sectorGroup && (
               <div className="text-xs text-blue-400 mb-3">{hoveredStock.sectorGroup}</div>
             )}
-            <div className="space-y-2 text-sm">
+            <div className="space-y-1 sm:space-y-2 text-xs sm:text-sm">
               <div className="flex justify-between items-center">
                 <span className="text-gray-500">Beta (X):</span>
                 <span className={hoveredStock.beta != null ? 'text-orange-400 font-mono' : 'text-gray-500 font-mono'}>
@@ -1475,7 +1475,7 @@ function PulseView({ holdings, isDemoMode }) {
           </div>
         ) : (
           <div>
-            <div className="text-gray-400 text-sm mb-3">BEC Pulse Function</div>
+            <div className="text-gray-400 text-xs sm:text-sm mb-2 sm:mb-3">BEC Pulse Function</div>
             <div className="space-y-2 text-xs">
               <div className="flex items-center gap-2">
                 <span className="w-8 h-0.5 bg-orange-500 rounded" />
@@ -1507,11 +1507,12 @@ function PulseView({ holdings, isDemoMode }) {
       
       {/* Demo Mode Banner */}
       {isDemoMode && (
-        <div className="absolute top-4 left-1/2 -translate-x-1/2 z-20 bg-amber-500/20 border border-amber-500/50 rounded-xl px-4 py-2 backdrop-blur-sm">
-          <div className="flex items-center gap-2 text-amber-400 text-sm">
-            <AlertCircle className="w-4 h-4" />
-            <span>{t('fluxfield.demoMode')}</span>
-            <a href="/login" className="underline hover:text-amber-300 ml-1">{t('fluxfield.login')}</a>
+        <div className="absolute top-16 sm:top-4 left-4 right-4 sm:left-auto sm:right-auto sm:-translate-x-1/2 sm:left-1/2 z-20 bg-amber-500/20 border border-amber-500/50 rounded-xl px-3 py-1.5 sm:px-4 sm:py-2 backdrop-blur-sm max-w-[calc(100%-2rem)] sm:max-w-none">
+          <div className="flex items-center justify-center gap-1.5 sm:gap-2 text-amber-400 text-xs sm:text-sm flex-wrap">
+            <AlertCircle className="w-3 h-3 sm:w-4 sm:h-4 shrink-0" />
+            <span className="font-medium">{t('fluxfield.demoMode')}</span>
+            <span className="hidden sm:inline text-amber-500/60">·</span>
+            <a href="/login" className="underline hover:text-amber-300">{t('fluxfield.login')}</a>
             <span className="text-amber-500/60">/</span>
             <a href="/register" className="underline hover:text-amber-300">{t('fluxfield.register')}</a>
           </div>
@@ -1520,7 +1521,7 @@ function PulseView({ holdings, isDemoMode }) {
       
       {/* Update Data Button - shown after loading */}
       {!loading && !isDemoMode && (
-        <div className="absolute top-4 right-20 z-10 flex gap-2">
+        <div className="absolute top-14 sm:top-4 right-16 sm:right-20 z-10 flex gap-2">
           <button
             onClick={async () => {
               setIsUpdating(true);
@@ -1535,7 +1536,7 @@ function PulseView({ holdings, isDemoMode }) {
               }, 500);
             }}
             disabled={isUpdating}
-            className="px-3 py-2 backdrop-blur rounded-lg border bg-blue-500/20 border-blue-500/50 text-blue-400 hover:bg-blue-500/30 transition-all duration-300 text-sm font-medium flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+            className="px-2 sm:px-3 py-1.5 sm:py-2 backdrop-blur rounded-lg border bg-blue-500/20 border-blue-500/50 text-blue-400 hover:bg-blue-500/30 transition-all duration-300 text-xs sm:text-sm font-medium flex items-center gap-1 sm:gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
             title="Fetch fresh data from APIs"
           >
             {isUpdating ? (
@@ -1559,10 +1560,10 @@ function PulseView({ holdings, isDemoMode }) {
       )}
       
       {/* Controls */}
-      <div className="absolute top-4 right-4 z-10 flex gap-2">
+      <div className="absolute top-14 sm:top-4 right-2 sm:right-4 z-10 flex gap-1 sm:gap-2">
         <button
           onClick={() => setAutoRotate(!autoRotate)}
-          className={`p-2 backdrop-blur rounded-lg border transition-all duration-300 ${
+          className={`p-1.5 sm:p-2 backdrop-blur rounded-lg border transition-all duration-300 ${
             autoRotate 
               ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-400' 
               : 'bg-gray-800/80 border-gray-700 text-gray-400 hover:border-emerald-500/50'
@@ -1570,19 +1571,19 @@ function PulseView({ holdings, isDemoMode }) {
           title={autoRotate ? 'Pause Rotation' : 'Start Rotation'}
         >
           {autoRotate ? (
-            <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
+            <svg className="w-4 h-4 sm:w-5 sm:h-5" fill="currentColor" viewBox="0 0 24 24">
               <rect x="6" y="4" width="4" height="16" rx="1" />
               <rect x="14" y="4" width="4" height="16" rx="1" />
             </svg>
           ) : (
-            <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
+            <svg className="w-4 h-4 sm:w-5 sm:h-5" fill="currentColor" viewBox="0 0 24 24">
               <path d="M8 5v14l11-7z" />
             </svg>
           )}
         </button>
         <button
           onClick={toggleFullscreen}
-          className={`p-2 backdrop-blur rounded-lg border transition-all duration-300 ${
+          className={`p-1.5 sm:p-2 backdrop-blur rounded-lg border transition-all duration-300 ${
             isFullscreen 
               ? 'bg-purple-500/20 border-purple-500/50 text-purple-400' 
               : 'bg-gray-800/80 border-gray-700 text-gray-400 hover:border-purple-500/50'
@@ -1590,11 +1591,11 @@ function PulseView({ holdings, isDemoMode }) {
           title={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
         >
           {isFullscreen ? (
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg className="w-4 h-4 sm:w-5 sm:h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 9L4 4m0 0l5 5M4 4h5m11 11l-5 5m5-5v5m0-5h-5" />
             </svg>
           ) : (
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg className="w-4 h-4 sm:w-5 sm:h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" />
             </svg>
           )}
