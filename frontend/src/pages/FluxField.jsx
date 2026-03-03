@@ -493,8 +493,8 @@ function Constellation3D({ holdings, correlations, onNodeHover }) {
       }`}
     >
       {/* Fixed corner info panel */}
-      <div className="absolute top-14 sm:top-4 left-2 sm:left-4 z-10 bg-gray-900/90 backdrop-blur-xl rounded-lg sm:rounded-xl p-1.5 sm:p-3 border border-gray-800 min-w-[130px] sm:min-w-[200px] max-w-[150px] sm:max-w-[260px]">
-        {hoveredNodeData ? (
+      {hoveredNodeData && (
+        <div className="absolute top-14 sm:top-4 left-2 sm:left-4 z-10 bg-gray-900/90 backdrop-blur-xl rounded-lg sm:rounded-xl p-1.5 sm:p-3 border border-gray-800 min-w-[130px] sm:min-w-[200px] max-w-[150px] sm:max-w-[260px]">
           <div>
             <div className="flex items-center gap-1.5 sm:gap-2 mb-1.5 sm:mb-2">
               <div 
@@ -522,8 +522,8 @@ function Constellation3D({ holdings, correlations, onNodeHover }) {
               </div>
             </div>
           </div>
-        ) : null}
-      </div>
+        </div>
+      )}
       
       {/* Controls overlay */}
       <div className="absolute top-4 right-4 z-10 flex gap-2">
@@ -776,8 +776,8 @@ function CorrelationMatrix3D({ correlations, tickers, t }) {
   return (
     <div className="relative w-full h-[350px] sm:h-[400px] md:h-[500px] rounded-2xl overflow-hidden bg-gradient-to-b from-gray-900 to-gray-950 border border-gray-800">
       {/* Fixed corner info panel */}
-      <div className="absolute top-14 sm:top-4 left-2 sm:left-4 z-10 bg-gray-900/90 backdrop-blur-xl rounded-lg sm:rounded-xl p-2 sm:p-4 border border-gray-800 min-w-[140px] sm:min-w-[200px] max-w-[160px] sm:max-w-none">
-        {hoveredCell ? (
+      {hoveredCell && (
+        <div className="absolute top-14 sm:top-4 left-2 sm:left-4 z-10 bg-gray-900/90 backdrop-blur-xl rounded-lg sm:rounded-xl p-2 sm:p-4 border border-gray-800 min-w-[140px] sm:min-w-[200px] max-w-[160px] sm:max-w-none">
           <div>
             <div className="flex items-center gap-2 mb-2">
               <span className="text-white font-bold text-sm sm:text-base">{hoveredCell.ticker1}</span>
@@ -798,8 +798,8 @@ function CorrelationMatrix3D({ correlations, tickers, t }) {
               </span>
             </div>
           </div>
-        ) : null}
-      </div>
+        </div>
+      )}
       
       <Canvas camera={{ position: [12, 10, 12], fov: 50 }}>
         <color attach="background" args={['#0f172a']} />
@@ -1379,50 +1379,52 @@ function PulseView({ holdings, isDemoMode }) {
       }`}
     >
       {/* Fixed corner info panel */}
-      <div className="absolute top-14 sm:top-4 left-2 sm:left-4 z-10 bg-gray-900/90 backdrop-blur-xl rounded-lg sm:rounded-xl p-1.5 sm:p-3 border border-gray-800 min-w-[130px] sm:min-w-[180px] max-w-[150px] sm:max-w-none">
-        {loading ? (
-          <div className="flex items-center gap-1.5 text-gray-400">
-            <Loader2 className="w-3 h-3 animate-spin" />
-            <span className="text-[10px] sm:text-sm">Loading...</span>
-          </div>
-        ) : hoveredStock ? (
-          <div>
-            <div className="flex items-center gap-1.5 sm:gap-2 mb-1 sm:mb-1.5">
-              <div 
-                className="w-2 h-2 sm:w-3 sm:h-3 rounded-full"
-                style={{ 
-                  backgroundColor: hoveredStock.fluxScore > 0.75 ? '#fef3c7' : 
-                                  hoveredStock.fluxScore > 0.55 ? '#fcd34d' : 
-                                  hoveredStock.fluxScore > 0.4 ? '#22d3ee' : 
-                                  hoveredStock.fluxScore > 0.25 ? '#6366f1' : '#8b5cf6'
-                }}
-              />
-              <span className="text-white font-bold text-xs sm:text-base">{hoveredStock.ticker}</span>
+      {(loading || hoveredStock) && (
+        <div className="absolute top-14 sm:top-4 left-2 sm:left-4 z-10 bg-gray-900/90 backdrop-blur-xl rounded-lg sm:rounded-xl p-1.5 sm:p-3 border border-gray-800 min-w-[130px] sm:min-w-[180px] max-w-[150px] sm:max-w-none">
+          {loading ? (
+            <div className="flex items-center gap-1.5 text-gray-400">
+              <Loader2 className="w-3 h-3 animate-spin" />
+              <span className="text-[10px] sm:text-sm">Loading...</span>
             </div>
-            {hoveredStock.sectorGroup && (
-              <div className="text-[10px] sm:text-xs text-blue-400 mb-1.5 sm:mb-2">{hoveredStock.sectorGroup}</div>
-            )}
-            <div className="space-y-0.5 sm:space-y-1 text-[10px] sm:text-xs">
-              <div className="flex justify-between items-center">
-                <span className="text-gray-500">Beta:</span>
-                <span className={hoveredStock.beta != null ? 'text-orange-400 font-mono' : 'text-gray-500 font-mono'}>
-                  {hoveredStock.beta != null ? hoveredStock.beta.toFixed(2) : 'N/A'}
-                </span>
+          ) : (
+            <div>
+              <div className="flex items-center gap-1.5 sm:gap-2 mb-1 sm:mb-1.5">
+                <div 
+                  className="w-2 h-2 sm:w-3 sm:h-3 rounded-full"
+                  style={{ 
+                    backgroundColor: hoveredStock.fluxScore > 0.75 ? '#fef3c7' : 
+                                    hoveredStock.fluxScore > 0.55 ? '#fcd34d' : 
+                                    hoveredStock.fluxScore > 0.4 ? '#22d3ee' : 
+                                    hoveredStock.fluxScore > 0.25 ? '#6366f1' : '#8b5cf6'
+                  }}
+                />
+                <span className="text-white font-bold text-xs sm:text-base">{hoveredStock.ticker}</span>
               </div>
-              <div className="flex justify-between items-center">
-                <span className="text-gray-500">Return:</span>
-                <span className={hoveredStock.return_ >= 0 ? 'text-emerald-400 font-mono' : 'text-red-400 font-mono'}>
-                  {formatReturn(hoveredStock.return_)}
-                </span>
-              </div>
-              <div className="flex justify-between items-center">
-                <span className="text-gray-500">Flux:</span>
-                <span className="text-purple-400 font-mono">{(hoveredStock.fluxScore * 100).toFixed(0)}</span>
+              {hoveredStock.sectorGroup && (
+                <div className="text-[10px] sm:text-xs text-blue-400 mb-1.5 sm:mb-2">{hoveredStock.sectorGroup}</div>
+              )}
+              <div className="space-y-0.5 sm:space-y-1 text-[10px] sm:text-xs">
+                <div className="flex justify-between items-center">
+                  <span className="text-gray-500">Beta:</span>
+                  <span className={hoveredStock.beta != null ? 'text-orange-400 font-mono' : 'text-gray-500 font-mono'}>
+                    {hoveredStock.beta != null ? hoveredStock.beta.toFixed(2) : 'N/A'}
+                  </span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-gray-500">Return:</span>
+                  <span className={hoveredStock.return_ >= 0 ? 'text-emerald-400 font-mono' : 'text-red-400 font-mono'}>
+                    {formatReturn(hoveredStock.return_)}
+                  </span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-gray-500">Flux:</span>
+                  <span className="text-purple-400 font-mono">{(hoveredStock.fluxScore * 100).toFixed(0)}</span>
+                </div>
               </div>
             </div>
-          </div>
-        ) : null}
-      </div>
+          )}
+        </div>
+      )}
       
       {/* Demo indicator moved to title area */}
       {/* Update Data Button - shown after loading */}
