@@ -952,7 +952,7 @@ function formatReturn(returnDecimal) {
 }
 
 // Elegant glowing pillar/crystal design
-function StockPillar({ x, z, fluxScore, beta, return_, ticker, isHovered, onHover }) {
+function StockPillar({ x, z, fluxScore, beta, return_, ticker, sector, sectorGroup, isHovered, onHover }) {
   const groupRef = useRef();
   const height = fluxScore * 5;
   
@@ -977,7 +977,7 @@ function StockPillar({ x, z, fluxScore, beta, return_, ticker, isHovered, onHove
   
   const handlePointerOver = (e) => {
     e.stopPropagation();
-    onHover({ ticker, beta, return_, fluxScore, x, z, height });
+    onHover({ ticker, beta, return_, fluxScore, x, z, height, sector, sectorGroup });
     document.body.style.cursor = 'pointer';
   };
   
@@ -1061,8 +1061,11 @@ function StockPillar({ x, z, fluxScore, beta, return_, ticker, isHovered, onHove
       {/* Hover tooltip */}
       {isHovered && (
         <Html position={[1, height + 0.5, 0]} style={{ pointerEvents: 'none' }}>
-          <div className="bg-gray-900/95 backdrop-blur-xl border border-gray-700 rounded-xl p-3 shadow-2xl min-w-[170px]">
-            <div className="text-white font-bold mb-2">{ticker}</div>
+          <div className="bg-gray-900/95 backdrop-blur-xl border border-gray-700 rounded-xl p-3 shadow-2xl min-w-[180px]">
+            <div className="text-white font-bold mb-1">{ticker}</div>
+            {sectorGroup && (
+              <div className="text-xs text-blue-400 mb-2">{sectorGroup}</div>
+            )}
             <div className="space-y-1 text-xs">
               <div className="flex justify-between">
                 <span className="text-gray-500">Beta (X):</span>
@@ -1148,6 +1151,8 @@ function PulseView({ holdings, isDemoMode }) {
   const [stockData, setStockData] = useState({});
   const [loading, setLoading] = useState(true);
   const [isUpdating, setIsUpdating] = useState(false);
+  const [fromCache, setFromCache] = useState(false);
+  const [cacheTime, setCacheTime] = useState(null);
   const containerRef = useRef();
   
   // Load cached data from localStorage on mount
@@ -1164,9 +1169,11 @@ function PulseView({ holdings, isDemoMode }) {
         const oneDay = 24 * 60 * 60 * 1000;
         
         // Use cache if less than 1 day old
-        if (age < oneDay && parsed.data) {
+        if (age < oneDay && parsed.data && Object.keys(parsed.data).length > 0) {
           setStockData(parsed.data);
           setLoading(false);
+          setFromCache(true);
+          setCacheTime(parsed.timestamp);
         }
       } catch (e) {
         // Invalid cache, ignore
@@ -1186,98 +1193,117 @@ function PulseView({ holdings, isDemoMode }) {
     localStorage.setItem(cacheKey, JSON.stringify(toSave));
   }, [stockData, holdings, isDemoMode, loading]);
   
-  // Generate random data for demo mode, fetch real data for authenticated users
+  // Check for cached data on mount - only auto-fetch if no valid cache
   useEffect(() => {
-    if (!holdings?.length) return;
+    if (!holdings?.length || isDemoMode) return;
     
-    const fetchData = async () => {
-      setLoading(true);
-      const data = {};
-      
-      // Demo mode: generate random data
-      if (isDemoMode) {
-        holdings.forEach((h) => {
-          // Generate random values that look realistic
-          const randomFlux = 30 + Math.random() * 50; // 30-80 range
-          const randomBeta = 0.5 + Math.random() * 1.5; // 0.5-2.0 range
-          const randomReturn = -0.15 + Math.random() * 0.45; // -15% to +30% range
-          
-          data[h.ticker] = {
-            fluxScore: randomFlux / 100,
-            beta: randomBeta,
-            return_: randomReturn
-          };
-        });
-        setStockData(data);
-        setLoading(false);
-        return;
-      }
-      
-      // Real mode: fetch from API - sequential with delay to avoid rate limits
-      const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
-      
-      for (let i = 0; i < holdings.length; i++) {
-        const h = holdings[i];
-        try {
-          // Small delay between requests to avoid API rate limits (150ms)
-          if (i > 0) await delay(150);
-          
-          // Fetch Flux Score (the REAL score from backend)
-          const fluxRes = await stockService.getFluxScore(h.ticker);
-          const fluxScore = fluxRes.data?.flux_score ?? 50;
-          
-          // Fetch Beta
-          let beta = null;
-          try {
-            const betaRes = await stockService.getBeta(h.ticker);
-            beta = betaRes.data?.beta ?? null;
-          } catch {
-            // If beta endpoint fails, try to get from info
-            try {
-              const infoRes = await stockService.getInfo(h.ticker);
-              beta = infoRes.data?.beta ?? null;
-            } catch {
-              beta = null;
-            }
-          }
-          
-          // Fetch return from history
-          let return_ = 0;
-          try {
-            const historyRes = await stockService.getHistory(h.ticker, '1y');
-            const prices = historyRes.data?.data?.map(d => d.close) || [];
-            return_ = calculateReturn(prices);
-          } catch {
-            return_ = h.pnl_percent != null ? h.pnl_percent / 100 : 0;
-          }
-          
-          data[h.ticker] = {
-            fluxScore: fluxScore / 100,
-            beta,
-            return_
-          };
-        } catch (err) {
-          console.error(`Error fetching data for ${h.ticker}:`, err);
-          const fallbackFlux = h.pnl_percent != null ? Math.max(0, Math.min(100, 50 + h.pnl_percent)) : 50;
-          data[h.ticker] = {
-            fluxScore: fallbackFlux / 100,
-            beta: null,
-            return_: h.pnl_percent != null ? h.pnl_percent / 100 : 0
-          };
-        }
+    const cacheKey = `pulseData_${holdings.map(h => h.ticker).sort().join('_')}`;
+    const cached = localStorage.getItem(cacheKey);
+    
+    if (cached) {
+      try {
+        const parsed = JSON.parse(cached);
+        const age = Date.now() - (parsed.timestamp || 0);
+        const oneDay = 24 * 60 * 60 * 1000;
         
-        // Update progress every few stocks
-        if (i % 3 === 0) {
-          setStockData({ ...data });
+        // Use cache if less than 1 day old - don't auto-fetch
+        if (age < oneDay && parsed.data && Object.keys(parsed.data).length > 0) {
+          setStockData(parsed.data);
+          setLoading(false);
+          return; // Skip fetching - user can click "Update Data" to refresh
         }
+      } catch (e) {
+        // Invalid cache, continue to fetch
       }
-      
-      setStockData(data);
-      setLoading(false);
-    };
+    }
     
+    // No valid cache - fetch data
     fetchData();
   }, [holdings, isDemoMode]);
+  
+  // Fetch data function - called when no cache or user clicks Update
+  const fetchData = async () => {
+    if (!holdings?.length) return;
+    
+    setLoading(true);
+    setFromCache(false);
+    setCacheTime(null);
+    const data = {};
+    
+    // Demo mode: generate random data
+    if (isDemoMode) {
+      holdings.forEach((h) => {
+        const randomFlux = 30 + Math.random() * 50;
+        const randomBeta = 0.5 + Math.random() * 1.5;
+        const randomReturn = -0.15 + Math.random() * 0.45;
+        
+        data[h.ticker] = {
+          fluxScore: randomFlux / 100,
+          beta: randomBeta,
+          return_: randomReturn
+        };
+      });
+      setStockData(data);
+      setLoading(false);
+      return;
+    }
+    
+    // Real mode: fetch from API - sequential with delay to avoid rate limits
+    const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+    
+    for (let i = 0; i < holdings.length; i++) {
+      const h = holdings[i];
+      try {
+        if (i > 0) await delay(150);
+        
+        const fluxRes = await stockService.getFluxScore(h.ticker);
+        const fluxScore = fluxRes.data?.flux_score ?? 50;
+        
+        let beta = null;
+        try {
+          const betaRes = await stockService.getBeta(h.ticker);
+          beta = betaRes.data?.beta ?? null;
+        } catch {
+          try {
+            const infoRes = await stockService.getInfo(h.ticker);
+            beta = infoRes.data?.beta ?? null;
+          } catch {
+            beta = null;
+          }
+        }
+        
+        let return_ = 0;
+        try {
+          const historyRes = await stockService.getHistory(h.ticker, '1y');
+          const prices = historyRes.data?.data?.map(d => d.close) || [];
+          return_ = calculateReturn(prices);
+        } catch {
+          return_ = h.pnl_percent != null ? h.pnl_percent / 100 : 0;
+        }
+        
+        data[h.ticker] = {
+          fluxScore: fluxScore / 100,
+          beta,
+          return_
+        };
+      } catch (err) {
+        console.error(`Error fetching data for ${h.ticker}:`, err);
+        const fallbackFlux = h.pnl_percent != null ? Math.max(0, Math.min(100, 50 + h.pnl_percent)) : 50;
+        data[h.ticker] = {
+          fluxScore: fallbackFlux / 100,
+          beta: null,
+          return_: h.pnl_percent != null ? h.pnl_percent / 100 : 0
+        };
+      }
+      
+      if (i % 3 === 0) {
+        setStockData({ ...data });
+      }
+    }
+    
+    setStockData(data);
+    setLoading(false);
+  };
   
   // Toggle fullscreen
   const toggleFullscreen = async () => {
@@ -1303,6 +1329,38 @@ function PulseView({ holdings, isDemoMode }) {
     return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
   }, []);
   
+  // Major sector groups for clustering
+  const getSectorGroup = (sector) => {
+    if (!sector) return 'Other';
+    const s = sector.toLowerCase();
+    if (s.includes('technology') || s.includes('tech')) return 'Technology';
+    if (s.includes('health') || s.includes('pharma') || s.includes('biotech')) return 'Healthcare';
+    if (s.includes('financial') || s.includes('bank') || s.includes('insurance')) return 'Financials';
+    if (s.includes('consumer') && s.includes('discret')) return 'Consumer Disc';
+    if (s.includes('consumer') && s.includes('staple')) return 'Consumer Staples';
+    if (s.includes('communication') || s.includes('telecom')) return 'Comm Services';
+    if (s.includes('industrial')) return 'Industrials';
+    if (s.includes('energy')) return 'Energy';
+    if (s.includes('material')) return 'Materials';
+    if (s.includes('utility') || s.includes('real estate')) return 'Utilities/REITs';
+    return 'Other';
+  };
+  
+  // Sector cluster offsets (subtle grouping)
+  const sectorOffsets = {
+    'Technology': { x: -1.5, z: -1.5 },
+    'Healthcare': { x: 1.5, z: -1.5 },
+    'Financials': { x: -1.5, z: 1.5 },
+    'Consumer Disc': { x: 1.5, z: 1.5 },
+    'Consumer Staples': { x: -0.8, z: -2.2 },
+    'Comm Services': { x: 0.8, z: -2.2 },
+    'Industrials': { x: -2.2, z: 0.8 },
+    'Energy': { x: 2.2, z: 0.8 },
+    'Materials': { x: -2.2, z: -0.8 },
+    'Utilities/REITs': { x: 2.2, z: -0.8 },
+    'Other': { x: 0, z: 0 }
+  };
+  
   // Position stocks: X=Beta, Z=1Y Return, Y=Flux
   const stocks = useMemo(() => {
     if (!holdings?.length) return [];
@@ -1311,21 +1369,22 @@ function PulseView({ holdings, isDemoMode }) {
       const data = stockData[h.ticker] || { beta: null, return_: 0, fluxScore: 0.5 };
       
       // X axis = Beta (systematic risk), typically 0.5 to 2.0
-      // Beta 1.0 = market average (center at x=0)
       let x;
       if (data.beta === null || data.beta === undefined) {
-        // No data - place in center with slight random offset
         x = (Math.random() - 0.5) * 2;
       } else {
-        // Map beta 0.5-2.0 to range -8 to 8
-        // Beta 1.0 is center (x=0)
         const normalizedBeta = Math.min(Math.max(data.beta, 0.3), 2.5);
         x = (normalizedBeta - 1.0) * 8;
       }
       
       // Z axis = 1Y Return, capped at 100% for positioning
-      // Values >100% shown as "100%+" in display
       let z = capReturnForAxis(data.return_) * 10;
+      
+      // Add sector cluster offset (subtle grouping by major sector)
+      const sectorGroup = getSectorGroup(h.sector);
+      const offset = sectorOffsets[sectorGroup] || { x: 0, z: 0 };
+      x += offset.x;
+      z += offset.z;
       
       // Add small random jitter to prevent perfect overlap
       const jitter = 0.5;
@@ -1338,7 +1397,9 @@ function PulseView({ holdings, isDemoMode }) {
         z,
         beta: data.beta,
         return_: data.return_,
-        fluxScore: data.fluxScore
+        fluxScore: data.fluxScore,
+        sector: h.sector,
+        sectorGroup
       };
     });
   }, [holdings, stockData]);
@@ -1359,7 +1420,7 @@ function PulseView({ holdings, isDemoMode }) {
           </div>
         ) : hoveredStock ? (
           <div>
-            <div className="flex items-center gap-2 mb-3">
+            <div className="flex items-center gap-2 mb-2">
               <div 
                 className="w-3 h-3 rounded-full"
                 style={{ 
@@ -1371,6 +1432,9 @@ function PulseView({ holdings, isDemoMode }) {
               />
               <span className="text-white font-bold text-xl">{hoveredStock.ticker}</span>
             </div>
+            {hoveredStock.sectorGroup && (
+              <div className="text-xs text-blue-400 mb-3">{hoveredStock.sectorGroup}</div>
+            )}
             <div className="space-y-2 text-sm">
               <div className="flex justify-between items-center">
                 <span className="text-gray-500">Beta (X):</span>
@@ -1407,7 +1471,15 @@ function PulseView({ holdings, isDemoMode }) {
                 <span className="text-gray-500">Y = Flux Score</span>
               </div>
             </div>
-            <div className="mt-3 text-xs text-gray-600">
+            {fromCache && cacheTime && (
+              <div className="mt-3 text-xs text-amber-400/80 flex items-center gap-1">
+                <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+                Cached {new Date(cacheTime).toLocaleDateString()}
+              </div>
+            )}
+            <div className="mt-2 text-xs text-gray-600">
               Hover condensates for details
             </div>
           </div>
@@ -1530,6 +1602,8 @@ function PulseView({ holdings, isDemoMode }) {
             beta={stock.beta}
             return_={stock.return_}
             ticker={stock.ticker}
+            sector={stock.sector}
+            sectorGroup={stock.sectorGroup}
             isHovered={hoveredStock?.ticker === stock.ticker}
             onHover={setHoveredStock}
           />
