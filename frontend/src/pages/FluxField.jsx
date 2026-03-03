@@ -1883,8 +1883,6 @@ export default function FluxField() {
                     />
                     {/* Legend below graph */}
                     <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[10px] sm:text-xs text-gray-500">
-                      <span>Hover planet for details</span>
-                      <span className="hidden sm:inline">·</span>
                       <div className="flex items-center gap-1">
                         <span className="w-4 h-0.5 bg-red-500 rounded" />
                         <span>High (&gt;70%)</span>
@@ -1914,8 +1912,6 @@ export default function FluxField() {
                     <PulseView holdings={holdings} isDemoMode={isDemoMode} />
                     {/* Legend below graph */}
                     <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[10px] sm:text-xs text-gray-500">
-                      <span>Hover pillar for details</span>
-                      <span className="hidden sm:inline">·</span>
                       <div className="flex items-center gap-1">
                         <span className="w-4 h-0.5 bg-orange-500 rounded" />
                         <span>X = Beta</span>
