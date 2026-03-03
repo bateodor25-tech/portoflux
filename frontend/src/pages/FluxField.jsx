@@ -1195,7 +1195,26 @@ function PulseView({ holdings, isDemoMode }) {
   
   // Check for cached data on mount - only auto-fetch if no valid cache
   useEffect(() => {
-    if (!holdings?.length || isDemoMode) return;
+    if (!holdings?.length) return;
+    
+    // Demo mode: generate random data immediately without loading
+    if (isDemoMode) {
+      const data = {};
+      holdings.forEach((h) => {
+        const randomFlux = 30 + Math.random() * 50;
+        const randomBeta = 0.5 + Math.random() * 1.5;
+        const randomReturn = -0.15 + Math.random() * 0.45;
+        
+        data[h.ticker] = {
+          fluxScore: randomFlux / 100,
+          beta: randomBeta,
+          return_: randomReturn
+        };
+      });
+      setStockData(data);
+      setLoading(false);
+      return;
+    }
     
     const cacheKey = `pulseData_${holdings.map(h => h.ticker).sort().join('_')}`;
     const cached = localStorage.getItem(cacheKey);

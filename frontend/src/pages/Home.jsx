@@ -331,31 +331,7 @@ export default function Home() {
         </div>
       </section>
 
-      {/* Philosophy Section */}
-      <section className="py-24 relative">
-        <div className="max-w-4xl mx-auto px-4 sm:px-6 text-center">
-          <div className="bg-gray-900/50 border border-gray-800 rounded-3xl p-8 md:p-12">
-            <h2 className="text-3xl md:text-4xl font-bold text-white mb-6">
-              My Philosophy
-            </h2>
-            <div className="space-y-4 text-gray-400 leading-relaxed">
-              <p>
-                Investing does not require expensive tools or PhD level math. 
-                It requires patience, discipline, and access to clear information.
-              </p>
-              <p>
-                PortoFlux is my attempt to provide that clarity. No hype, no hidden agendas. 
-                Just data presented honestly, with tools that help you think for yourself.
-              </p>
-              <p className="text-emerald-400 font-medium">
-                The best investment decisions are the ones you understand deeply enough to stick with.
-              </p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Beta Transparency Notice */}
+      {/* Beta Transparency Notice -->
       <section className="py-16 relative">
         <div className="max-w-4xl mx-auto px-4 sm:px-6">
           <div className="bg-amber-500/5 border border-amber-500/20 rounded-2xl p-6 md:p-8">
