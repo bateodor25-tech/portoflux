@@ -1455,7 +1455,7 @@ function PulseView({ holdings, isDemoMode }) {
       {/* Demo indicator moved to title area */}
       {/* Update Data Button - shown after loading */}
       {!loading && !isDemoMode && (
-        <div className="absolute top-28 sm:top-16 right-2 sm:right-4 z-10 flex gap-2">
+        <div className="absolute top-28 sm:top-16 left-2 sm:left-4 z-10 flex gap-2">
           <button
             onClick={async () => {
               setIsUpdating(true);
