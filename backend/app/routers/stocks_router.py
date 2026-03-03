@@ -12,8 +12,26 @@ router = APIRouter(prefix="/stocks", tags=["Stocks"])
 
 SIMFIN_KEY = os.getenv("SIMFIN_API_KEY", "")
 FINNHUB_KEY = os.getenv("FINNHUB_API_KEY", "")
+TWELVEDATA_KEY = os.getenv("TWELVEDATA_API_KEY", "")
 FINNHUB_BASE = "https://finnhub.io/api/v1"
 SIMFIN_BASE = "https://backend.simfin.com/api/v3"
+TWELVEDATA_BASE = "https://api.twelvedata.com"
+
+# Rate limiting for TwelveData: 8 calls per minute
+_twelvedata_calls = []
+MAX_TWELVEDATA_CALLS = 8
+
+def _check_twelvedata_rate_limit():
+    """Check if we can make a TwelveData API call (max 8/min)."""
+    global _twelvedata_calls
+    now = datetime.now()
+    _twelvedata_calls = [t for t in _twelvedata_calls if (now - t).seconds < 60]
+    return len(_twelvedata_calls) < MAX_TWELVEDATA_CALLS
+
+def _record_twelvedata_call():
+    """Record a TwelveData API call."""
+    global _twelvedata_calls
+    _twelvedata_calls.append(datetime.now())
 
 # Simple cache for Flux Score to ensure consistency between pages
 _flux_score_cache = {}
@@ -1221,9 +1239,58 @@ def get_candles(
         except Exception:
             pass
         
-        # If SimFin has insufficient data, try Finnhub fallback
+        # Fallback 1: Finnhub
         if len(daily) < 10:
             daily = fetch_finnhub_candles(t, days)
+        
+        # Fallback 2: TwelveData (rate limited to 8/min)
+        if len(daily) < 10 and TWELVEDATA_KEY and _check_twelvedata_rate_limit():
+            try:
+                _record_twelvedata_call()
+                cutoff_date = (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d")
+                
+                with httpx.Client(timeout=30) as client:
+                    res = client.get(
+                        f"{TWELVEDATA_BASE}/time_series",
+                        params={
+                            "symbol": t,
+                            "interval": "1day",
+                            "start_date": (datetime.now() - timedelta(days=days+30)).strftime("%Y-%m-%d"),
+                            "end_date": datetime.now().strftime("%Y-%m-%d"),
+                            "apikey": TWELVEDATA_KEY
+                        }
+                    )
+                    data = res.json()
+                
+                if data.get("status") == "ok" and "values" in data:
+                    for item in data["values"]:
+                        try:
+                            date_str = item["datetime"]
+                            if date_str < cutoff_date:
+                                continue
+                            close_val = float(item["close"])
+                            open_val = float(item.get("open", close_val))
+                            high_val = float(item.get("high", close_val))
+                            low_val = float(item.get("low", close_val))
+                            vol_val = int(float(item.get("volume", 0)))
+                            
+                            dt = datetime.strptime(date_str, "%Y-%m-%d")
+                            ts = int((dt - datetime(1970, 1, 1)).total_seconds())
+                            
+                            daily.append({
+                                "time": ts,
+                                "date": date_str,
+                                "open": round(open_val, 4),
+                                "high": round(high_val, 4),
+                                "low": round(low_val, 4),
+                                "close": round(close_val, 4),
+                                "volume": vol_val,
+                                "in_window": True,
+                            })
+                        except Exception:
+                            continue
+            except Exception as e:
+                print(f"[TWELVEDATA] Error for {t}: {e}")
         
         if not daily:
             raise HTTPException(status_code=404, detail=f"No price data for {t}")

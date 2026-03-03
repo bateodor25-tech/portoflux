@@ -16,8 +16,78 @@ router = APIRouter(prefix="/analysis", tags=["Analysis"])
 
 SIMFIN_KEY = os.getenv("SIMFIN_API_KEY", "")
 FINNHUB_KEY = os.getenv("FINNHUB_API_KEY", "")
+TWELVEDATA_KEY = os.getenv("TWELVEDATA_API_KEY", "")
 FINNHUB_BASE = "https://finnhub.io/api/v1"
 SIMFIN_BASE = "https://backend.simfin.com/api/v3"
+TWELVEDATA_BASE = "https://api.twelvedata.com"
+
+# Rate limiting for TwelveData: 8 calls per minute
+_twelvedata_calls = []
+MAX_TWELVEDATA_CALLS = 8
+
+
+def _check_twelvedata_rate_limit():
+    """Check if we can make a TwelveData API call (max 8/min)."""
+    global _twelvedata_calls
+    now = datetime.now()
+    # Remove calls older than 1 minute
+    _twelvedata_calls = [t for t in _twelvedata_calls if (now - t).seconds < 60]
+    return len(_twelvedata_calls) < MAX_TWELVEDATA_CALLS
+
+
+def _record_twelvedata_call():
+    """Record a TwelveData API call."""
+    global _twelvedata_calls
+    _twelvedata_calls.append(datetime.now())
+
+
+def twelvedata_prices(ticker: str, days: int = 365) -> pd.Series:
+    """Fetch price history from TwelveData (fallback for small caps)."""
+    if not TWELVEDATA_KEY or not _check_twelvedata_rate_limit():
+        return pd.Series(dtype=float)
+    
+    try:
+        _record_twelvedata_call()
+        
+        # Calculate date range
+        end_date = datetime.now()
+        start_date = end_date - timedelta(days=days)
+        
+        with httpx.Client(timeout=30) as client:
+            res = client.get(
+                f"{TWELVEDATA_BASE}/time_series",
+                params={
+                    "symbol": ticker,
+                    "interval": "1day",
+                    "start_date": start_date.strftime("%Y-%m-%d"),
+                    "end_date": end_date.strftime("%Y-%m-%d"),
+                    "apikey": TWELVEDATA_KEY
+                }
+            )
+            data = res.json()
+        
+        if data.get("status") != "ok" or "values" not in data:
+            return pd.Series(dtype=float)
+        
+        values = data["values"]
+        if not values or len(values) < 10:
+            return pd.Series(dtype=float)
+        
+        series = {}
+        for item in values:
+            try:
+                date = datetime.strptime(item["datetime"], "%Y-%m-%d")
+                close = float(item["close"])
+                series[date] = close
+            except (ValueError, TypeError):
+                continue
+        
+        if len(series) >= 10:
+            return pd.Series(series).sort_index()
+    except Exception as e:
+        print(f"[TWELVEDATA] Error for {ticker}: {e}")
+    
+    return pd.Series(dtype=float)
 
 
 def clean_value(val):
@@ -137,8 +207,14 @@ def simfin_prices(ticker: str, days: int = 365) -> pd.Series:
     except Exception:
         pass
     
-    # Fallback to Finnhub if SimFin fails or has insufficient data
-    return finnhub_candles(ticker, days)
+    # Fallback 1: Finnhub
+    finnhub_data = finnhub_candles(ticker, days)
+    if len(finnhub_data) >= 10:
+        return finnhub_data
+    
+    # Fallback 2: TwelveData (for small caps not in SimFin/Finnhub)
+    # Note: Rate limited to 8 calls per minute
+    return twelvedata_prices(ticker, days)
 
 
 def get_portfolio_holdings(portfolio_id: int, db: Session):
