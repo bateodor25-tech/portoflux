@@ -1564,7 +1564,7 @@ function PulseView({ holdings, isDemoMode }) {
           autoRotate={autoRotate}
           autoRotateSpeed={0.3}
           minDistance={8}
-          maxDistance={30}
+          maxDistance={100}
         />
         
         <EffectComposer>
