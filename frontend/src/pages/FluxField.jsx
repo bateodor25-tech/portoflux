@@ -196,6 +196,7 @@ function StockNode({ position, ticker, pnl, color, onHover, onClick, isHovered }
 
 function ConnectionLine({ start, end, correlation, opacity = 0.6 }) {
   const lineRef = useRef();
+  const glowRef = useRef();
   const points = useMemo(() => [new THREE.Vector3(...start), new THREE.Vector3(...end)], [start, end]);
   
   // Color based on correlation
@@ -206,23 +207,65 @@ function ConnectionLine({ start, end, correlation, opacity = 0.6 }) {
     return '#10b981';                        // Negative - Green
   }, [correlation]);
   
+  // Line width based on correlation strength
+  const lineWidth = useMemo(() => {
+    const absCorr = Math.abs(correlation);
+    if (absCorr >= 0.7) return 4;      // Very thick for high correlation
+    if (absCorr >= 0.4) return 2.5;    // Medium thickness
+    return 1.5;                        // Thin for weak correlation
+  }, [correlation]);
+  
+  // Glow intensity based on correlation
+  const glowWidth = useMemo(() => {
+    const absCorr = Math.abs(correlation);
+    if (absCorr >= 0.7) return 12;     // Strong glow
+    if (absCorr >= 0.4) return 6;      // Medium glow
+    return 0;                          // No glow for weak correlations
+  }, [correlation]);
+  
   useFrame((state) => {
     if (lineRef.current) {
-      // Animated pulse along the line
-      const pulse = 0.5 + Math.sin(state.clock.elapsedTime * 2) * 0.3;
-      lineRef.current.material.opacity = opacity * pulse;
+      // Animated pulse along the line for high correlations
+      const absCorr = Math.abs(correlation);
+      if (absCorr >= 0.7) {
+        const pulse = 0.7 + Math.sin(state.clock.elapsedTime * 3) * 0.3;
+        lineRef.current.material.opacity = opacity * pulse;
+      } else {
+        lineRef.current.material.opacity = opacity;
+      }
+    }
+    if (glowRef.current) {
+      const absCorr = Math.abs(correlation);
+      if (absCorr >= 0.7) {
+        const pulse = 0.5 + Math.sin(state.clock.elapsedTime * 2) * 0.2;
+        glowRef.current.material.opacity = opacity * pulse * 0.4;
+      }
     }
   });
   
   return (
-    <Line
-      ref={lineRef}
-      points={points}
-      color={color}
-      lineWidth={Math.abs(correlation) * 3}
-      transparent
-      opacity={opacity}
-    />
+    <group>
+      {/* Glow effect for high correlations */}
+      {glowWidth > 0 && (
+        <Line
+          ref={glowRef}
+          points={points}
+          color={color}
+          lineWidth={glowWidth}
+          transparent
+          opacity={opacity * 0.3}
+        />
+      )}
+      {/* Main line */}
+      <Line
+        ref={lineRef}
+        points={points}
+        color={color}
+        lineWidth={lineWidth}
+        transparent
+        opacity={opacity}
+      />
+    </group>
   );
 }
 
@@ -351,7 +394,7 @@ function Constellation3D({ holdings, correlations, onNodeHover }) {
     });
     
     // Force-directed simulation iterations
-    const iterations = 100;
+    const iterations = 150;
     for (let iter = 0; iter < iterations; iter++) {
       // Repulsion between all nodes (prevents overlap)
       holdings.forEach((h1, i) => {
@@ -367,7 +410,7 @@ function Constellation3D({ holdings, correlations, onNodeHover }) {
           const dist = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;
           
           // Softer repulsion to allow clustering
-          const force = 30 / (dist * dist);
+          const force = 25 / (dist * dist);
           const fx = (dx / dist) * force;
           const fy = (dy / dist) * force;
           const fz = (dz / dist) * force;
@@ -393,19 +436,30 @@ function Constellation3D({ holdings, correlations, onNodeHover }) {
         
         // Use absolute correlation for strength, but sign determines direction
         const absCorr = Math.abs(c.correlation);
-        const strength = absCorr * 0.08;
+        // Stronger attraction for high correlations
+        const strength = absCorr * (absCorr > 0.6 ? 0.25 : 0.12);
         
         // Target distance: 
-        // - High positive correlation (0.8) -> close together (dist 2)
-        // - Low correlation (0.1) -> far apart (dist 12)
-        // - Negative correlation -> medium distance but on opposite sides
+        // - High positive correlation (0.8+) -> very close together (dist 1.5-2.5)
+        // - Medium correlation (0.4-0.7) -> medium distance (dist 4-6)
+        // - Low correlation (0.1-0.4) -> far apart (dist 8-10)
+        // - Negative correlation -> pushed to opposite sides
         let targetDist;
         if (c.correlation > 0) {
           // Positive correlation: close together
-          targetDist = 8 - c.correlation * 6; // 0.8 -> 3.2, 0.1 -> 7.4
+          if (c.correlation >= 0.7) {
+            // High correlation - very tight cluster
+            targetDist = 2.5 - (c.correlation - 0.7) * 3; // 0.9 -> 1.4, 0.7 -> 2.5
+          } else if (c.correlation >= 0.4) {
+            // Medium correlation
+            targetDist = 5 - (c.correlation - 0.4) * 8; // 0.4 -> 5, 0.7 -> 2.6
+          } else {
+            // Low correlation
+            targetDist = 8 - c.correlation * 7.5; // 0.1 -> 7.25, 0.4 -> 5
+          }
         } else {
-          // Negative correlation: medium distance, will be pushed to opposite sides
-          targetDist = 6 + absCorr * 4; // -0.8 -> 9.2, -0.1 -> 6.4
+          // Negative correlation: push apart more strongly
+          targetDist = 10 + absCorr * 6; // -0.8 -> 14.8, -0.1 -> 10.6
         }
         
         const force = (dist - targetDist) * strength;
@@ -420,17 +474,17 @@ function Constellation3D({ holdings, correlations, onNodeHover }) {
       
       // Apply velocities with damping
       Object.values(positions).forEach(n => {
-        n.vx *= 0.9;
-        n.vy *= 0.9;
-        n.vz *= 0.9;
+        n.vx *= 0.92;
+        n.vy *= 0.92;
+        n.vz *= 0.92;
         n.x += n.vx;
         n.y += n.vy;
         n.z += n.vz;
         
-        // Center gravity
-        n.x *= 0.99;
-        n.y *= 0.99;
-        n.z *= 0.99;
+        // Center gravity - weaker to allow clusters to form away from center
+        n.x *= 0.995;
+        n.y *= 0.995;
+        n.z *= 0.995;
       });
     }
     
@@ -621,10 +675,20 @@ function Constellation3D({ holdings, correlations, onNodeHover }) {
           // Opacity based on correlation strength and hover state
           let opacity;
           if (hoveredTicker) {
-            opacity = isConnectedToHover ? 0.9 : 0.05;
+            opacity = isConnectedToHover ? 1.0 : 0.03;
           } else {
-            // Show all correlations, stronger ones more visible
-            opacity = 0.3 + Math.abs(conn.correlation) * 0.5;
+            // Stronger visibility differentiation:
+            // High correlation (>0.7): very visible
+            // Medium correlation (0.3-0.7): moderately visible
+            // Low correlation (<0.3): subtle
+            const absCorr = Math.abs(conn.correlation);
+            if (absCorr >= 0.7) {
+              opacity = 0.85;
+            } else if (absCorr >= 0.4) {
+              opacity = 0.5;
+            } else {
+              opacity = 0.15;
+            }
           }
           
           return (
@@ -636,7 +700,7 @@ function Constellation3D({ holdings, correlations, onNodeHover }) {
               opacity={opacity}
             />
           );
-        })}
+        })
         
         {/* Stock nodes */}
         {nodes.map((node) => (
