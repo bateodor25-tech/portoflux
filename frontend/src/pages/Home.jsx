@@ -290,15 +290,9 @@ export default function Home() {
               color="blue"
             />
             <FeatureCard
-              icon={TrendingUp}
-              title="S&P 500 Screener"
-              description="A demo screener to explore S&P 500 companies with basic filters. Useful for quick lookups, though dedicated screeners offer more depth."
-              color="purple"
-            />
-            <FeatureCard
               icon={Globe}
-              title="Rich Market Data"
-              description="Fundamental metrics, price history, and calculated indicators pulled from multiple sources. I aggregate everything so you do not have to hunt across platforms."
+              title="Market Data"
+              description="Basic fundamental metrics, price history, and indicators from available data sources. Helpful for getting a quick overview without switching between multiple sites."
               color="amber"
             />
             <FeatureCard
