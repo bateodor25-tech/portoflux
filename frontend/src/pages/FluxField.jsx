@@ -700,7 +700,7 @@ function Constellation3D({ holdings, correlations, onNodeHover }) {
               opacity={opacity}
             />
           );
-        })
+        })}
         
         {/* Stock nodes */}
         {nodes.map((node) => (
