@@ -374,12 +374,6 @@ const generateDemoStats = () => {
       var_95: -2.1,
       calmar_ratio: 0.98,
     },
-    interpretations: {
-      sharpe: 'Acceptable risk-adjusted returns',
-      beta: 'Moves with the market',
-      max_drawdown: 'Moderate peak-to-trough decline',
-      var_95: 'Potential daily loss at 95% confidence',
-    }
   };
 };
 
@@ -694,9 +688,11 @@ export default function Analysis() {
                 interpretation={stats.metrics.volatility < 20 ? t('analysis.low') : stats.metrics.volatility < 35 ? t('analysis.medium') : t('analysis.high')}
                 positive={stats.metrics.volatility < 20} />
               <MetricCard label={t('analysis.sharpe')} value={fmt(stats.metrics.sharpe_ratio)}
-                interpretation={stats.interpretations.sharpe} positive={stats.metrics.sharpe_ratio > 1} />
+                interpretation={stats.metrics.sharpe_ratio > 1.5 ? t('analysis.sharpeGoodDesc') : stats.metrics.sharpe_ratio > 0.8 ? t('analysis.sharpeAcceptableDesc') : t('analysis.sharpePoorDesc')}
+                positive={stats.metrics.sharpe_ratio > 1} />
               <MetricCard label={t('analysis.beta')} value={fmt(stats.metrics.beta)}
-                interpretation={stats.interpretations.beta} positive={null} />
+                interpretation={stats.metrics.beta < 0.8 ? t('analysis.betaLow') : stats.metrics.beta < 1.2 ? t('analysis.betaNormal') : t('analysis.betaHigh')}
+                positive={null} />
               <MetricCard label={t('analysis.alpha')}
                 value={stats.metrics.alpha != null ? `${fmt(stats.metrics.alpha)}%` : 'N/A'}
                 interpretation={stats.metrics.alpha > 0 ? t('analysis.beatsMarket') : t('analysis.belowMarket')}
@@ -708,10 +704,10 @@ export default function Analysis() {
                 interpretation={stats.metrics.sortino_ratio > 1 ? t('analysis.good') : t('analysis.acceptable')}
                 positive={stats.metrics.sortino_ratio > 1} />
               <MetricCard label={t('analysis.drawdown')} value={`${fmt(stats.metrics.max_drawdown)}%`}
-                interpretation={stats.interpretations.max_drawdown}
+                interpretation={Math.abs(stats.metrics.max_drawdown) < 10 ? t('analysis.drawdownSmall') : Math.abs(stats.metrics.max_drawdown) < 20 ? t('analysis.drawdownModerate') : t('analysis.drawdownLarge')}
                 positive={Math.abs(stats.metrics.max_drawdown) < 10} />
               <MetricCard label={t('analysis.var')} value={`${fmt(stats.metrics.var_95)}%`}
-                interpretation={stats.interpretations.var_95} positive={null} />
+                interpretation={t('analysis.varInterpret')} positive={null} />
               <MetricCard label={t('analysis.calmar')} value={fmt(stats.metrics.calmar_ratio)}
                 interpretation={stats.metrics.calmar_ratio > 1 ? t('analysis.good') : t('analysis.acceptable')}
                 positive={stats.metrics.calmar_ratio > 1} />
