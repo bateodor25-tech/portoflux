@@ -777,7 +777,22 @@ export default function Analysis() {
 
     setLoading(true);
     analysisService.getStatistics(selectedId)
-      .then(res => setStats(res.data))
+      .then(res => {
+        const data = res.data;
+        setStats(data);
+        
+        // Check if correlation data is incomplete and retry
+        const tickerCount = data.tickers?.length || 0;
+        const correlations = data.correlation_matrix || [];
+        const hasRealData = correlations.some(c => !c.is_proxy);
+        
+        if (tickerCount >= 2 && correlations.length > 0 && !hasRealData) {
+          console.log('[Analysis] Incomplete correlation data, will refresh in 3s...');
+          setTimeout(() => {
+            window.location.reload();
+          }, 3000);
+        }
+      })
       .catch(() => setError(t('analysis.error')))
       .finally(() => setLoading(false));
 
