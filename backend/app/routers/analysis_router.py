@@ -179,9 +179,22 @@ def finnhub_candles(ticker: str, days: int = 365) -> pd.Series:
         return pd.Series(dtype=float)
 
 
-def simfin_prices(ticker: str, days: int = 365) -> pd.Series:
-    """Fetch price history from SimFin with Finnhub fallback."""
-    # Try SimFin first
+def fetch_prices(ticker: str, days: int = 365, max_retries: int = 3) -> pd.Series:
+    """Fetch price history - tries Finnhub first (more reliable), then SimFin, then TwelveData."""
+    
+    # Try Finnhub first (more reliable for free tier)
+    for attempt in range(max_retries):
+        try:
+            finnhub_data = finnhub_candles(ticker, days)
+            if len(finnhub_data) >= 10:
+                return finnhub_data
+            if attempt < max_retries - 1:
+                time.sleep(0.5)  # Wait before retry
+        except Exception:
+            if attempt < max_retries - 1:
+                time.sleep(0.5)
+    
+    # Fallback 1: SimFin
     try:
         cutoff = datetime.now() - timedelta(days=days)
         start_date = cutoff.strftime("%Y-%m-%d")
@@ -223,19 +236,19 @@ def simfin_prices(ticker: str, days: int = 365) -> pd.Series:
                         except (ValueError, IndexError, TypeError):
                             continue
                     
-                    if len(series) >= 10:  # Need minimum data points
+                    if len(series) >= 10:
                         return pd.Series(series).sort_index()
     except Exception:
         pass
     
-    # Fallback 1: Finnhub
-    finnhub_data = finnhub_candles(ticker, days)
-    if len(finnhub_data) >= 10:
-        return finnhub_data
-    
-    # Fallback 2: TwelveData (for small caps not in SimFin/Finnhub)
-    # Note: Rate limited to 8 calls per minute
+    # Fallback 2: TwelveData
     return twelvedata_prices(ticker, days)
+
+
+# Keep old function for backward compatibility
+def simfin_prices(ticker: str, days: int = 365) -> pd.Series:
+    """Fetch price history from SimFin with Finnhub fallback."""
+    return fetch_prices(ticker, days)
 
 
 def get_portfolio_holdings(portfolio_id: int, db: Session):
@@ -286,7 +299,7 @@ def get_portfolio_statistics(
         try:
             if i > 0:
                 time.sleep(API_DELAY)
-            series = simfin_prices(ticker, days=365)
+            series = fetch_prices(ticker, days=365)
             if not series.empty:
                 price_series[ticker] = series
         except Exception:
@@ -317,7 +330,7 @@ def get_portfolio_statistics(
                 try:
                     if i > 0:
                         time.sleep(API_DELAY)
-                    series = simfin_prices(etf, days=365)
+                    series = fetch_prices(etf, days=365)
                     if not series.empty:
                         price_series[etf] = series
                 except Exception:
@@ -563,7 +576,7 @@ def get_monte_carlo(
         try:
             if i > 0:
                 time.sleep(API_DELAY)
-            series = simfin_prices(ticker, days=730)
+            series = fetch_prices(ticker, days=730)
             if not series.empty:
                 price_series[ticker] = series
         except Exception:
@@ -686,7 +699,7 @@ def get_markowitz(
         try:
             if i > 0:
                 time.sleep(API_DELAY)
-            series = simfin_prices(ticker, days=730)
+            series = fetch_prices(ticker, days=730)
             if not series.empty:
                 price_series[ticker] = series
         except Exception:
