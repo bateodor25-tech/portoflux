@@ -56,7 +56,13 @@ function MCTooltip({ active, payload, dayLabel }) {
 
 // ─── CORRELATION MATRIX ──────────────────────────────────────
 function CorrelationMatrix({ data, tickers, t }) {
-  if (!data || tickers.length < 2) return null;
+  // Extract unique tickers from correlation data if tickers prop is empty
+  const uniqueTickers = tickers?.length > 1 
+    ? tickers 
+    : [...new Set(data.flatMap(d => [d.ticker1, d.ticker2]))].filter(Boolean);
+  
+  if (!data || uniqueTickers.length < 2) return null;
+  
   const getColor = (val) => {
     if (val >= 0.7) return 'bg-red-500/60';
     if (val >= 0.4) return 'bg-orange-500/40';
@@ -69,14 +75,14 @@ function CorrelationMatrix({ data, tickers, t }) {
         <thead>
           <tr>
             <th className="w-16" />
-            {tickers.map(tk => <th key={tk} className="text-gray-400 font-medium px-2 py-1 text-center w-16">{tk}</th>)}
+            {uniqueTickers.map(tk => <th key={tk} className="text-gray-400 font-medium px-2 py-1 text-center w-16">{tk}</th>)}
           </tr>
         </thead>
         <tbody>
-          {tickers.map(t1 => (
+          {uniqueTickers.map(t1 => (
             <tr key={t1}>
               <td className="text-gray-400 font-medium px-2 py-1 text-right">{t1}</td>
-              {tickers.map(t2 => {
+              {uniqueTickers.map(t2 => {
                 const cell = data.find(d => d.ticker1 === t1 && d.ticker2 === t2);
                 const val = cell?.correlation ?? 0;
                 return (
@@ -762,7 +768,7 @@ export default function Analysis() {
             {stats.correlation_matrix?.length > 0 && (
               <div className="bg-gray-900 rounded-2xl p-6 border border-gray-800 mb-6">
                 <h2 className="text-lg font-semibold text-white mb-4">{t('analysis.correlation')}</h2>
-                <CorrelationMatrix data={stats.correlation_matrix} tickers={stats.tickers} t={t} />
+                <CorrelationMatrix data={stats.correlation_matrix} tickers={Object.keys(stats.weights || {})} t={t} />
               </div>
             )}
           </>
