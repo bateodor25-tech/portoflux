@@ -768,7 +768,7 @@ export default function Analysis() {
             {stats.correlation_matrix?.length > 0 && (
               <div className="bg-gray-900 rounded-2xl p-6 border border-gray-800 mb-6">
                 <h2 className="text-lg font-semibold text-white mb-4">{t('analysis.correlation')}</h2>
-                <CorrelationMatrix data={stats.correlation_matrix} tickers={Object.keys(stats.weights || {})} t={t} />
+                <CorrelationMatrix data={stats.correlation_matrix} tickers={stats.tickers || []} t={t} />
               </div>
             )}
           </>
