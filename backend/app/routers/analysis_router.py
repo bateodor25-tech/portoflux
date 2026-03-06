@@ -290,6 +290,12 @@ def get_portfolio_statistics(
         except Exception:
             pass
     
+    # Ensure SPY data is available for beta/alpha calculation - use Finnhub as fallback
+    if "SPY" not in price_series:
+        spy_series = finnhub_candles("SPY", days=365)
+        if not spy_series.empty:
+            price_series["SPY"] = spy_series
+    
     if not price_series or not any(t in price_series for t in tickers):
         raise HTTPException(status_code=500, detail="Nu s-au putut obtine date de pret.")
 
@@ -341,16 +347,23 @@ def get_portfolio_statistics(
     annual_return = float(portfolio_returns.mean() * trading_days)
     calmar = clean_value(float(annual_return / abs(max_drawdown))) if max_drawdown != 0 else None
 
+    # Calculate Beta and Alpha using aligned data for accuracy
     beta = None
     alpha = None
     if spy_returns is not None:
         aligned = pd.concat([portfolio_returns, spy_returns], axis=1).dropna()
         aligned.columns = ["portfolio", "spy"]
         if len(aligned) > 10:
+            # Use aligned data for consistent calculations
+            port_mean = aligned["portfolio"].mean()
+            spy_mean = aligned["spy"].mean()
             cov_matrix = np.cov(aligned["portfolio"], aligned["spy"])
-            beta = clean_value(float(cov_matrix[0, 1] / cov_matrix[1, 1]))
-            alpha_val = (portfolio_returns.mean() - risk_free_rate - (beta or 0) * (spy_returns.mean() - risk_free_rate)) * trading_days
-            alpha = clean_value(float(alpha_val))
+            spy_var = cov_matrix[1, 1]
+            if spy_var > 0:
+                beta = clean_value(float(cov_matrix[0, 1] / spy_var))
+                # Alpha = Portfolio Return - (Risk Free + Beta * (Market Return - Risk Free))
+                alpha_val = (port_mean - risk_free_rate - beta * (spy_mean - risk_free_rate)) * trading_days
+                alpha = clean_value(float(alpha_val))
 
     # Note: Correlation matrix is available in FluxField page only
     # We don't calculate it here to avoid inconsistent data from API rate limiting

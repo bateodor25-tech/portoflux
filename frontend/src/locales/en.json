@@ -199,6 +199,9 @@
     "mc": {
       "simulations": "Simulations",
       "horizon": "Horizon",
+      "months": "months",
+      "year": "year",
+      "years": "years",
       "6months": "6 months",
       "1year": "1 year",
       "2years": "2 years",

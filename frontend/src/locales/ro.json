@@ -199,6 +199,9 @@
     "mc": {
       "simulations": "Simulari",
       "horizon": "Orizont",
+      "months": "luni",
+      "year": "an",
+      "years": "ani",
       "6months": "6 luni",
       "1year": "1 an",
       "2years": "2 ani",

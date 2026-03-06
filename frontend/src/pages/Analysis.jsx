@@ -531,15 +531,6 @@ export default function Analysis() {
   const [selectedId, setSelectedId]       = useState(isDemoMode ? 'demo' : null);
   const [stats, setStats]                 = useState(isDemoMode ? generateDemoStats() : null);
   
-  // DEBUG: Log stats when they change
-  useEffect(() => {
-    if (stats) {
-      console.log('[ANALYSIS FRONTEND] stats.tickers:', stats.tickers);
-      console.log('[ANALYSIS FRONTEND] stats.tickers count:', stats.tickers?.length);
-      console.log('[ANALYSIS FRONTEND] stats.correlation_matrix length:', stats.correlation_matrix?.length);
-    }
-  }, [stats]);
-  
   const [loading, setLoading]             = useState(false);
   const [error, setError]                 = useState('');
 
@@ -548,12 +539,16 @@ export default function Analysis() {
   const [mcError, setMcError]             = useState('');
   const [mcSimulations, setMcSimulations] = useState(500);
   const [mcYears, setMcYears]             = useState(1);
+  // Track applied values to only run when button is clicked
+  const [appliedMcParams, setAppliedMcParams] = useState({ simulations: 500, years: 1 });
 
   const [mkw, setMkw]                     = useState(isDemoMode ? generateDemoMarkowitz() : null);
   const [mkwLoading, setMkwLoading]       = useState(false);
   const [mkwError, setMkwError]           = useState('');
   const [mkwMaxWeight, setMkwMaxWeight]   = useState(100);
   const [mkwMinWeight, setMkwMinWeight]   = useState(0);
+  // Track applied values to only run when button is clicked
+  const [appliedMkwParams, setAppliedMkwParams] = useState({ maxWeight: 100, minWeight: 0 });
 
   useEffect(() => {
     if (isDemoMode) return;
@@ -563,48 +558,80 @@ export default function Analysis() {
     });
   }, []);
 
-  // Fetch all analysis data - same pattern as FluxField
-  const fetchAnalysisData = async (portfolioId) => {
+  // Fetch statistics only (for initial load and portfolio change)
+  const fetchStatistics = async (portfolioId) => {
     if (isDemoMode) {
       setStats(generateDemoStats());
-      setMc(generateDemoMonteCarlo(mcSimulations, Math.round(mcYears * 252)));
-      setMkw(generateDemoMarkowitz());
       return;
     }
     
     setLoading(true);
-    setMcLoading(true);
-    setMkwLoading(true);
-    setError(''); setMcError(''); setMkwError('');
+    setError('');
     
     try {
-      // Fetch all data in parallel
-      const [statsRes, mcRes, mkwRes] = await Promise.all([
-        analysisService.getStatistics(portfolioId),
-        analysisService.getMonteCarlo(portfolioId, mcSimulations, Math.round(mcYears * 252)),
-        analysisService.getMarkowitz(portfolioId, mkwMaxWeight, mkwMinWeight)
-      ]);
-      
+      const statsRes = await analysisService.getStatistics(portfolioId);
       setStats(statsRes.data);
-      setMc(mcRes.data);
-      setMkw(mkwRes.data);
     } catch (err) {
-      console.error('[Analysis] Error:', err);
+      console.error('[Analysis] Stats Error:', err);
       setError(t('analysis.error'));
-      setMcError(t('analysis.mc.error'));
-      setMkwError(t('analysis.mkw.error'));
     } finally {
       setLoading(false);
+    }
+  };
+
+  // Fetch Monte Carlo data with current applied params
+  const fetchMonteCarlo = async (portfolioId, simulations = appliedMcParams.simulations, years = appliedMcParams.years) => {
+    if (isDemoMode) {
+      setMc(generateDemoMonteCarlo(simulations, Math.round(years * 252)));
+      return;
+    }
+    
+    setMcLoading(true);
+    setMcError('');
+    
+    try {
+      const mcRes = await analysisService.getMonteCarlo(portfolioId, simulations, Math.round(years * 252));
+      setMc(mcRes.data);
+    } catch (err) {
+      console.error('[Analysis] MC Error:', err);
+      setMcError(err?.response?.data?.detail || t('analysis.mc.error'));
+    } finally {
       setMcLoading(false);
+    }
+  };
+
+  // Fetch Markowitz data with current applied params
+  const fetchMarkowitz = async (portfolioId, maxWeight = appliedMkwParams.maxWeight, minWeight = appliedMkwParams.minWeight) => {
+    if (isDemoMode) {
+      setMkw(generateDemoMarkowitz());
+      return;
+    }
+    
+    setMkwLoading(true);
+    setMkwError('');
+    
+    try {
+      const mkwRes = await analysisService.getMarkowitz(portfolioId, maxWeight, minWeight);
+      setMkw(mkwRes.data);
+    } catch (err) {
+      console.error('[Analysis] Markowitz Error:', err);
+      setMkwError(err?.response?.data?.detail || t('analysis.mkw.error'));
+    } finally {
       setMkwLoading(false);
     }
   };
   
+  // Initial load - fetch everything when portfolio changes
   useEffect(() => {
     if (!selectedId) return;
     setStats(null); setMc(null); setMkw(null);
-    fetchAnalysisData(selectedId);
-  }, [selectedId, isDemoMode, mcSimulations, mcYears, mkwMaxWeight, mkwMinWeight]);
+    
+    // Fetch stats immediately, MC and Markowitz with default params
+    fetchStatistics(selectedId);
+    fetchMonteCarlo(selectedId, appliedMcParams.simulations, appliedMcParams.years);
+    fetchMarkowitz(selectedId, appliedMkwParams.maxWeight, appliedMkwParams.minWeight);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedId, isDemoMode]);
 
   const fmt      = (val, dec = 2) => val != null ? Number(val).toFixed(dec) : 'N/A';
   const fmtMoney = val => val != null ? `$${Number(val).toLocaleString('en-US', { maximumFractionDigits: 0 })}` : 'N/A';
@@ -750,32 +777,26 @@ export default function Analysis() {
                   <label className="text-gray-400 text-xs">{t('analysis.mc.simulations')}:</label>
                   <select value={mcSimulations} onChange={e => setMcSimulations(Number(e.target.value))}
                     className="bg-gray-800 border border-gray-700 rounded px-2 py-1 text-white text-xs focus:outline-none focus:border-purple-500">
-                    {[200, 500, 1000, 2000].map(n => <option key={n} value={n}>{n}</option>)}
+                    {[100, 200, 500, 1000, 2000].map(n => <option key={n} value={n}>{n}</option>)}
                   </select>
                 </div>
                 <div className="flex items-center gap-2">
                   <label className="text-gray-400 text-xs">{t('analysis.mc.horizon')}:</label>
                   <select value={mcYears} onChange={e => setMcYears(Number(e.target.value))}
                     className="bg-gray-800 border border-gray-700 rounded px-2 py-1 text-white text-xs focus:outline-none focus:border-purple-500">
-                    <option value={0.5}>{t('analysis.mc.6months')}</option>
-                    <option value={1}>{t('analysis.mc.1year')}</option>
-                    <option value={2}>{t('analysis.mc.2years')}</option>
+                    <option value={0.25}>3 {t('analysis.mc.months')}</option>
+                    <option value={0.5}>6 {t('analysis.mc.months')}</option>
+                    <option value={1}>1 {t('analysis.mc.year')}</option>
+                    <option value={2}>2 {t('analysis.mc.years')}</option>
+                    <option value={3}>3 {t('analysis.mc.years')}</option>
+                    <option value={5}>5 {t('analysis.mc.years')}</option>
                   </select>
                 </div>
                 <button
                   onClick={() => {
-                    setMc(null); setMcError(''); setMcLoading(true);
-                    if (isDemoMode) {
-                      setTimeout(() => {
-                        setMc(generateDemoMonteCarlo(mcSimulations, Math.round(mcYears * 252)));
-                        setMcLoading(false);
-                      }, 800);
-                      return;
-                    }
-                    analysisService.getMonteCarlo(selectedId, mcSimulations, Math.round(mcYears * 252))
-                      .then(res => setMc(res.data))
-                      .catch(err => setMcError(err?.response?.data?.detail || t('analysis.mc.error')))
-                      .finally(() => setMcLoading(false));
+                    // Apply the params and run
+                    setAppliedMcParams({ simulations: mcSimulations, years: mcYears });
+                    fetchMonteCarlo(selectedId, mcSimulations, mcYears);
                   }}
                   disabled={mcLoading || !selectedId}
                   className="bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white text-xs px-3 py-1.5 rounded-lg transition">
@@ -897,7 +918,7 @@ export default function Analysis() {
                   <select value={mkwMaxWeight} onChange={e => setMkwMaxWeight(Number(e.target.value))}
                     className="bg-gray-800 border border-gray-700 rounded px-2 py-1 text-white text-xs focus:outline-none focus:border-blue-500">
                     <option value={100}>{t('analysis.mkw.noLimit')}</option>
-                    {[50,40,30,25].map(p => <option key={p} value={p}>{t('analysis.mkw.max', { pct: p })}</option>)}
+                    {[90, 80, 70, 60, 50, 45, 40, 35, 30, 25, 20].map(p => <option key={p} value={p}>{p}%</option>)}
                   </select>
                 </div>
                 <div className="flex items-center gap-2">
@@ -905,23 +926,14 @@ export default function Analysis() {
                   <select value={mkwMinWeight} onChange={e => setMkwMinWeight(Number(e.target.value))}
                     className="bg-gray-800 border border-gray-700 rounded px-2 py-1 text-white text-xs focus:outline-none focus:border-blue-500">
                     <option value={0}>{t('analysis.mkw.noMin')}</option>
-                    {[5,10,15].map(p => <option key={p} value={p}>{t('analysis.mkw.min', { pct: p })}</option>)}
+                    {[1, 2, 3, 5, 10, 15, 20].map(p => <option key={p} value={p}>{p}%</option>)}
                   </select>
                 </div>
                 <button
                   onClick={() => {
-                    setMkw(null); setMkwError(''); setMkwLoading(true);
-                    if (isDemoMode) {
-                      setTimeout(() => {
-                        setMkw(generateDemoMarkowitz());
-                        setMkwLoading(false);
-                      }, 800);
-                      return;
-                    }
-                    analysisService.getMarkowitz(selectedId, mkwMaxWeight, mkwMinWeight)
-                      .then(res => setMkw(res.data))
-                      .catch(err => setMkwError(err?.response?.data?.detail || t('analysis.mkw.error')))
-                      .finally(() => setMkwLoading(false));
+                    // Apply params and run optimization
+                    setAppliedMkwParams({ maxWeight: mkwMaxWeight, minWeight: mkwMinWeight });
+                    fetchMarkowitz(selectedId, mkwMaxWeight, mkwMinWeight);
                   }}
                   disabled={mkwLoading || !selectedId}
                   className="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs px-3 py-1.5 rounded-lg transition">
