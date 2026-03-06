@@ -624,29 +624,12 @@ export default function Analysis() {
   // Initial load - fetch everything when portfolio changes
   useEffect(() => {
     if (!selectedId) return;
+    setStats(null); setMc(null); setMkw(null);
     
-    // Clear all data first to avoid showing stale data
-    setStats(null); 
-    setMc(null); 
-    setMkw(null);
-    setError('');
-    setMcError('');
-    setMkwError('');
-    
-    // Fetch data sequentially to ensure stats (weights, sectors) load first
-    const loadAllData = async () => {
-      // First fetch statistics (this gives us weights, sectors, beta, alpha)
-      await fetchStatistics(selectedId);
-      
-      // Then fetch Monte Carlo and Markowitz in parallel
-      // They depend on stats being loaded first for consistent data
-      await Promise.all([
-        fetchMonteCarlo(selectedId, appliedMcParams.simulations, appliedMcParams.years),
-        fetchMarkowitz(selectedId, appliedMkwParams.maxWeight, appliedMkwParams.minWeight)
-      ]);
-    };
-    
-    loadAllData();
+    // Fetch stats immediately, MC and Markowitz with default params
+    fetchStatistics(selectedId);
+    fetchMonteCarlo(selectedId, appliedMcParams.simulations, appliedMcParams.years);
+    fetchMarkowitz(selectedId, appliedMkwParams.maxWeight, appliedMkwParams.minWeight);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId, isDemoMode]);
 
