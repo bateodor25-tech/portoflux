@@ -14,7 +14,8 @@ import { DEMO_PORTFOLIO } from '../App.jsx';
 
 // Three.js imports for 3D correlation matrix
 import { Canvas, useFrame } from '@react-three/fiber';
-import { OrbitControls, Billboard, Text, EffectComposer, Bloom } from '@react-three/drei';
+import { OrbitControls, Billboard, Text } from '@react-three/drei';
+import { EffectComposer, Bloom } from '@react-three/postprocessing';
 import * as THREE from 'three';
 
 const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4', '#f97316'];
@@ -840,10 +841,8 @@ export default function Analysis() {
     });
   }, []);
 
-  useEffect(() => {
-    if (!selectedId) return;
-    
-    // Demo mode: use mock data
+  // Fetch all analysis data - same pattern as FluxField
+  const fetchAnalysisData = async (portfolioId) => {
     if (isDemoMode) {
       setStats(generateDemoStats());
       setMc(generateDemoMonteCarlo(mcSimulations, Math.round(mcYears * 252)));
@@ -851,42 +850,56 @@ export default function Analysis() {
       return;
     }
     
-    setStats(null); setMc(null); setMkw(null);
-    setError(''); setMcError(''); setMkwError('');
-
     setLoading(true);
-    analysisService.getStatistics(selectedId)
-      .then(res => {
-        const data = res.data;
-        setStats(data);
-        
-        // Check if correlation data is incomplete and retry
-        const tickerCount = data.tickers?.length || 0;
-        const correlations = data.correlation_matrix || [];
-        const hasRealData = correlations.some(c => !c.is_proxy);
-        
-        if (tickerCount >= 2 && correlations.length > 0 && !hasRealData) {
-          console.log('[Analysis] Incomplete correlation data, will refresh in 3s...');
-          setTimeout(() => {
-            window.location.reload();
-          }, 3000);
-        }
-      })
-      .catch(() => setError(t('analysis.error')))
-      .finally(() => setLoading(false));
-
     setMcLoading(true);
-    analysisService.getMonteCarlo(selectedId, mcSimulations, Math.round(mcYears * 252))
-      .then(res => setMc(res.data))
-      .catch(err => setMcError(err?.response?.data?.detail || t('analysis.mc.error')))
-      .finally(() => setMcLoading(false));
-
     setMkwLoading(true);
-    analysisService.getMarkowitz(selectedId, mkwMaxWeight, mkwMinWeight)
-      .then(res => setMkw(res.data))
-      .catch(err => setMkwError(err?.response?.data?.detail || t('analysis.mkw.error')))
-      .finally(() => setMkwLoading(false));
-  }, [selectedId, isDemoMode]);
+    setError(''); setMcError(''); setMkwError('');
+    
+    try {
+      // Fetch all data in parallel
+      const [statsRes, mcRes, mkwRes] = await Promise.all([
+        analysisService.getStatistics(portfolioId),
+        analysisService.getMonteCarlo(portfolioId, mcSimulations, Math.round(mcYears * 252)),
+        analysisService.getMarkowitz(portfolioId, mkwMaxWeight, mkwMinWeight)
+      ]);
+      
+      const statsData = statsRes.data;
+      const correlationsData = statsData.correlation_matrix || [];
+      const tickerCount = statsData.tickers?.length || 0;
+      const expectedCorrelations = tickerCount * tickerCount;
+      const hasRealData = correlationsData.some(c => !c.is_proxy);
+      
+      console.log('[Analysis] tickers:', tickerCount, 'correlations:', correlationsData.length, 'expected:', expectedCorrelations, 'hasRealData:', hasRealData);
+      
+      // Check if data is incomplete - same logic as FluxField
+      if (tickerCount >= 2 && correlationsData.length < expectedCorrelations * 0.8 && !hasRealData) {
+        console.log('[Analysis] Incomplete data, retrying in 2s...');
+        setTimeout(() => {
+          fetchAnalysisData(portfolioId);
+        }, 2000);
+        return; // Don't set loading false yet
+      }
+      
+      setStats(statsData);
+      setMc(mcRes.data);
+      setMkw(mkwRes.data);
+    } catch (err) {
+      console.error('[Analysis] Error:', err);
+      setError(t('analysis.error'));
+      setMcError(t('analysis.mc.error'));
+      setMkwError(t('analysis.mkw.error'));
+    } finally {
+      setLoading(false);
+      setMcLoading(false);
+      setMkwLoading(false);
+    }
+  };
+  
+  useEffect(() => {
+    if (!selectedId) return;
+    setStats(null); setMc(null); setMkw(null);
+    fetchAnalysisData(selectedId);
+  }, [selectedId, isDemoMode, mcSimulations, mcYears, mkwMaxWeight, mkwMinWeight]);
 
   const fmt      = (val, dec = 2) => val != null ? Number(val).toFixed(dec) : 'N/A';
   const fmtMoney = val => val != null ? `$${Number(val).toLocaleString('en-US', { maximumFractionDigits: 0 })}` : 'N/A';
