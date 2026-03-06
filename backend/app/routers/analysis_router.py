@@ -365,8 +365,22 @@ def get_portfolio_statistics(
                 alpha_val = (port_mean - risk_free_rate - beta * (spy_mean - risk_free_rate)) * trading_days
                 alpha = clean_value(float(alpha_val))
 
-    # Note: Correlation matrix is available in FluxField page only
-    # We don't calculate it here to avoid inconsistent data from API rate limiting
+    # Calculate correlation matrix for FluxField visualization
+    # Only include tickers with real price data (no proxies)
+    correlation_matrix = []
+    if len(available) > 1:
+        try:
+            corr = stock_returns[available].corr()
+            for t1 in available:
+                for t2 in available:
+                    correlation_matrix.append({
+                        "ticker1": t1,
+                        "ticker2": t2,
+                        "correlation": clean_value(float(corr.loc[t2, t1])),
+                        "is_proxy": False
+                    })
+        except Exception:
+            pass  # If correlation calc fails, return empty matrix
 
     sector_allocation = {}
     for ticker in tickers:
@@ -405,6 +419,7 @@ def get_portfolio_statistics(
             "alpha": clean_value(alpha * 100) if alpha is not None else None,
             "calmar_ratio": calmar,
         },
+        "correlation_matrix": correlation_matrix,
         "sector_allocation": sector_pct,
         "evolution": evolution,
         "interpretations": {

@@ -1691,6 +1691,8 @@ export default function FluxField() {
   const [error, setError] = useState('');
   const [activeView, setActiveView] = useState('constellation'); // 'constellation' | 'matrix' | 'pulse'
   const [hoveredNode, setHoveredNode] = useState(null);
+  const [retryCount, setRetryCount] = useState(0);
+  const MAX_RETRIES = 3;
   const isDemoMode = !authLoading && !user;
 
   useEffect(() => {
@@ -1729,7 +1731,7 @@ export default function FluxField() {
     }
   };
 
-  const fetchHoldingsAndCorrelations = async (portfolioId) => {
+  const fetchHoldingsAndCorrelations = async (portfolioId, currentRetry = 0) => {
     setLoading(true);
     try {
       const [holdingsRes, statsRes] = await Promise.all([
@@ -1746,17 +1748,21 @@ export default function FluxField() {
       // Check if we have complete data
       const tickerCount = holdingsData.length;
       const expectedCorrelations = tickerCount * tickerCount; // n x n matrix
-      const hasProxyData = correlationsData.some(c => c.is_proxy);
       const hasRealData = correlationsData.some(c => !c.is_proxy);
       
       // If we have holdings but no real correlations (or too few), retry after delay
-      if (tickerCount >= 2 && correlationsData.length < expectedCorrelations * 0.5 && !hasRealData) {
-        console.log('[FluxField] Incomplete correlation data, retrying in 2s...');
+      // But only retry up to MAX_RETRIES times
+      if (tickerCount >= 2 && correlationsData.length < expectedCorrelations * 0.5 && !hasRealData && currentRetry < MAX_RETRIES) {
+        console.log(`[FluxField] Incomplete correlation data, retrying in 2s... (attempt ${currentRetry + 1}/${MAX_RETRIES})`);
+        setRetryCount(currentRetry + 1);
         setTimeout(() => {
-          fetchHoldingsAndCorrelations(portfolioId);
+          fetchHoldingsAndCorrelations(portfolioId, currentRetry + 1);
         }, 2000);
         return; // Don't set loading false yet
       }
+      
+      // Reset retry count on success
+      setRetryCount(0);
     } catch (err) {
       setError(t('fluxfield.errorData'));
     } finally {
@@ -1767,7 +1773,8 @@ export default function FluxField() {
   const handlePortfolioChange = (portfolioId) => {
     const portfolio = portfolios.find(p => p.id === Number(portfolioId));
     setSelectedPortfolio(portfolio);
-    fetchHoldingsAndCorrelations(Number(portfolioId));
+    setRetryCount(0); // Reset retry count when changing portfolios
+    fetchHoldingsAndCorrelations(Number(portfolioId), 0);
   };
 
   const tickers = holdings.map(h => h.ticker);
