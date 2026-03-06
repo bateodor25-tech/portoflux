@@ -297,32 +297,21 @@ def get_portfolio_statistics(
         if ticker not in price_series:
             missing_data_tickers.append(ticker)
     
-    # Get sector info for ALL tickers (needed for correlation proxy)
-    all_tickers_for_sectors = tickers + missing_data_tickers
-    for ticker in all_tickers_for_sectors:
-        if ticker not in ticker_sectors:
+    # Get sector info for missing tickers and fetch sector ETFs
+    if missing_data_tickers:
+        # Query sectors from database
+        for ticker in missing_data_tickers:
             screener_data = db.query(models.ScreenerData).filter(
                 models.ScreenerData.ticker == ticker
             ).first()
             if screener_data and screener_data.sector:
                 ticker_sectors[ticker] = screener_data.sector
             else:
-                # Try Finnhub as fallback
-                try:
-                    profile = finnhub_get("/stock/profile2", {"symbol": ticker})
-                    sector = profile.get("sector")
-                    if sector:
-                        ticker_sectors[ticker] = sector
-                    else:
-                        ticker_sectors[ticker] = "Unknown"
-                except:
-                    ticker_sectors[ticker] = "Unknown"
-    
-    # Fetch sector ETF prices for sectors that have missing tickers
-    sectors_needing_proxy = set(ticker_sectors.get(t, "Unknown") for t in missing_data_tickers)
-    if sectors_needing_proxy:
-        # Fetch sector ETF prices for sectors needing proxy
-        for i, sector in enumerate(sectors_needing_proxy):
+                ticker_sectors[ticker] = "Unknown"
+        
+        # Fetch sector ETF prices for unique sectors
+        unique_sectors = set(ticker_sectors.values())
+        for i, sector in enumerate(unique_sectors):
             etf = SECTOR_ETFS.get(sector, "SPY")
             if etf not in price_series:
                 try:
@@ -399,96 +388,52 @@ def get_portfolio_statistics(
     correlation_matrix = []
     proxy_tickers = {}  # Track which tickers use sector proxy
     
-    # Build correlation matrix for ALL tickers
-    all_tickers = tickers  # All tickers in portfolio
-    
-    # Get correlations from actual data
-    actual_corrs = {}
     if len(available) > 1:
         corr = stock_returns[available].corr()
         for t1 in available:
-            actual_corrs[t1] = {}
             for t2 in available:
-                actual_corrs[t1][t2] = clean_value(float(corr.loc[t2, t1]))
-    
-    # Build complete correlation matrix for ALL tickers
-    for t1 in all_tickers:
-        for t2 in all_tickers:
-            # Self-correlation is always 1
-            if t1 == t2:
                 correlation_matrix.append({
                     "ticker1": t1,
                     "ticker2": t2,
-                    "correlation": 1.0,
-                    "is_proxy": t1 not in available
-                })
-                continue
-            
-            # If both have actual data, use it
-            if t1 in available and t2 in available:
-                correlation_matrix.append({
-                    "ticker1": t1,
-                    "ticker2": t2,
-                    "correlation": actual_corrs[t1][t2],
+                    "correlation": clean_value(float(corr.loc[t2, t1])),
                     "is_proxy": False
                 })
-                continue
-            
-            # At least one is missing data - use proxy logic
-            # Get sectors for both tickers
-            s1 = ticker_sectors.get(t1)
-            s2 = ticker_sectors.get(t2)
-            
-            # If same sector, high correlation (0.7)
-            # If different sectors, medium correlation (0.3)
-            # Use sector ETF correlation if available
-            proxy_corr = 0.3  # default
-            
-            if s1 and s2 and s1 == s2:
-                proxy_corr = 0.7  # Same sector = higher correlation
-            elif s1 and s2 and s1 != s2:
-                proxy_corr = 0.2  # Different sectors = lower correlation
-            
-            # Try to use actual sector ETF correlation if available
-            etf1 = SECTOR_ETFS.get(s1, "SPY") if s1 else "SPY"
-            etf2 = SECTOR_ETFS.get(s2, "SPY") if s2 else "SPY"
-            
-            if etf1 in stock_returns.columns and etf2 in stock_returns.columns:
-                try:
-                    etf_corr = stock_returns[etf1].corr(stock_returns[etf2])
-                    if not np.isnan(etf_corr):
-                        proxy_corr = clean_value(float(etf_corr))
-                except:
-                    pass
-            elif etf1 in stock_returns.columns and t2 in available:
-                try:
-                    etf_corr = stock_returns[etf1].corr(stock_returns[t2])
-                    if not np.isnan(etf_corr):
-                        proxy_corr = clean_value(float(etf_corr))
-                except:
-                    pass
-            elif etf2 in stock_returns.columns and t1 in available:
-                try:
-                    etf_corr = stock_returns[etf2].corr(stock_returns[t1])
-                    if not np.isnan(etf_corr):
-                        proxy_corr = clean_value(float(etf_corr))
-                except:
-                    pass
-            
-            correlation_matrix.append({
-                "ticker1": t1,
-                "ticker2": t2,
-                "correlation": proxy_corr,
-                "is_proxy": True
-            })
-            
-            # Track proxy usage
-            if t1 not in available:
-                proxy_tickers[t1] = {
-                    "sector": s1,
-                    "proxy_etf": etf1,
-                    "reason": "Date insuficiente pentru calcul"
-                }
+    
+    # Add proxy correlations for tickers without price data
+    for missing_ticker in missing_data_tickers:
+        sector = ticker_sectors.get(missing_ticker, "Unknown")
+        etf = SECTOR_ETFS.get(sector, "SPY")
+        proxy_tickers[missing_ticker] = {
+            "sector": sector,
+            "proxy_etf": etf,
+            "reason": "Date insuficiente pentru calcul"
+        }
+        
+        # Add correlation entries using sector ETF as proxy
+        if etf in stock_returns.columns:
+            etf_corr = stock_returns[etf].corr(stock_returns) if len(stock_returns.columns) > 0 else None
+            if etf_corr is not None:
+                for other_ticker in tickers:
+                    if other_ticker in etf_corr.index:
+                        correlation_matrix.append({
+                            "ticker1": missing_ticker,
+                            "ticker2": other_ticker,
+                            "correlation": clean_value(float(etf_corr[other_ticker])),
+                            "is_proxy": True
+                        })
+                        correlation_matrix.append({
+                            "ticker1": other_ticker,
+                            "ticker2": missing_ticker,
+                            "correlation": clean_value(float(etf_corr[other_ticker])),
+                            "is_proxy": True
+                        })
+                # Self-correlation
+                correlation_matrix.append({
+                    "ticker1": missing_ticker,
+                    "ticker2": missing_ticker,
+                    "correlation": 1.0,
+                    "is_proxy": True
+                })
 
     sector_allocation = {}
     for ticker in tickers:
