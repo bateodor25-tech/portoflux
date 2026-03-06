@@ -260,7 +260,76 @@ function MCTooltip({ active, payload, dayLabel }) {
   );
 }
 
-// ─── CORRELATION MATRIX ──────────────────────────────────────
+// ─── CORRELATION MATRIX (2D Table) ───────────────────────────
+function CorrelationMatrix({ correlations, tickers, t }) {
+  // DEBUG: Log to see what we receive
+  console.log('[CorrelationMatrix] tickers:', tickers);
+  console.log('[CorrelationMatrix] correlations count:', correlations?.length);
+  console.log('[CorrelationMatrix] sample correlations:', correlations?.slice(0, 3));
+  
+  if (!tickers || tickers.length < 2) {
+    console.log('[CorrelationMatrix] Not enough tickers');
+    return null;
+  }
+  
+  // Build a lookup map for O(1) access
+  const corrMap = {};
+  correlations.forEach(c => {
+    if (!corrMap[c.ticker1]) corrMap[c.ticker1] = {};
+    corrMap[c.ticker1][c.ticker2] = c.correlation;
+  });
+  
+  const getColor = (val) => {
+    if (val >= 0.7) return 'bg-red-500/60';
+    if (val >= 0.4) return 'bg-orange-500/40';
+    if (val >= 0)   return 'bg-blue-500/30';
+    return 'bg-green-500/30';
+  };
+  
+  return (
+    <div className="overflow-x-auto">
+      <table className="text-xs">
+        <thead>
+          <tr>
+            <th className="w-16" />
+            {tickers.map(tk => (
+              <th key={tk} className="text-gray-400 font-medium px-2 py-1 text-center w-16">{tk}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {tickers.map(t1 => (
+            <tr key={t1}>
+              <td className="text-gray-400 font-medium px-2 py-1 text-right">{t1}</td>
+              {tickers.map(t2 => {
+                // Get correlation value - default to 0 if not found
+                let val = 0;
+                if (corrMap[t1] && corrMap[t1][t2] !== undefined) {
+                  val = corrMap[t1][t2];
+                } else if (t1 === t2) {
+                  val = 1; // Self correlation is always 1
+                }
+                
+                return (
+                  <td key={`${t1}-${t2}`} className={`px-2 py-1 text-center rounded ${getColor(val)}`}>
+                    <span className="text-white">{val?.toFixed(2) ?? '0.00'}</span>
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="flex gap-4 mt-3 text-xs text-gray-500">
+        <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-red-500/60 inline-block" /> {t('analysis.highCorr')}</span>
+        <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-orange-500/40 inline-block" /> {t('analysis.medCorr')}</span>
+        <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-blue-500/30 inline-block" /> {t('analysis.lowCorr')}</span>
+        <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-green-500/30 inline-block" /> {t('analysis.negCorr')}</span>
+      </div>
+    </div>
+  );
+}
+
 // ─── WEIGHTS TABLE ────────────────────────────────────────────
 function WeightsTable({ label, weights, color, tickers }) {
   if (!weights) return null;
@@ -936,21 +1005,14 @@ export default function Analysis() {
               ))}
             </div>
 
-            {stats.correlation_matrix?.length > 0 && (
+            {stats.correlation_matrix?.length > 0 && stats.tickers?.length > 0 && (
               <div className="bg-gray-900 rounded-2xl p-6 border border-gray-800 mb-6">
                 <h2 className="text-lg font-semibold text-white mb-4">{t('analysis.correlation')}</h2>
-                {/* Use EXACT same logic as FluxField for tickers */}
-                <CorrelationMatrix3D 
+                <CorrelationMatrix 
                   correlations={stats.correlation_matrix} 
-                  tickers={stats.tickers || []} 
+                  tickers={stats.tickers} 
                   t={t} 
                 />
-                <div className="flex gap-4 mt-3 text-xs text-gray-500 justify-center">
-                  <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-red-500/60 inline-block" /> {t('analysis.highCorr')}</span>
-                  <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-orange-500/40 inline-block" /> {t('analysis.medCorr')}</span>
-                  <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-blue-500/30 inline-block" /> {t('analysis.lowCorr')}</span>
-                  <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-green-500/30 inline-block" /> {t('analysis.negCorr')}</span>
-                </div>
               </div>
             )}
           </>
