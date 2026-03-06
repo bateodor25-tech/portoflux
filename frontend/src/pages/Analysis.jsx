@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ResponsiveContainer, AreaChart, Area, XAxis, YAxis,
@@ -12,7 +12,213 @@ import { useTranslation } from '../context/LanguageContext.jsx';
 import { BarChart3 } from 'lucide-react';
 import { DEMO_PORTFOLIO } from '../App.jsx';
 
+// Three.js imports for 3D correlation matrix
+import { Canvas, useFrame } from '@react-three/fiber';
+import { OrbitControls, Billboard, Text, EffectComposer, Bloom } from '@react-three/drei';
+import * as THREE from 'three';
+
 const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4', '#f97316'];
+
+// ═══════════════════════════════════════════════════════════════
+// 3D CORRELATION MATRIX COMPONENTS (from FluxField)
+// ═══════════════════════════════════════════════════════════════
+
+function CorrelationBar3D({ x, z, height, color, ticker1, ticker2, correlation, onHover }) {
+  const meshRef = useRef();
+  const [hovered, setHovered] = useState(false);
+  
+  const isNegative = correlation < 0;
+  const absHeight = Math.max(height, 0.1);
+  
+  useFrame((state) => {
+    if (meshRef.current) {
+      const wave = Math.sin(state.clock.elapsedTime * 2 + x * 0.5 + z * 0.5) * 0.05;
+      if (isNegative) {
+        meshRef.current.position.y = -absHeight / 2 + wave;
+      } else {
+        meshRef.current.position.y = absHeight / 2 + wave;
+      }
+      const targetScale = hovered ? 1.15 : 1;
+      meshRef.current.scale.setScalar(THREE.MathUtils.lerp(meshRef.current.scale.x, targetScale, 0.1));
+    }
+  });
+  
+  const handlePointerOver = () => {
+    setHovered(true);
+    onHover?.({ ticker1, ticker2, correlation, x, z });
+  };
+  
+  const handlePointerOut = () => {
+    setHovered(false);
+    onHover?.(null);
+  };
+  
+  return (
+    <group position={[x, 0, z]}>
+      <mesh 
+        ref={meshRef}
+        onPointerOver={handlePointerOver}
+        onPointerOut={handlePointerOut}
+      >
+        <boxGeometry args={[0.7, absHeight, 0.7]} />
+        <meshStandardMaterial 
+          color={color} 
+          emissive={color}
+          emissiveIntensity={hovered ? 0.6 : 0.25}
+          roughness={0.3}
+          metalness={0.7}
+        />
+      </mesh>
+      
+      {hovered && (
+        <Billboard position={[0, isNegative ? -absHeight - 0.6 : absHeight + 0.6, 0]}>
+          <Text
+            fontSize={0.28}
+            color="white"
+            anchorX="center"
+            anchorY="middle"
+            outlineWidth={0.02}
+            outlineColor="#000000"
+          >
+            {correlation.toFixed(2)}
+          </Text>
+        </Billboard>
+      )}
+    </group>
+  );
+}
+
+function CorrelationMatrix3D({ correlations, tickers, t }) {
+  const [hoveredCell, setHoveredCell] = useState(null);
+  
+  const getColor = (val) => {
+    if (val >= 0.7) return '#ef4444';
+    if (val >= 0.4) return '#f97316';
+    if (val >= 0) return '#3b82f6';
+    return '#10b981';
+  };
+  
+  const getHeight = (val) => {
+    const absVal = Math.abs(val);
+    return 0.2 + absVal * 1.8;
+  };
+  
+  const bars = useMemo(() => {
+    const result = [];
+    const spacing = 1.2;
+    const offset = ((tickers.length - 1) * spacing) / 2;
+    
+    tickers.forEach((t1, i) => {
+      tickers.forEach((t2, j) => {
+        const cell = correlations.find(d => d.ticker1 === t1 && d.ticker2 === t2);
+        const val = i === j ? 1 : (cell?.correlation ?? 0);
+        
+        result.push({
+          key: `${t1}-${t2}`,
+          x: i * spacing - offset,
+          z: j * spacing - offset,
+          height: getHeight(val),
+          color: i === j ? '#4b5563' : getColor(val),
+          ticker1: t1,
+          ticker2: t2,
+          correlation: val,
+          isDiagonal: i === j
+        });
+      });
+    });
+    
+    return result;
+  }, [correlations, tickers]);
+  
+  return (
+    <div className="relative w-full h-[400px] md:h-[500px] rounded-2xl overflow-hidden bg-gradient-to-b from-gray-900 to-gray-950 border border-gray-800">
+      {/* Info panel */}
+      {hoveredCell && (
+        <div className="absolute top-4 left-4 z-10 bg-gray-900/90 backdrop-blur-xl rounded-xl p-4 border border-gray-800 min-w-[200px]">
+          <div className="flex items-center gap-2 mb-2">
+            <span className="text-white font-bold">{hoveredCell.ticker1}</span>
+            <span className="text-gray-500">↔</span>
+            <span className="text-white font-bold">{hoveredCell.ticker2}</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <span 
+              className="text-2xl font-bold"
+              style={{ color: hoveredCell.correlation >= 0 ? '#3b82f6' : '#10b981' }}
+            >
+              {(hoveredCell.correlation * 100).toFixed(0)}%
+            </span>
+            <span className="text-gray-500 text-sm">
+              {hoveredCell.correlation >= 0.7 ? t('analysis.highCorr') : 
+               hoveredCell.correlation >= 0.4 ? t('analysis.medCorr') : 
+               hoveredCell.correlation >= 0 ? t('analysis.lowCorr') : t('analysis.negCorr')}
+            </span>
+          </div>
+        </div>
+      )}
+      
+      <Canvas camera={{ position: [12, 10, 12], fov: 50 }}>
+        <color attach="background" args={['#0f172a']} />
+        
+        <ambientLight intensity={0.4} />
+        <directionalLight position={[5, 10, 5]} intensity={1} />
+        <pointLight position={[-5, 5, -5]} intensity={0.5} color="#6366f1" />
+        
+        <gridHelper args={[20, 20, '#1f293b', '#1f293b']} position={[0, 0, 0]} />
+        
+        {/* Axis labels */}
+        {tickers.map((ticker, i) => {
+          const spacing = 1.2;
+          const offset = ((tickers.length - 1) * spacing) / 2;
+          const pos = i * spacing - offset;
+          
+          return (
+            <group key={ticker}>
+              <Billboard position={[pos, 0.1, offset + 1]}>
+                <Text fontSize={0.25} color="#94a3b8" anchorX="center">
+                  {ticker}
+                </Text>
+              </Billboard>
+              <Billboard position={[offset + 1, 0.1, pos]}>
+                <Text fontSize={0.25} color="#94a3b8" anchorX="center">
+                  {ticker}
+                </Text>
+              </Billboard>
+            </group>
+          );
+        })}
+        
+        {/* Correlation bars */}
+        {bars.map(bar => (
+          <CorrelationBar3D
+            key={bar.key}
+            x={bar.x}
+            z={bar.z}
+            height={bar.height}
+            color={bar.color}
+            ticker1={bar.ticker1}
+            ticker2={bar.ticker2}
+            correlation={bar.correlation}
+            onHover={setHoveredCell}
+          />
+        ))}
+        
+        <OrbitControls 
+          enablePan={true}
+          enableZoom={true}
+          enableRotate={true}
+          autoRotate={false}
+          minDistance={8}
+          maxDistance={25}
+          maxPolarAngle={Math.PI / 2.2}
+        />
+        
+        <EffectComposer>
+          <Bloom intensity={0.8} luminanceThreshold={0.3} />
+        </EffectComposer>
+      </Canvas>
+    </div>
+  );
+}
 
 // ─── METRIC CARD ────────────────────────────────────────────
 function MetricCard({ label, value, interpretation, positive }) {
@@ -55,69 +261,6 @@ function MCTooltip({ active, payload, dayLabel }) {
 }
 
 // ─── CORRELATION MATRIX ──────────────────────────────────────
-function CorrelationMatrix({ data, tickers, t }) {
-  // Extract unique tickers from correlation data - only show tickers that have data
-  // This matches the behavior in FluxField where only tickers with real correlations are shown
-  const uniqueTickers = tickers?.length > 1 
-    ? tickers 
-    : [...new Set(data.flatMap(d => [d.ticker1, d.ticker2]))].filter(Boolean);
-  
-  // Filter to only show tickers that have at least one real correlation (not proxy)
-  // or are explicitly marked as having data
-  const tickersWithData = uniqueTickers.filter(t => {
-    // Check if this ticker has any real correlation entry
-    return data.some(d => 
-      (d.ticker1 === t || d.ticker2 === t) && d.is_proxy === false
-    );
-  });
-  
-  // Use all tickers if none have real data (fallback)
-  const displayTickers = tickersWithData.length >= 2 ? tickersWithData : uniqueTickers;
-  
-  if (!data || displayTickers.length < 2) return null;
-  
-  const getColor = (val) => {
-    if (val >= 0.7) return 'bg-red-500/60';
-    if (val >= 0.4) return 'bg-orange-500/40';
-    if (val >= 0)   return 'bg-blue-500/30';
-    return 'bg-green-500/30';
-  };
-  return (
-    <div className="overflow-x-auto">
-      <table className="text-xs">
-        <thead>
-          <tr>
-            <th className="w-16" />
-            {displayTickers.map(tk => <th key={tk} className="text-gray-400 font-medium px-2 py-1 text-center w-16">{tk}</th>)}
-          </tr>
-        </thead>
-        <tbody>
-          {displayTickers.map(t1 => (
-            <tr key={t1}>
-              <td className="text-gray-400 font-medium px-2 py-1 text-right">{t1}</td>
-              {displayTickers.map(t2 => {
-                const cell = data.find(d => d.ticker1 === t1 && d.ticker2 === t2);
-                const val = cell?.correlation ?? 0;
-                return (
-                  <td key={t2} className={`px-2 py-1 text-center rounded ${getColor(val)}`}>
-                    <span className="text-white">{val?.toFixed(2)}</span>
-                  </td>
-                );
-              })}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <div className="flex gap-4 mt-3 text-xs text-gray-500">
-        <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-red-500/60 inline-block" /> {t('analysis.highCorr')}</span>
-        <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-orange-500/40 inline-block" /> {t('analysis.medCorr')}</span>
-        <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-blue-500/30 inline-block" /> {t('analysis.lowCorr')}</span>
-        <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-green-500/30 inline-block" /> {t('analysis.negCorr')}</span>
-      </div>
-    </div>
-  );
-}
-
 // ─── WEIGHTS TABLE ────────────────────────────────────────────
 function WeightsTable({ label, weights, color, tickers }) {
   if (!weights) return null;
@@ -781,7 +924,18 @@ export default function Analysis() {
             {stats.correlation_matrix?.length > 0 && (
               <div className="bg-gray-900 rounded-2xl p-6 border border-gray-800 mb-6">
                 <h2 className="text-lg font-semibold text-white mb-4">{t('analysis.correlation')}</h2>
-                <CorrelationMatrix data={stats.correlation_matrix} tickers={Object.keys(stats.weights || {})} t={t} />
+                {/* Use 3D Matrix like in FluxField */}
+                <CorrelationMatrix3D 
+                  correlations={stats.correlation_matrix} 
+                  tickers={[...new Set(stats.correlation_matrix.flatMap(d => [d.ticker1, d.ticker2]))].slice(0, 8)} 
+                  t={t} 
+                />
+                <div className="flex gap-4 mt-3 text-xs text-gray-500 justify-center">
+                  <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-red-500/60 inline-block" /> {t('analysis.highCorr')}</span>
+                  <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-orange-500/40 inline-block" /> {t('analysis.medCorr')}</span>
+                  <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-blue-500/30 inline-block" /> {t('analysis.lowCorr')}</span>
+                  <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-green-500/30 inline-block" /> {t('analysis.negCorr')}</span>
+                </div>
               </div>
             )}
           </>
