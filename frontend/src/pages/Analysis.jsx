@@ -1028,12 +1028,13 @@ export default function Analysis() {
               ))}
             </div>
 
-            {stats.correlation_matrix?.length > 0 && stats.tickers?.length > 0 && (
+            {stats.correlation_matrix?.length > 0 && (
               <div className="bg-gray-900 rounded-2xl p-6 border border-gray-800 mb-6">
                 <h2 className="text-lg font-semibold text-white mb-4">{t('analysis.correlation')}</h2>
+                {/* Show only tickers with real correlation data (same as FluxField) */}
                 <CorrelationMatrix 
                   correlations={stats.correlation_matrix} 
-                  tickers={stats.tickers} 
+                  tickers={stats.tickers_with_real_data || []} 
                   t={t} 
                 />
               </div>

@@ -179,22 +179,9 @@ def finnhub_candles(ticker: str, days: int = 365) -> pd.Series:
         return pd.Series(dtype=float)
 
 
-def fetch_prices(ticker: str, days: int = 365, max_retries: int = 3) -> pd.Series:
-    """Fetch price history - tries Finnhub first (more reliable), then SimFin, then TwelveData."""
-    
-    # Try Finnhub first (more reliable for free tier)
-    for attempt in range(max_retries):
-        try:
-            finnhub_data = finnhub_candles(ticker, days)
-            if len(finnhub_data) >= 10:
-                return finnhub_data
-            if attempt < max_retries - 1:
-                time.sleep(0.5)  # Wait before retry
-        except Exception:
-            if attempt < max_retries - 1:
-                time.sleep(0.5)
-    
-    # Fallback 1: SimFin
+def simfin_prices(ticker: str, days: int = 365) -> pd.Series:
+    """Fetch price history from SimFin with Finnhub fallback."""
+    # Try SimFin first (better data quality)
     try:
         cutoff = datetime.now() - timedelta(days=days)
         start_date = cutoff.strftime("%Y-%m-%d")
@@ -241,14 +228,13 @@ def fetch_prices(ticker: str, days: int = 365, max_retries: int = 3) -> pd.Serie
     except Exception:
         pass
     
+    # Fallback: Finnhub
+    finnhub_data = finnhub_candles(ticker, days)
+    if len(finnhub_data) >= 10:
+        return finnhub_data
+    
     # Fallback 2: TwelveData
     return twelvedata_prices(ticker, days)
-
-
-# Keep old function for backward compatibility
-def simfin_prices(ticker: str, days: int = 365) -> pd.Series:
-    """Fetch price history from SimFin with Finnhub fallback."""
-    return fetch_prices(ticker, days)
 
 
 def get_portfolio_holdings(portfolio_id: int, db: Session):
@@ -299,7 +285,7 @@ def get_portfolio_statistics(
         try:
             if i > 0:
                 time.sleep(API_DELAY)
-            series = fetch_prices(ticker, days=365)
+            series = simfin_prices(ticker, days=365)
             if not series.empty:
                 price_series[ticker] = series
         except Exception:
@@ -330,7 +316,7 @@ def get_portfolio_statistics(
                 try:
                     if i > 0:
                         time.sleep(API_DELAY)
-                    series = fetch_prices(etf, days=365)
+                    series = simfin_prices(etf, days=365)
                     if not series.empty:
                         price_series[etf] = series
                 except Exception:
@@ -398,93 +384,55 @@ def get_portfolio_statistics(
             alpha_val = (portfolio_returns.mean() - risk_free_rate - (beta or 0) * (spy_returns.mean() - risk_free_rate)) * trading_days
             alpha = clean_value(float(alpha_val))
 
-    # Build complete correlation matrix for ALL tickers
     correlation_matrix = []
     proxy_tickers = {}  # Track which tickers use sector proxy
     
-    # Get actual correlations for available tickers
-    actual_corrs = {}
     if len(available) > 1:
         corr = stock_returns[available].corr()
         for t1 in available:
-            actual_corrs[t1] = {}
             for t2 in available:
-                actual_corrs[t1][t2] = clean_value(float(corr.loc[t2, t1]))
-    
-    # Build complete correlation matrix for ALL tickers (available + missing)
-    all_tickers = list(set(available + missing_data_tickers))
-    
-    for t1 in all_tickers:
-        for t2 in all_tickers:
-            # Self-correlation is always 1
-            if t1 == t2:
                 correlation_matrix.append({
                     "ticker1": t1,
                     "ticker2": t2,
-                    "correlation": 1.0,
-                    "is_proxy": t1 not in available
-                })
-                continue
-            
-            # Both have real data
-            if t1 in available and t2 in available:
-                correlation_matrix.append({
-                    "ticker1": t1,
-                    "ticker2": t2,
-                    "correlation": actual_corrs[t1][t2],
+                    "correlation": clean_value(float(corr.loc[t2, t1])),
                     "is_proxy": False
                 })
-                continue
-            
-            # At least one is missing - use sector-based proxy
-            s1 = ticker_sectors.get(t1, "Unknown")
-            s2 = ticker_sectors.get(t2, "Unknown")
-            
-            # Same sector = higher correlation, different = lower
-            if s1 != "Unknown" and s2 != "Unknown" and s1 == s2:
-                proxy_value = 0.6  # Same sector stocks tend to move together
-            else:
-                proxy_value = 0.2  # Different sectors = lower correlation
-            
-            # Try to use actual ETF correlation if available
-            etf1 = SECTOR_ETFS.get(s1, "SPY") if s1 != "Unknown" else "SPY"
-            etf2 = SECTOR_ETFS.get(s2, "SPY") if s2 != "Unknown" else "SPY"
-            
-            if etf1 in stock_returns.columns and t2 in available:
-                try:
-                    etf_corr = stock_returns[etf1].corr(stock_returns[t2])
-                    if not pd.isna(etf_corr):
-                        proxy_value = clean_value(float(etf_corr))
-                except:
-                    pass
-            elif etf2 in stock_returns.columns and t1 in available:
-                try:
-                    etf_corr = stock_returns[etf2].corr(stock_returns[t1])
-                    if not pd.isna(etf_corr):
-                        proxy_value = clean_value(float(etf_corr))
-                except:
-                    pass
-            
-            correlation_matrix.append({
-                "ticker1": t1,
-                "ticker2": t2,
-                "correlation": proxy_value,
-                "is_proxy": True
-            })
-            
-            # Track proxy usage
-            if t1 not in available:
-                proxy_tickers[t1] = {
-                    "sector": s1,
-                    "proxy_etf": etf1,
-                    "reason": "Date insuficiente pentru calcul"
-                }
-            if t2 not in available:
-                proxy_tickers[t2] = {
-                    "sector": s2,
-                    "proxy_etf": etf2,
-                    "reason": "Date insuficiente pentru calcul"
-                }
+    
+    # Add proxy correlations for tickers without price data
+    for missing_ticker in missing_data_tickers:
+        sector = ticker_sectors.get(missing_ticker, "Unknown")
+        etf = SECTOR_ETFS.get(sector, "SPY")
+        proxy_tickers[missing_ticker] = {
+            "sector": sector,
+            "proxy_etf": etf,
+            "reason": "Date insuficiente pentru calcul"
+        }
+        
+        # Add correlation entries using sector ETF as proxy
+        if etf in stock_returns.columns:
+            etf_corr = stock_returns[etf].corr(stock_returns) if len(stock_returns.columns) > 0 else None
+            if etf_corr is not None:
+                for other_ticker in tickers:
+                    if other_ticker in etf_corr.index:
+                        correlation_matrix.append({
+                            "ticker1": missing_ticker,
+                            "ticker2": other_ticker,
+                            "correlation": clean_value(float(etf_corr[other_ticker])),
+                            "is_proxy": True
+                        })
+                        correlation_matrix.append({
+                            "ticker1": other_ticker,
+                            "ticker2": missing_ticker,
+                            "correlation": clean_value(float(etf_corr[other_ticker])),
+                            "is_proxy": True
+                        })
+                # Self-correlation
+                correlation_matrix.append({
+                    "ticker1": missing_ticker,
+                    "ticker2": missing_ticker,
+                    "correlation": 1.0,
+                    "is_proxy": True
+                })
 
     sector_allocation = {}
     for ticker in tickers:
@@ -576,7 +524,7 @@ def get_monte_carlo(
         try:
             if i > 0:
                 time.sleep(API_DELAY)
-            series = fetch_prices(ticker, days=730)
+            series = simfin_prices(ticker, days=730)
             if not series.empty:
                 price_series[ticker] = series
         except Exception:
@@ -699,7 +647,7 @@ def get_markowitz(
         try:
             if i > 0:
                 time.sleep(API_DELAY)
-            series = fetch_prices(ticker, days=730)
+            series = simfin_prices(ticker, days=730)
             if not series.empty:
                 price_series[ticker] = series
         except Exception:
