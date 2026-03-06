@@ -939,10 +939,10 @@ export default function Analysis() {
             {stats.correlation_matrix?.length > 0 && (
               <div className="bg-gray-900 rounded-2xl p-6 border border-gray-800 mb-6">
                 <h2 className="text-lg font-semibold text-white mb-4">{t('analysis.correlation')}</h2>
-                {/* Extract tickers from correlation data - same logic as FluxField */}
+                {/* Use EXACT same logic as FluxField for tickers */}
                 <CorrelationMatrix3D 
                   correlations={stats.correlation_matrix} 
-                  tickers={[...new Set(stats.correlation_matrix.flatMap(d => [d.ticker1, d.ticker2]))]} 
+                  tickers={stats.tickers || []} 
                   t={t} 
                 />
                 <div className="flex gap-4 mt-3 text-xs text-gray-500 justify-center">
