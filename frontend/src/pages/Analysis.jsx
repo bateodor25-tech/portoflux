@@ -56,12 +56,25 @@ function MCTooltip({ active, payload, dayLabel }) {
 
 // ─── CORRELATION MATRIX ──────────────────────────────────────
 function CorrelationMatrix({ data, tickers, t }) {
-  // Extract unique tickers from correlation data if tickers prop is empty
+  // Extract unique tickers from correlation data - only show tickers that have data
+  // This matches the behavior in FluxField where only tickers with real correlations are shown
   const uniqueTickers = tickers?.length > 1 
     ? tickers 
     : [...new Set(data.flatMap(d => [d.ticker1, d.ticker2]))].filter(Boolean);
   
-  if (!data || uniqueTickers.length < 2) return null;
+  // Filter to only show tickers that have at least one real correlation (not proxy)
+  // or are explicitly marked as having data
+  const tickersWithData = uniqueTickers.filter(t => {
+    // Check if this ticker has any real correlation entry
+    return data.some(d => 
+      (d.ticker1 === t || d.ticker2 === t) && d.is_proxy === false
+    );
+  });
+  
+  // Use all tickers if none have real data (fallback)
+  const displayTickers = tickersWithData.length >= 2 ? tickersWithData : uniqueTickers;
+  
+  if (!data || displayTickers.length < 2) return null;
   
   const getColor = (val) => {
     if (val >= 0.7) return 'bg-red-500/60';
@@ -75,14 +88,14 @@ function CorrelationMatrix({ data, tickers, t }) {
         <thead>
           <tr>
             <th className="w-16" />
-            {uniqueTickers.map(tk => <th key={tk} className="text-gray-400 font-medium px-2 py-1 text-center w-16">{tk}</th>)}
+            {displayTickers.map(tk => <th key={tk} className="text-gray-400 font-medium px-2 py-1 text-center w-16">{tk}</th>)}
           </tr>
         </thead>
         <tbody>
-          {uniqueTickers.map(t1 => (
+          {displayTickers.map(t1 => (
             <tr key={t1}>
               <td className="text-gray-400 font-medium px-2 py-1 text-right">{t1}</td>
-              {uniqueTickers.map(t2 => {
+              {displayTickers.map(t2 => {
                 const cell = data.find(d => d.ticker1 === t1 && d.ticker2 === t2);
                 const val = cell?.correlation ?? 0;
                 return (
@@ -768,7 +781,7 @@ export default function Analysis() {
             {stats.correlation_matrix?.length > 0 && (
               <div className="bg-gray-900 rounded-2xl p-6 border border-gray-800 mb-6">
                 <h2 className="text-lg font-semibold text-white mb-4">{t('analysis.correlation')}</h2>
-                <CorrelationMatrix data={stats.correlation_matrix} tickers={stats.tickers || []} t={t} />
+                <CorrelationMatrix data={stats.correlation_matrix} tickers={Object.keys(stats.weights || {})} t={t} />
               </div>
             )}
           </>
