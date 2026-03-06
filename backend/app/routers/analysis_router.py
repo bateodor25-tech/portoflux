@@ -181,7 +181,7 @@ def finnhub_candles(ticker: str, days: int = 365) -> pd.Series:
 
 def simfin_prices(ticker: str, days: int = 365) -> pd.Series:
     """Fetch price history from SimFin with Finnhub fallback."""
-    # Try SimFin first (better data quality)
+    # Try SimFin first
     try:
         cutoff = datetime.now() - timedelta(days=days)
         start_date = cutoff.strftime("%Y-%m-%d")
@@ -223,17 +223,18 @@ def simfin_prices(ticker: str, days: int = 365) -> pd.Series:
                         except (ValueError, IndexError, TypeError):
                             continue
                     
-                    if len(series) >= 10:
+                    if len(series) >= 10:  # Need minimum data points
                         return pd.Series(series).sort_index()
     except Exception:
         pass
     
-    # Fallback: Finnhub
+    # Fallback 1: Finnhub
     finnhub_data = finnhub_candles(ticker, days)
     if len(finnhub_data) >= 10:
         return finnhub_data
     
-    # Fallback 2: TwelveData
+    # Fallback 2: TwelveData (for small caps not in SimFin/Finnhub)
+    # Note: Rate limited to 8 calls per minute
     return twelvedata_prices(ticker, days)
 
 
@@ -275,8 +276,6 @@ def get_portfolio_statistics(
 
     # Get price data for all holdings
     price_series = {}
-    missing_data_tickers = []  # Track tickers without price data
-    ticker_sectors = {}  # Track sectors for proxy
     
     # Delay between API calls to avoid rate limits (SimFin free tier)
     API_DELAY = 0.2  # 200ms between calls
@@ -290,37 +289,6 @@ def get_portfolio_statistics(
                 price_series[ticker] = series
         except Exception:
             pass
-    
-    # Identify tickers without price data
-    for ticker in tickers:
-        if ticker not in price_series:
-            missing_data_tickers.append(ticker)
-    
-    # Get sector info for missing tickers and fetch sector ETFs
-    if missing_data_tickers:
-        # Query sectors from database
-        for ticker in missing_data_tickers:
-            screener_data = db.query(models.ScreenerData).filter(
-                models.ScreenerData.ticker == ticker
-            ).first()
-            if screener_data and screener_data.sector:
-                ticker_sectors[ticker] = screener_data.sector
-            else:
-                ticker_sectors[ticker] = "Unknown"
-        
-        # Fetch sector ETF prices for unique sectors
-        unique_sectors = set(ticker_sectors.values())
-        for i, sector in enumerate(unique_sectors):
-            etf = SECTOR_ETFS.get(sector, "SPY")
-            if etf not in price_series:
-                try:
-                    if i > 0:
-                        time.sleep(API_DELAY)
-                    series = simfin_prices(etf, days=365)
-                    if not series.empty:
-                        price_series[etf] = series
-                except Exception:
-                    pass
     
     if not price_series or not any(t in price_series for t in tickers):
         raise HTTPException(status_code=500, detail="Nu s-au putut obtine date de pret.")
@@ -384,55 +352,8 @@ def get_portfolio_statistics(
             alpha_val = (portfolio_returns.mean() - risk_free_rate - (beta or 0) * (spy_returns.mean() - risk_free_rate)) * trading_days
             alpha = clean_value(float(alpha_val))
 
-    correlation_matrix = []
-    proxy_tickers = {}  # Track which tickers use sector proxy
-    
-    if len(available) > 1:
-        corr = stock_returns[available].corr()
-        for t1 in available:
-            for t2 in available:
-                correlation_matrix.append({
-                    "ticker1": t1,
-                    "ticker2": t2,
-                    "correlation": clean_value(float(corr.loc[t2, t1])),
-                    "is_proxy": False
-                })
-    
-    # Add proxy correlations for tickers without price data
-    for missing_ticker in missing_data_tickers:
-        sector = ticker_sectors.get(missing_ticker, "Unknown")
-        etf = SECTOR_ETFS.get(sector, "SPY")
-        proxy_tickers[missing_ticker] = {
-            "sector": sector,
-            "proxy_etf": etf,
-            "reason": "Date insuficiente pentru calcul"
-        }
-        
-        # Add correlation entries using sector ETF as proxy
-        if etf in stock_returns.columns:
-            etf_corr = stock_returns[etf].corr(stock_returns) if len(stock_returns.columns) > 0 else None
-            if etf_corr is not None:
-                for other_ticker in tickers:
-                    if other_ticker in etf_corr.index:
-                        correlation_matrix.append({
-                            "ticker1": missing_ticker,
-                            "ticker2": other_ticker,
-                            "correlation": clean_value(float(etf_corr[other_ticker])),
-                            "is_proxy": True
-                        })
-                        correlation_matrix.append({
-                            "ticker1": other_ticker,
-                            "ticker2": missing_ticker,
-                            "correlation": clean_value(float(etf_corr[other_ticker])),
-                            "is_proxy": True
-                        })
-                # Self-correlation
-                correlation_matrix.append({
-                    "ticker1": missing_ticker,
-                    "ticker2": missing_ticker,
-                    "correlation": 1.0,
-                    "is_proxy": True
-                })
+    # Note: Correlation matrix is available in FluxField page only
+    # We don't calculate it here to avoid inconsistent data from API rate limiting
 
     sector_allocation = {}
     for ticker in tickers:
@@ -454,21 +375,9 @@ def get_portfolio_statistics(
         for date, val in cumulative.items()
     ]
 
-    # Combine available tickers with proxy tickers for complete list
-    all_tickers = list(set(available + missing_data_tickers))
-    
-    # DEBUG logging
-    print(f"[ANALYSIS DEBUG] Portfolio tickers: {tickers}")
-    print(f"[ANALYSIS DEBUG] Available (with data): {available}")
-    print(f"[ANALYSIS DEBUG] Missing data: {missing_data_tickers}")
-    print(f"[ANALYSIS DEBUG] All tickers returned: {all_tickers}")
-    print(f"[ANALYSIS DEBUG] Correlation matrix entries: {len(correlation_matrix)}")
-    
     return {
         "portfolio_id": portfolio_id,
-        "tickers": all_tickers,
-        "tickers_with_real_data": available,
-        "tickers_with_proxy": proxy_tickers,
+        "tickers": tickers,
         "weights": {k: round(v * 100, 2) for k, v in weights.items()},
         "total_value": round(total_value, 2),
         "metrics": {
@@ -483,7 +392,6 @@ def get_portfolio_statistics(
             "alpha": clean_value(alpha * 100) if alpha is not None else None,
             "calmar_ratio": calmar,
         },
-        "correlation_matrix": correlation_matrix,
         "sector_allocation": sector_pct,
         "evolution": evolution,
         "interpretations": {
