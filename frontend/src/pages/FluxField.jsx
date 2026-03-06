@@ -1737,8 +1737,26 @@ export default function FluxField() {
         analysisService.getStatistics(portfolioId)
       ]);
       
-      setHoldings(holdingsRes.data.holdings || []);
-      setCorrelations(statsRes.data.correlation_matrix || []);
+      const holdingsData = holdingsRes.data.holdings || [];
+      const correlationsData = statsRes.data.correlation_matrix || [];
+      
+      setHoldings(holdingsData);
+      setCorrelations(correlationsData);
+      
+      // Check if we have complete data
+      const tickerCount = holdingsData.length;
+      const expectedCorrelations = tickerCount * tickerCount; // n x n matrix
+      const hasProxyData = correlationsData.some(c => c.is_proxy);
+      const hasRealData = correlationsData.some(c => !c.is_proxy);
+      
+      // If we have holdings but no real correlations (or too few), retry after delay
+      if (tickerCount >= 2 && correlationsData.length < expectedCorrelations * 0.5 && !hasRealData) {
+        console.log('[FluxField] Incomplete correlation data, retrying in 2s...');
+        setTimeout(() => {
+          fetchHoldingsAndCorrelations(portfolioId);
+        }, 2000);
+        return; // Don't set loading false yet
+      }
     } catch (err) {
       setError(t('fluxfield.errorData'));
     } finally {
