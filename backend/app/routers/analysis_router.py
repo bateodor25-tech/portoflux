@@ -278,9 +278,18 @@ def get_portfolio_statistics(
     price_series = {}
     
     # Delay between API calls to avoid rate limits (SimFin free tier)
-    API_DELAY = 0.2  # 200ms between calls
+    API_DELAY = 0.3  # 300ms between calls
     
-    for i, ticker in enumerate(tickers + ["SPY"]):
+    # First, fetch SPY with high priority (needed for Beta/Alpha)
+    spy_series = simfin_prices("SPY", days=365)
+    if spy_series.empty:
+        # If SimFin fails, try Finnhub directly
+        spy_series = finnhub_candles("SPY", days=365)
+    if not spy_series.empty:
+        price_series["SPY"] = spy_series
+    
+    # Then fetch holdings data
+    for i, ticker in enumerate(tickers):
         try:
             if i > 0:
                 time.sleep(API_DELAY)
@@ -289,12 +298,6 @@ def get_portfolio_statistics(
                 price_series[ticker] = series
         except Exception:
             pass
-    
-    # Ensure SPY data is available for beta/alpha calculation - use Finnhub as fallback
-    if "SPY" not in price_series:
-        spy_series = finnhub_candles("SPY", days=365)
-        if not spy_series.empty:
-            price_series["SPY"] = spy_series
     
     if not price_series or not any(t in price_series for t in tickers):
         raise HTTPException(status_code=500, detail="Nu s-au putut obtine date de pret.")
@@ -382,9 +385,22 @@ def get_portfolio_statistics(
         except Exception:
             pass  # If correlation calc fails, return empty matrix
 
+    # Calculate sector allocation - try database first, then API
     sector_allocation = {}
-    for ticker in tickers:
-        sector = finnhub_sector(ticker)
+    for i, ticker in enumerate(tickers):
+        # Try to get sector from database first
+        screener_data = db.query(models.ScreenerData).filter(
+            models.ScreenerData.ticker == ticker
+        ).first()
+        
+        if screener_data and screener_data.sector:
+            sector = screener_data.sector
+        else:
+            # Fallback to API with delay to avoid rate limits
+            if i > 0:
+                time.sleep(0.1)  # 100ms delay between API calls
+            sector = finnhub_sector(ticker)
+        
         val = portfolio_values.get(ticker, 0)
         sector_allocation[sector] = sector_allocation.get(sector, 0) + val
 
@@ -454,8 +470,25 @@ def get_monte_carlo(
 
     tickers = list(holdings.keys())
 
+    # Get current prices first (needed for initial value calculation)
+    current_prices = {ticker: finnhub_quote(ticker) for ticker in tickers}
+    
+    # Calculate portfolio values and total
+    portfolio_values = {}
+    total_value = 0
+    for ticker, data in holdings.items():
+        price = current_prices.get(ticker)
+        if price:
+            val = data["shares"] * price
+            portfolio_values[ticker] = val
+            total_value += val
+
+    if total_value == 0:
+        raise HTTPException(status_code=400, detail="Nu s-au putut obtine preturi curente pentru calculul valorii initiale")
+
+    # Fetch historical price data for simulation
     price_series = {}
-    API_DELAY = 0.2  # 200ms between calls to avoid rate limits
+    API_DELAY = 0.3  # 300ms between calls to avoid rate limits
     for i, ticker in enumerate(tickers):
         try:
             if i > 0:
@@ -471,19 +504,6 @@ def get_monte_carlo(
 
     prices_df = pd.DataFrame(price_series).dropna(how="all")
     returns = prices_df.pct_change().dropna()
-
-    current_prices = {ticker: finnhub_quote(ticker) for ticker in tickers}
-    portfolio_values = {}
-    total_value = 0
-    for ticker, data in holdings.items():
-        price = current_prices.get(ticker)
-        if price:
-            val = data["shares"] * price
-            portfolio_values[ticker] = val
-            total_value += val
-
-    if total_value == 0:
-        raise HTTPException(status_code=400, detail="Nu s-au putut obtine preturi curente")
 
     available = [t for t in tickers if t in returns.columns]
     if not available:
