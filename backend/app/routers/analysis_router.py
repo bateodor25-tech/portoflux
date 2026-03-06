@@ -5,6 +5,7 @@ import numpy as np
 import pandas as pd
 import httpx
 import os
+import time
 from collections import defaultdict
 from datetime import datetime, timedelta
 
@@ -278,8 +279,13 @@ def get_portfolio_statistics(
     missing_data_tickers = []  # Track tickers without price data
     ticker_sectors = {}  # Track sectors for proxy
     
-    for ticker in tickers + ["SPY"]:
+    # Delay between API calls to avoid rate limits (SimFin free tier)
+    API_DELAY = 0.2  # 200ms between calls
+    
+    for i, ticker in enumerate(tickers + ["SPY"]):
         try:
+            if i > 0:
+                time.sleep(API_DELAY)
             series = simfin_prices(ticker, days=365)
             if not series.empty:
                 price_series[ticker] = series
@@ -305,10 +311,12 @@ def get_portfolio_statistics(
         
         # Fetch sector ETF prices for unique sectors
         unique_sectors = set(ticker_sectors.values())
-        for sector in unique_sectors:
+        for i, sector in enumerate(unique_sectors):
             etf = SECTOR_ETFS.get(sector, "SPY")
             if etf not in price_series:
                 try:
+                    if i > 0:
+                        time.sleep(API_DELAY)
                     series = simfin_prices(etf, days=365)
                     if not series.empty:
                         price_series[etf] = series
@@ -505,8 +513,11 @@ def get_monte_carlo(
     tickers = list(holdings.keys())
 
     price_series = {}
-    for ticker in tickers:
+    API_DELAY = 0.2  # 200ms between calls to avoid rate limits
+    for i, ticker in enumerate(tickers):
         try:
+            if i > 0:
+                time.sleep(API_DELAY)
             series = simfin_prices(ticker, days=730)
             if not series.empty:
                 price_series[ticker] = series
@@ -625,8 +636,11 @@ def get_markowitz(
 
     # Fetch preturi (2 ani)
     price_series = {}
-    for ticker in tickers:
+    API_DELAY = 0.2  # 200ms between calls to avoid rate limits
+    for i, ticker in enumerate(tickers):
         try:
+            if i > 0:
+                time.sleep(API_DELAY)
             series = simfin_prices(ticker, days=730)
             if not series.empty:
                 price_series[ticker] = series
