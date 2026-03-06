@@ -1716,6 +1716,7 @@ export default function FluxField() {
   }, [user, authLoading]);
 
   const fetchPortfolios = async () => {
+    setError(''); // Clear any previous errors
     try {
       const res = await portfolioService.getAll();
       setPortfolios(res.data);
@@ -1733,6 +1734,7 @@ export default function FluxField() {
 
   const fetchHoldingsAndCorrelations = async (portfolioId, currentRetry = 0) => {
     setLoading(true);
+    setError(''); // Clear any previous errors
     try {
       const [holdingsRes, statsRes] = await Promise.all([
         portfolioService.getHoldings(portfolioId),
