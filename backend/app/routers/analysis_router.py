@@ -496,6 +496,13 @@ def get_portfolio_statistics(
     # Combine available tickers with proxy tickers for complete list
     all_tickers = list(set(available + missing_data_tickers))
     
+    # DEBUG logging
+    print(f"[ANALYSIS DEBUG] Portfolio tickers: {tickers}")
+    print(f"[ANALYSIS DEBUG] Available (with data): {available}")
+    print(f"[ANALYSIS DEBUG] Missing data: {missing_data_tickers}")
+    print(f"[ANALYSIS DEBUG] All tickers returned: {all_tickers}")
+    print(f"[ANALYSIS DEBUG] Correlation matrix entries: {len(correlation_matrix)}")
+    
     return {
         "portfolio_id": portfolio_id,
         "tickers": all_tickers,

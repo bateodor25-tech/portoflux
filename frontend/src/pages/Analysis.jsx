@@ -807,6 +807,16 @@ export default function Analysis() {
   const [portfolios, setPortfolios]       = useState(isDemoMode ? [DEMO_PORTFOLIO] : []);
   const [selectedId, setSelectedId]       = useState(isDemoMode ? 'demo' : null);
   const [stats, setStats]                 = useState(isDemoMode ? generateDemoStats() : null);
+  
+  // DEBUG: Log stats when they change
+  useEffect(() => {
+    if (stats) {
+      console.log('[ANALYSIS FRONTEND] stats.tickers:', stats.tickers);
+      console.log('[ANALYSIS FRONTEND] stats.tickers count:', stats.tickers?.length);
+      console.log('[ANALYSIS FRONTEND] stats.correlation_matrix length:', stats.correlation_matrix?.length);
+    }
+  }, [stats]);
+  
   const [loading, setLoading]             = useState(false);
   const [error, setError]                 = useState('');
 
